@@ -30,7 +30,7 @@ merge/override, `sets:`/`include:` (renamed from `field_sets:` at `dc0c138`,
 unreleased: the frozen v1/v2 bundles keep the old spelling, and a
 `field_sets:` in a project overlay is the rename error), versioning and
 pinning, migrations, and `--standard`/`--preset` at `init`. The bundled
-standard is currently pinned at `hardware@3`, itself unreleased. This header
+standard is currently pinned at `hardware@3`, released in 0.6.0 (2026-11-30). This header
 is stale from an earlier draft; the document's prose describes the landed
 shape accurately — verify specifics against `standards.py` rather than
 assuming this file is current.

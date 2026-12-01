@@ -22,10 +22,15 @@ path. What follows is a summary.
 
 ## Install
 
+From PyPI, into a virtual environment:
+
 ```bash
-python -m venv .venv && ./.venv/bin/python -m pip install -e .
-# Windows (PowerShell): .\.venv\Scripts\python.exe -m pip install -e .
+python -m venv .venv && ./.venv/bin/python -m pip install refdes
+# Windows (PowerShell): .\.venv\Scripts\python.exe -m pip install refdes
 ```
+
+To work on refdes itself, run `pip install -e .` from a clone of this repository
+instead.
 
 ## Commands
 

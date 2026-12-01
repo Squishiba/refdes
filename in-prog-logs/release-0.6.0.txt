@@ -1,0 +1,14 @@
+Task: release the CLI as 0.6.0.
+
+Done in this change:
+- `release.py cli 0.6.0`: full test suite passed, pyproject bumped, 457
+  changelog fragments folded and deleted, wheel and sdist built, `twine check`
+  passed.
+- CHANGELOG: added the `[0.6.0] - 2026-11-30` heading and compare links (the
+  script does not do this).
+- Dropped "unreleased" wording about hardware@3 (docs, AGENTS.md, the v3
+  base.yaml comments, two test docstrings, three folded changelog notes) and
+  added dated notes to three design docs.
+- README and getting-started now install from PyPI.
+
+Not done here: tag, upload to PyPI, fresh-install check (they follow the merge).

@@ -52,8 +52,9 @@ older ones are frozen.
 ### 1.1 Item type names
 
 Bundled standard `hardware@3` — `src/refdes/standards/hardware/v3/base.yaml`.
-This is the version a new project gets; it is **unreleased** (see
-`AGENTS.md` "Current state, briefly").
+This is the version a new project gets. It was unreleased when this review was
+written; it shipped in 0.6.0 (2026-11-30), which dates the passages below that
+call it unreleased.
 
 | Type | Prefix | Defined | Definition as written |
 |---|---|---|---|
