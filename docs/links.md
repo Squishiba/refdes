@@ -78,9 +78,8 @@ modified.
 "continue this thread", so the first writable load anchors it to the thread's
 current tip (becoming `DISPLAY-ID@key` or a bare key for an id-less tip). Once
 anchored, it follows the same rename-refresh rule as any other composite.
-**Availability:** the bundled but *unreleased* `hardware@3` declares the verb
-(see `CHANGELOG.md`'s `[Unreleased]`); the released `hardware@1`/`hardware@2`
-do not, so on those a project must declare it itself in `refdes-schema.yaml`'s
+**Availability:** `hardware@3` (released in 0.6.0) declares the verb;
+`hardware@1`/`hardware@2` do not, so on those a project must declare it itself in `refdes-schema.yaml`'s
 `link_types:`. Writing `follows:` with no declaration reports
 `unknown field 'follows' on <type>` and the build still succeeds — an
 unnoticed thread, not a failed one. The chain behaviour shipped with the threads

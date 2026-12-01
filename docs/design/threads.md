@@ -27,6 +27,9 @@ evaluation semantics — those are other sessions' work in progress.
 Anywhere this spec would eventually touch one of those files (§5's type
 merge, §7's migration file), it says so and stops there.
 
+**Released:** `hardware@3` shipped in 0.6.0 (2026-11-30). Passages below that
+call it unreleased record the state when they were written.
+
 **Decisions since this spec, Jared, 2026-09-14:**
 
 - **The `log`/`decision` merge (§5) lands in `hardware@3`, not a new

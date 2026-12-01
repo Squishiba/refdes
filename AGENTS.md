@@ -15,10 +15,9 @@ that as the default risk, not the exception.
   overlay — most projects never have one, and a `types:` left in
   `refdes-project.yaml` is an error, not a silent merge. (`field_sets:`
   was the old name for `sets:`; leaving it is now a hard error too.)
-- The bundled standard is at **`hardware@3`, itself unreleased** (see
-  `CHANGELOG.md`'s `[Unreleased]` section and `src/refdes/standards/hardware/v3/`).
-  Don't assume `hardware@2` behavior still holds, and don't cite `hardware@3`
-  as shipped in a release — it isn't yet.
+- The bundled standard is at **`hardware@3`, released in 0.6.0** (see
+  `CHANGELOG.md` and `src/refdes/standards/hardware/v3/`). Released bundles
+  are frozen. Don't assume `hardware@2` behavior still holds.
 - **Surrogate keys (`docs/design/keys.md`) are fully landed.** Key
   minting, composite-link expansion (`DISPLAY-ID@key`), and hashing-on-key
   are implemented, and so are the four that used to be design-only: the

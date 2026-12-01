@@ -16,14 +16,17 @@ platform — use the one that matches your machine:
 Linux and macOS:
 
 ```bash
-./.venv/bin/python -m pip install -e .
+./.venv/bin/python -m pip install refdes
 ```
 
 Windows (PowerShell):
 
 ```bat
-.\.venv\Scripts\python.exe -m pip install -e .
+.\.venv\Scripts\python.exe -m pip install refdes
 ```
+
+(To work on refdes itself, use `pip install -e .` from a clone of the repository
+instead of `pip install refdes`.)
 
 Everything below assumes `refdes` is on your path. If it isn't, run the module
 through the venv interpreter instead — `./.venv/bin/python -m refdes.cli` on

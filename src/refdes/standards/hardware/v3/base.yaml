@@ -1,6 +1,6 @@
 # The refdes standard dictionary — "hardware" base, version 3.
 #
-# Bundled inside the refdes package; hardware@3 is still unreleased. Once released, a
+# Bundled inside the refdes package; hardware@3 was released in refdes 0.6.0. A
 # project pinning `standard: {base: hardware, version: 3}` gets exactly this
 # file, unchanged by any future refdes upgrade. See
 # docs/design/standard-library.md for the full design discussion behind every
@@ -65,8 +65,8 @@
 #    and `note` because they are `on_change: timeline`, and folding either into
 #    an `on_change: invalidate` field would silently make a provenance note
 #    invalidate downstream links; the log's `summary` because it is
-#    required. Phase 4a later merged decision into log within this unreleased
-#    version; the merged log retains its required summary.
+#    required. Phase 4a later merged decision into log within this
+#    version, before its release; the merged log retains its required summary.
 #
 # 4. A new type: `group` (prefix GRP) — names a collection of items as a
 #    thing ("the PCIe interface spec") without letting that thing stand in

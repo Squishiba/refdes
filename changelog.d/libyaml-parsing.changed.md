@@ -1,1 +1,0 @@
-- Improved YAML parsing performance with libyaml while preserving existing parse results and error diagnostics.

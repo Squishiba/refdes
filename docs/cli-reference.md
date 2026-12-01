@@ -1372,7 +1372,7 @@ refdes init --standard none
 ```
 
 Presets ship with `hardware@1` and `hardware@2`; the `hardware@3` that `init`
-pins today (bundled, unreleased — see `CHANGELOG.md`'s `[Unreleased]`) declares
+pins today (released in 0.6.0) declares
 no presets of its own, so `refdes init --preset design-debate` is a
 configuration error there: stderr prints `configuration error: preset
 'design-debate' does not exist for hardware@3 (available: []).`, exit 2,
@@ -1998,8 +1998,8 @@ one-time, transactional operation that:
   `key: <11-char>` in the source file)
 - Expands structured link targets and `checks: against:` references that
   resolve to a keyed item to the composite `DISPLAY-ID@key` form
-- Anchors bare `follows:` references at their thread tips (only the bundled
-  but unreleased `hardware@3` — see `CHANGELOG.md`'s `[Unreleased]` — declares
+- Anchors bare `follows:` references at their thread tips (of the bundled
+  standards, only `hardware@3` declares
   `follows:`; earlier standards need it declared in the project's own
   `refdes-schema.yaml`)
 - Rebases every baseline (`.refdes/baselines/*.yaml`) and seal file

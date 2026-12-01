@@ -561,8 +561,8 @@ the type is now `bound`, which is worth saying because `constraint` and
 `bound` share almost no letters, so a did-you-mean suggestion offers
 nothing.
 
-**`hardware@3`** — bundled with the current tool, not yet released (see
-`CHANGELOG.md`'s `[Unreleased]`). The changes below arrive together for the
+**`hardware@3`** — released in 0.6.0 (see
+`CHANGELOG.md`). The changes below arrive together for the
 same reason `@2`'s three did: none was ever published on its own.
 
 1. **A new link verb, `governed_by`** (inverse `governs`), authored on

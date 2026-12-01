@@ -1,6 +1,6 @@
 # Upgrading from 0.5.0
 
-The release after 0.5.0 ships `hardware@3` and lands the vocabulary review's
+0.6.0 ships `hardware@3` and lands the vocabulary review's
 renames. It is the largest breaking surface since the standard library
 existed. This page is evidence-based: the ordered steps below were run
 against a real v0.5.0-era project (built with `refdes` 0.5.0 —
