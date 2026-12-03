@@ -18,6 +18,7 @@ import json
 import os
 import shutil
 import subprocess
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -31,6 +32,21 @@ NODE_TIMEOUT_S = 120
 HARNESS = r"""
 const STATIC = __STATIC__;
 const url = (name) => `file://${STATIC}/${name}`;
+
+// A browser event carries preventDefault/stopPropagation; the Browse row relies
+// on both to keep a click from also toggling <summary>. Same pattern as
+// tests/test_editor_format_bar.py's FakeEvent.
+class FakeEvent {
+  constructor(type, init) {
+    this.type = type;
+    Object.assign(this, init || {});
+    this.defaultPrevented = false;
+    this.propagationStopped = false;
+  }
+  preventDefault() { this.defaultPrevented = true; }
+  stopPropagation() { this.propagationStopped = true; }
+}
+globalThis.Event = FakeEvent;
 
 class FakeNode {
   constructor(tag) {
@@ -77,11 +93,22 @@ class FakeNode {
     return child;
   }
 
+  replaceChild(newChild, oldChild) {
+    const at = this.children.indexOf(oldChild);
+    if (at >= 0) this.children[at] = newChild;
+    newChild.parentNode = this;
+    oldChild.parentNode = null;
+    return oldChild;
+  }
+
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null; }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   dispatchEvent(type, event = {}) {
-    const detail = Object.assign({ type, target: this }, event);
+    const detail = event instanceof FakeEvent
+      ? event
+      : new FakeEvent(type, Object.assign({ target: this }, event));
+    this.lastEvent = detail;
     for (const fn of this.listeners[type] || []) fn(detail);
     if (this.parentNode) this.parentNode.dispatchEvent(type, detail);
   }
@@ -113,7 +140,7 @@ function isActive(button) {
 globalThis.document = { createElement: (tag) => new FakeNode(tag) };
 globalThis.window = { addEventListener: () => {} };
 
-const { treeQuery, renderBrowse, renderSidebar } = await import(url('filters.js'));
+const { treeQuery, renderBrowse, renderSidebar, updateBrowse } = await import(url('filters.js'));
 
 const WITH_WORKSPACES = [
   { workspace: 'alpha', board: 'board-a', type: 'requirement', prefix: 'REQ', count: 2 },
@@ -145,6 +172,9 @@ const MIXED = [
   { workspace: null, board: 'board-a', type: 'requirement', prefix: 'REQ', count: 1 },
   { workspace: null, board: null, type: 'note', prefix: 'NOTE', count: 1 },
 ];
+const BOUNDARY12 = Array.from({ length: 12 }, (_, i) => ({
+  workspace: 'alpha', board: 'board-a', type: `t${i}`, prefix: 'T', count: 1,
+}));
 
 function branches(root) {
   return findAll(root, 'browse-node').map((node) => {
@@ -206,6 +236,19 @@ const results = {};
 {
   const { root } = render(LARGE, {});
   results.largeClosed = branches(root);
+}
+
+{
+  // The open-all boundary is inclusive at 12; an empty grouping is the "none"
+  // note, not an error.
+  const twelve = render(BOUNDARY12, {}).root;
+  const empty = render([], {}).root;
+  results.boundary = {
+    twelve: branches(twelve),
+    thirteen: results.largeClosed,
+    emptyNote: (find(empty, 'muted') || {}).textContent || null,
+    emptyRows: findAll(empty, 'browse-node').length,
+  };
 }
 
 {
@@ -343,6 +386,63 @@ results.treeQuery = {
   };
 }
 
+// The pending tree state and the block-fill path app.js uses.
+{
+  const payload = {
+    facets: {
+      stage: { open: 2 }, check: { none: 3 }, blocked: { no: 3 },
+      tag: { power: 1 }, file: { 'items/all.yaml': 3 },
+    },
+  };
+  const container = new FakeNode('div');
+  const block = renderSidebar(container, payload, undefined, {}, () => {});
+  results.loading = {
+    note: (find(block, 'browse-note') || {}).textContent || null,
+    hasTree: findAll(block, 'browse-node').length,
+    headings: findAll(container, 'facet').map((node) => {
+      const h = node.children.find((child) => child.tagName === 'H3');
+      return h ? h.textContent : null;
+    }),
+    textInputs: findAll(container, 'text-filter').length,
+  };
+
+  const before = container.children.slice();
+  const browseAt = before.indexOf(block);
+  const updated = updateBrowse(block, WITH_WORKSPACES, {}, () => {});
+  const after = container.children.slice();
+  results.updateBrowse = {
+    replaced: updated !== block,
+    sameLength: before.length === after.length,
+    othersUntouched: before.every((node, i) => (i === browseAt ? after[i] === updated : after[i] === node)),
+    treeRows: findAll(updated, 'browse-node').length,
+    heading: updated.children.find((child) => child.tagName === 'H3').textContent,
+  };
+  const failed = updateBrowse(updated, null, {}, () => {});
+  results.updateBrowse.failedNote = (find(failed, 'browse-note') || {}).textContent || null;
+  results.updateBrowse.failedRows = findAll(failed, 'browse-node').length;
+  const orphan = new FakeNode('div');
+  orphan.className = 'facet browse';
+  results.updateBrowse.orphanReturned = updateBrowse(orphan, WITH_WORKSPACES, {}, () => {}) === orphan;
+}
+
+{
+  const { root } = render(WITH_WORKSPACES, {});
+  const button = buttonFor(root, { workspace: 'alpha' });
+  button.click();
+  const statics = findAll(root, 'browse-static');
+  statics[0].click();
+  results.clickEvent = {
+    row: {
+      defaultPrevented: Boolean(button.lastEvent.defaultPrevented),
+      propagationStopped: Boolean(button.lastEvent.propagationStopped),
+    },
+    static: {
+      defaultPrevented: Boolean(statics[0].lastEvent.defaultPrevented),
+      propagationStopped: Boolean(statics[0].lastEvent.propagationStopped),
+    },
+  };
+}
+
 console.log(JSON.stringify(results));
 """
 
@@ -360,7 +460,9 @@ def results():
         timeout=NODE_TIMEOUT_S,
         check=False,
     )
-    assert proc.returncode == 0, f"node harness failed:\n{proc.stderr}"
+    assert proc.returncode == 0, (
+        f"node harness failed:\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
+    )
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
@@ -507,8 +609,6 @@ def test_clicking_a_highlighted_partial_deep_link_row_clears_it(results):
 def test_second_request_drops_grouping_filters_keeps_the_rest_and_limits_to_one(results):
     query = results["treeQuery"]
     assert query["empty"] == "?limit=1"
-    from urllib.parse import parse_qs, urlsplit
-
     parsed = parse_qs(urlsplit("http://x/" + query["full"]).query)
     assert parsed == {
         "q": ["rail"],
@@ -539,3 +639,50 @@ def test_a_failed_tree_request_shows_a_note_and_keeps_the_other_facets(results):
     assert got["hasTree"] == 0
     assert "Coverage stage" in got["headings"]
     assert "Source file" in got["headings"]
+
+
+def test_the_pending_tree_state_renders_a_note_without_rows(results):
+    got = results["loading"]
+    assert got["note"] == "Loading\u2026"
+    assert got["hasTree"] == 0
+    assert got["headings"] == [
+        "Free text", "Browse", "Coverage stage", "Check state", "Blocked",
+        "Tag", "Source file", "Links to", "Linked from", "Missing link verb",
+    ]
+    assert got["textInputs"] == 4
+
+
+def test_update_browse_replaces_only_the_browse_block(results):
+    got = results["updateBrowse"]
+    assert got["replaced"] is True
+    assert got["sameLength"] is True
+    assert got["othersUntouched"] is True
+    assert got["treeRows"] == 5
+    assert got["heading"] == "Browse"
+
+
+def test_update_browse_renders_the_failure_note_for_a_null_tree(results):
+    got = results["updateBrowse"]
+    assert got["failedNote"] == "Browse tree unavailable"
+    assert got["failedRows"] == 0
+
+
+def test_update_browse_returns_a_detached_block_unchanged(results):
+    assert results["updateBrowse"]["orphanReturned"] is True
+
+
+def test_a_browse_row_click_prevents_the_summary_toggle(results):
+    got = results["clickEvent"]
+    assert got["row"] == {"defaultPrevented": True, "propagationStopped": True}
+    # A static null row has no filter handler, so there is nothing to prevent.
+    assert got["static"] == {"defaultPrevented": False, "propagationStopped": False}
+
+
+def test_the_open_all_boundary_is_twelve_type_rows_and_empty_is_none(results):
+    got = results["boundary"]
+    assert [(b["label"], b["open"]) for b in got["twelve"]] == [
+        ("alpha", True), ("board-a", True),
+    ]
+    assert all(not b["open"] for b in got["thirteen"])
+    assert got["emptyNote"] == "none"
+    assert got["emptyRows"] == 0

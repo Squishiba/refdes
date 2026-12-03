@@ -76,11 +76,15 @@ async function renderRoute() {
     sidebar, payload, cached ? treeCache.groups : undefined, route.filters, setFilters,
   );
   renderList(listPane, payload, route.filters);
-  treePromise.then((groups) => {
-    if (seq !== requestSeq) return; // a newer route owns the sidebar now
-    if (groups !== null) treeCache = { key: treeKey, groups };
-    browseBlock = updateBrowse(browseBlock, groups, route.filters, setFilters);
-  });
+  if (!cached) {
+    // A cache hit already rendered the real tree synchronously; only fill the
+    // pending block once, when a freshly fetched tree resolves.
+    treePromise.then((groups) => {
+      if (seq !== requestSeq) return; // a newer route owns the sidebar now
+      if (groups !== null) treeCache = { key: treeKey, groups };
+      browseBlock = updateBrowse(browseBlock, groups, route.filters, setFilters);
+    });
+  }
   if (route.name === 'create') {
     destroyLiveCalc(detailPane); // the pane may still hold the item view's live panel (§3.8)
     detailPane.textContent = '';
