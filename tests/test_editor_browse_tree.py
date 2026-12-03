@@ -105,6 +105,8 @@ class FakeNode {
   getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null; }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
   dispatchEvent(type, event = {}) {
+    // Always bubbles; stopPropagation is only recorded as a flag. If an
+    // ancestor ever gains a click listener, teach the fake to honour it.
     const detail = event instanceof FakeEvent
       ? event
       : new FakeEvent(type, Object.assign({ target: this }, event));
@@ -246,6 +248,7 @@ const results = {};
   results.boundary = {
     twelve: branches(twelve),
     thirteen: results.largeClosed,
+    largeCount: LARGE.length,
     emptyNote: (find(empty, 'muted') || {}).textContent || null,
     emptyRows: findAll(empty, 'browse-node').length,
   };
@@ -337,6 +340,21 @@ results.clicks = {
   noWorkspaceTypeActive: clickAndNext(NO_WORKSPACES,
     { board: 'board-a', type: 'requirement' },
     { workspace: null, board: 'board-a', type: 'requirement' }),
+};
+
+// Clicking through a static null branch drops the null dimension: no null
+// filter is set, and a stale workspace/board/type in the starting filters goes.
+results.nullBranchClicks = {
+  typeUnderNoBoard: clickAndNext(WITH_WORKSPACES, {},
+    { workspace: 'beta', board: null, type: 'note' }),
+  boardUnderNoWorkspace: clickAndNext(MIXED,
+    { workspace: 'alpha', type: 'note' }, { workspace: null, board: 'board-a' }),
+  typeUnderNoWorkspaceBoard: clickAndNext(MIXED,
+    { workspace: 'alpha', board: 'board-b', type: 'note' },
+    { workspace: null, board: 'board-a', type: 'requirement' }),
+  typeUnderNoWorkspaceNoBoard: clickAndNext(MIXED,
+    { workspace: 'alpha', board: 'board-a', type: 'requirement' },
+    { workspace: null, board: null, type: 'note' }),
 };
 
 results.partialClicks = {
@@ -683,6 +701,20 @@ def test_the_open_all_boundary_is_twelve_type_rows_and_empty_is_none(results):
     assert [(b["label"], b["open"]) for b in got["twelve"]] == [
         ("alpha", True), ("board-a", True),
     ]
+    assert got["largeCount"] == 13
     assert all(not b["open"] for b in got["thirteen"])
     assert got["emptyNote"] == "none"
     assert got["emptyRows"] == 0
+
+
+def test_clicking_through_a_static_null_branch_drops_the_null_dimension(results):
+    clicks = results["nullBranchClicks"]
+    # (no board) under a real workspace: workspace kept, no board filter set.
+    assert clicks["typeUnderNoBoard"] == [{"workspace": "beta", "type": "note"}]
+    # (no workspace) with other workspaces present: no workspace set, stale
+    # workspace/type cleared.
+    assert clicks["boardUnderNoWorkspace"] == [{"board": "board-a"}]
+    assert clicks["typeUnderNoWorkspaceBoard"] == [
+        {"board": "board-a", "type": "requirement"},
+    ]
+    assert clicks["typeUnderNoWorkspaceNoBoard"] == [{"type": "note"}]

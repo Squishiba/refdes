@@ -31,8 +31,8 @@ Blocked, Tag, Source file, Links to, Linked from, Missing link verb. The
 - `app.js`: the tree is a second `/api/items` request. The list and the other
   facets render as soon as the list answers; the Browse block is filled when
   the tree resolves, with a stale-response guard, so a slow/hung tree never
-  delays the list. A cache-hit navigation already rendered the real tree, so
-  it skips the second render. Cached by non-grouping query; a free-text/tag
+  delays the list. A cache-hit navigation already has the real tree, so it
+  skips the second render. Cached by non-grouping query; a free-text/tag
   change refetches. A failed tree yields `null` -> muted note. Cache
   invalidated on `refdes:rebuilt` / `refdes:stale-calc`.
 - `style.css`: new rules appended directly after `.facet-count`; a
@@ -44,10 +44,11 @@ Blocked, Tag, Source file, Links to, Linked from, Missing link verb. The
 Initial red: the node harness failed 8/8 with `renderBrowse is not a function`.
 Round-1 red: 7 partial-deep-link / static-row tests failed. Round-2 red: the
 partial-link click test failed before the shared predicate. Round-3 added
-Loading / updateBrowse / preventDefault-spy / open-all-boundary coverage and
-the cached-render skip (no tree behaviour change). Green now: 23 passed;
-related files: 162 passed; `ruff check` clean. Full suite once before push:
-6485 passed, 2 skipped.
+Loading / updateBrowse / preventDefault-spy / boundary coverage and the
+cached-render skip. Round-4 added null-branch click coverage; dropping the
+typeNext null-workspace delete made it red. Green now: 24 passed; related
+files: 163 passed; `ruff check` clean. Full suite once before push: 6486
+passed, 2 skipped.
 
 ## Browser (Chromium, live serve, 8845)
 
@@ -60,8 +61,7 @@ related files: 162 passed; `ruff check` clean. Full suite once before push:
   highlight every matching row (list 5).
 - Null rows: 3 `SPAN.browse-static` with titles; clicking one leaves the hash.
 - Hung tree: list rendered 9 items in 88 ms (`Loading…`); aborted -> note, list 9.
-- Cached grouping click added one `.browse` node; a free-text change added two
-  (render + updateBrowse), confirming the cache-hit skip. Firefox not run.
+- Cached click added 1 `.browse` node; free-text change 2. Firefox not run.
 
 ## Docs
 
