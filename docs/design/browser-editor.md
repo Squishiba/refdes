@@ -367,6 +367,13 @@ What the editor needs on top of that:
   they are not in the index payload, so the editor API must expose them.
 - **Combination and state.** All filters AND together, counts per facet, and the
   whole filter held in the URL so a view is deep-linkable and survives reload.
+- **Grouping.** `/api/items` also returns `groups`: one
+  `{workspace, board, type, prefix, count}` row per distinct combination among
+  the items matching the active filters (every filter applies — unlike a
+  per-value facet, which ignores only its own filter), sorted workspace, then
+  board, then type with nulls first, so the sidebar can present the list as a
+  workspace/board/prefix tree. `prefix` is the type's declared prefix, null
+  when the type has none.
 
 The constraint that follows: the list endpoint answers from the **built** project
 through the side-effect-free path, exactly as `refdes index` does — never from a
