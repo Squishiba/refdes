@@ -51,7 +51,7 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
     return {
       node: block, fieldControl: () => null, bodyControl: () => null,
       imagePicker: null, sourcePicker: createSourcePicker(item, handle, null),
-      liveCalcPanel: null, fontBar: null,
+      liveCalcPanel: null, fontBar: null, linksSection: null,
     };
   }
 
@@ -114,15 +114,17 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
   const messages = el('div', 'edit-messages');
   block.appendChild(messages);
 
-  // Link pickers live inside the edit block: their adds and removes are
-  // draft ops, so the one Save button, the one revision, and the one
-  // conflict screen cover them exactly like a field edit (Slice 2). The
-  // fourth argument lets a link op stamp the opening revision too (the
-  // link ops bypass this module's write closures; drafts.js stampRevision).
+  // The link pickers are built here but mounted by item.js between the field
+  // table and the body, so a relation is picked without scrolling past the
+  // whole body (they used to sit at the bottom of this Edit block). Their
+  // adds and removes are still draft ops, so the one Save button, the one
+  // revision, and the one conflict screen cover them exactly like a field
+  // edit (Slice 2). The fourth argument lets a link op stamp the opening
+  // revision too (the link ops bypass this module's write closures;
+  // drafts.js stampRevision).
   const linksSection = createLinksSection(
     item, handle, refreshStatus, () => stampRevision(handle, revision),
   );
-  if (linksSection) block.appendChild(linksSection);
   const conflictBox = el('div', 'conflict');
   conflictBox.hidden = true;
   block.appendChild(conflictBox);
@@ -415,6 +417,9 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
     // under the textarea it writes into.
     imagePicker,
     sourcePicker,
+    // The link pickers, mounted by item.js between the field table and the
+    // body. null when the type declares no editable link verbs.
+    linksSection,
     // The live inline-calc panel, mounted by item.js under the textarea
     // beside the pickers (design §3.5, panel placement §6.3).
     liveCalcPanel: liveCalc.node,
