@@ -4,7 +4,7 @@
 // API; nothing here computes a project fact.
 
 import { api } from './api.js';
-import { parseFilters, filterQuery, treeQuery, renderSidebar } from './filters.js';
+import { parseFilters, filterQuery, treeQuery, renderSidebar, updateBrowse } from './filters.js';
 import { renderList } from './list.js';
 import { renderItem, destroyLiveCalc } from './item.js';
 import { createForm } from './create.js';
@@ -46,8 +46,9 @@ async function renderRoute() {
   const route = parseRoute();
   const seq = ++requestSeq;
   const treeKey = treeQuery(route.filters);
+  const cached = treeCache.key === treeKey;
   const listPromise = api(`/api/items${filterQuery(route.filters)}`);
-  const treePromise = treeCache.key === treeKey
+  const treePromise = cached
     ? Promise.resolve(treeCache.groups)
     : api(`/api/items${treeKey}`).then((tree) => tree.groups || []).catch(() => null);
   let payload;
@@ -64,13 +65,22 @@ async function renderRoute() {
     listPane.appendChild(p);
     return;
   }
-  const groups = await treePromise;
   if (seq !== requestSeq) return; // superseded by a newer navigation
-  if (treeCache.key !== treeKey && groups !== null) treeCache = { key: treeKey, groups };
-  renderSidebar(sidebar, payload, groups, route.filters, (next) => {
+  // Render the list and every facet as soon as the list answers. The tree is
+  // filled in when its own (secondary) request resolves, so a slow or hung
+  // tree never delays or breaks the list.
+  const setFilters = (next) => {
     location.hash = `#/items${filterQuery(next)}`;
-  });
+  };
+  let browseBlock = renderSidebar(
+    sidebar, payload, cached ? treeCache.groups : undefined, route.filters, setFilters,
+  );
   renderList(listPane, payload, route.filters);
+  treePromise.then((groups) => {
+    if (seq !== requestSeq) return; // a newer route owns the sidebar now
+    if (groups !== null) treeCache = { key: treeKey, groups };
+    browseBlock = updateBrowse(browseBlock, groups, route.filters, setFilters);
+  });
   if (route.name === 'create') {
     destroyLiveCalc(detailPane); // the pane may still hold the item view's live panel (§3.8)
     detailPane.textContent = '';

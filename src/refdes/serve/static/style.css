@@ -23,7 +23,8 @@ main { padding: 16px; max-width: 1200px; margin: 0 auto; }
 /* The Browse tree: workspace -> board -> type as native disclosures. The
    filter button lives inside <summary>; its click filters, the marker toggles. */
 .browse-summary { cursor: pointer; }
-.browse-summary > .facet-value { width: 100%; }
+.browse-static { cursor: default; }
+.browse-static:hover { border-color: transparent; }
 .browse-node .browse-node { margin-left: 12px; }
 .browse-types { margin-left: 14px; }
 .browse-note { margin: 0; font-size: 12px; }

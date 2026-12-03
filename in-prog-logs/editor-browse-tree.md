@@ -17,52 +17,49 @@ Blocked, Tag, Source file, Links to, Linked from, Missing link verb. The
 ## Change
 
 - `filters.js`: removed type/board/workspace from `FACETS`; added `treeQuery`
-  (drops those three, keeps q/tag/file/stage/check/blocked/links_to/
-  linked_from/missing_verb, appends `limit=1`), `renderBrowse`, and helpers.
-  Tree is workspace -> board -> type with native `<details>/<summary>`; the
-  filter button inside `<summary>` calls preventDefault so it filters without
-  toggling. Nulls: workspace level omitted when every workspace is null;
-  board null is `(no board)`; prefix null shows just the type. Opens all levels
-  when there are <= 12 type rows, otherwise the active path. Counts on
-  workspace/board are sums of their type rows. Clicks: workspace sets
-  {workspace}; board sets {workspace?, board}; type sets
-  {workspace?, board?, type}; clicking the active row clears that level and
-  below. Null board/workspace rows cannot be represented as a filter (the API
-  has no null value), so clicking them only clears the level (documented in
-  the test as `nullBoardSetsWorkspaceOnly`).
-- `app.js`: the tree is a second `/api/items` request fired alongside the list
-  one. Cached by its non-grouping query: a grouping click reuses it (one
-  request), a free-text/tag/... change refetches it (same `change` debounce the
-  list already used). A failed tree request yields `null` -> muted
-  "Browse tree unavailable", list unaffected. Cache invalidated on
-  `refdes:rebuilt` / `refdes:stale-calc`.
-- `style.css`: five new rules appended directly after `.facet-count`.
+  (drops those three, keeps every other filter, appends `limit=1`),
+  `renderBrowse`, `updateBrowse`, and helpers. Tree is workspace -> board ->
+  type with native `<details>/<summary>`; the filter button inside `<summary>`
+  calls preventDefault so it filters without toggling. Workspace level omitted
+  when every workspace is null; prefix null shows just the type. All levels
+  open at <= 12 type rows, otherwise the active path. Counts on
+  workspace/board are sums of their type rows. Clicks set/clear the level and
+  below. A partial deep link (`?board=`/`?type=` with no ancestors) treats an
+  unset ancestor as matching, so it still highlights and opens the path.
+  `(no board)` / `(no workspace)` rows are muted non-clickable spans with a
+  title: the API has no null filter value, so a button would lie.
+- `app.js`: the tree is a second `/api/items` request. The list and the other
+  facets render as soon as the list answers; the Browse block is filled when
+  the tree resolves, with a stale-response guard (`seq !== requestSeq`), so a
+  slow/hung tree never delays the list. Cached by its non-grouping query: a
+  grouping click reuses it, a free-text/tag/... change refetches it. A failed
+  tree yields `null` -> muted note. Cache invalidated on `refdes:rebuilt` /
+  `refdes:stale-calc`.
+- `style.css`: new rules appended directly after `.facet-count`; dead
+  `.browse-summary > .facet-value` rule removed.
 
 ## Red/green
 
-Red: `tests/test_editor_browse_tree.py` (node harness over the real
-filters.js) failed 8/8 with `renderBrowse is not a function` before the
-change. Green after: 9 passed. Related files (`test_editor_browse_tree`,
-`test_serve_static`, `test_serve_list_rows`, `test_serve_api`): 147 passed.
-`ruff check` on the new test: clean. Full suite once before push: 6470 passed,
-2 skipped.
+Initial red: the node harness failed 8/8 with `renderBrowse is not a function`.
+Round-1 red: 7 new partial-deep-link / static-row tests failed before the fix
+(highlight/open and null-row clicks). Green now: 16 passed. Related files:
+155 passed. `ruff check` on the new test: clean. Full suite once before push:
+6470 passed, 2 skipped.
 
 ## Browser (Chromium, live serve, 8845)
 
-- Initial: 9 items; 10 branch nodes (3 workspaces incl. `(no workspace)`, 7
-  boards); all open (8 groups <= 12); 2 `/api/items` requests.
-- Click board-a under alpha: hash `#/items?board=board-a&workspace=alpha`,
-  list 3 items, tree unchanged (10 nodes), workspace+board highlighted, one
-  new list request (tree reused).
-- Click type requirement: hash
-  `#/items?type=requirement&board=board-a&workspace=alpha`, list 2 items, tree
-  still 10 nodes, three rows highlighted, one request.
-- Click active type again: hash loses `type`, list 3 items; click active board
-  again: hash `#/items?workspace=alpha`, list 5 items, only workspace active.
-- Free text `rail`: list 0 items, tree refetched (`?q=rail&limit=1`), 2
-  requests for that load.
-- Tree request aborted via interception: muted note shown, 0 details, list
-  still 9 items / 9 rows.
+- Initial: 9 items; 10 branch nodes; all open (8 groups <= 12); 2 requests.
+- Click board-a under alpha: list 3, tree unchanged, workspace+board active,
+  one new list request (tree reused). Type click: list 2, tree unchanged,
+  three rows active. Click active type/board again clears down the path.
+- Free text `rail`: list 0, tree refetched (`?q=rail&limit=1`), 2 requests.
+- Partial links: `#/items?board=board-a` highlights every board-a row (list 5);
+  `#/items?type=requirement` highlights every requirement type row (list 5).
+- Null rows: 3 `SPAN.browse-static` rows with titles; clicking one leaves the
+  hash unchanged.
+- Tree request hung by interception: list rendered 9 items in 88 ms while the
+  Browse block showed `Loading…`. Tree aborted: muted note, 0 details, list 9.
+- Firefox not run (optional).
 
 ## Docs
 
@@ -72,8 +69,8 @@ and the `filter items…` picker text; there is no sidebar/facet description, so
 no claim became false and the page is unchanged. Added
 `changelog.d/editor-browse-tree.changed.md`.
 
-## Not verified / notes
+## Notes
 
-- Firefox not run (optional per task).
-- Null board/workspace rows are presentational: clicking one only clears that
-  level. Flagged here rather than silently filtering the whole workspace.
+- Null board/workspace rows are presentational text, not filters (API has no
+  null value). Known limit, left as-is per review: disclosure state resets on
+  re-render.

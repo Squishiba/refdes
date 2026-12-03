@@ -116,6 +116,11 @@ function textFilter(name, label, placeholder, filters, onChange) {
 
 const sameValue = (a, b) => (a == null ? null : a) === (b == null ? null : b);
 
+// An unset ancestor filter matches every value: a hand-typed or bookmarked
+// `?board=board-a` (no workspace) still highlights the board, and `?type=x`
+// still highlights the type under every workspace/board that has one.
+const filterMatches = (filterValue, actualValue) => filterValue == null || sameValue(filterValue, actualValue);
+
 function compareValues(a, b) {
   if (a === b) return 0;
   if (a === null) return -1;
@@ -158,12 +163,26 @@ function browseButton(kind, workspace, board, type, label, count, active, onClic
   return button;
 }
 
-function browseBranch(kind, workspace, board, label, count, active, open, onClick, children) {
+// "(no board)" / "(no workspace)" group null-valued items, but the API has no
+// null filter value. Draw those rows as muted text with the honest count and a
+// title, never as a button that looks selectable but cannot select anything.
+function staticRow(kind, label, count) {
+  const span = el('span', 'facet-value browse-static muted');
+  const what = kind === 'workspace' ? 'workspace' : 'board';
+  span.setAttribute('title', `items with no ${what}; the filter has no null value`);
+  span.appendChild(el('span', 'facet-label', label));
+  span.appendChild(el('span', 'facet-count', String(count)));
+  return span;
+}
+
+function browseBranch(kind, workspace, board, label, count, active, open, onClick, children, clickable) {
   const details = el('details', `browse-node browse-${kind}`);
   details.dataset.browse = kind;
   details.open = open;
   const summary = el('summary', 'browse-summary');
-  summary.appendChild(browseButton(kind, workspace, board, null, label, count, active, onClick));
+  summary.appendChild(clickable
+    ? browseButton(kind, workspace, board, null, label, count, active, onClick)
+    : staticRow(kind, label, count));
   details.appendChild(summary);
   for (const child of children) details.appendChild(child);
   return details;
@@ -223,7 +242,13 @@ function typeLabel(group) {
 export function renderBrowse(container, groups, filters, onChange) {
   const block = el('div', 'facet browse');
   block.appendChild(el('h3', null, 'Browse'));
-  if (groups == null) {
+  if (groups === undefined) {
+    // The list already rendered; the tree request is still in flight.
+    block.appendChild(el('p', 'muted browse-note', 'Loading\u2026'));
+    container.appendChild(block);
+    return block;
+  }
+  if (groups === null) {
     // The tree request failed: say so once, draw no rows, and leave every
     // other facet and the list alone.
     block.appendChild(el('p', 'muted browse-note', 'Browse tree unavailable'));
@@ -252,8 +277,8 @@ export function renderBrowse(container, groups, filters, onChange) {
       let boardHasActive = false;
       for (const group of [...rows].sort((a, b) => compareValues(a.type, b.type))) {
         const active = sameValue(filters.type, group.type)
-          && sameValue(filters.board, board)
-          && (!anyWorkspace || sameValue(filters.workspace, workspace));
+          && filterMatches(filters.board, board)
+          && filterMatches(filters.workspace, workspace);
         if (active) boardHasActive = true;
         types.appendChild(browseButton(
           'type', workspace, board, group.type, typeLabel(group), group.count, active,
@@ -262,13 +287,13 @@ export function renderBrowse(container, groups, filters, onChange) {
       }
       const boardActive = board !== null
         && sameValue(filters.board, board)
-        && (!anyWorkspace || sameValue(filters.workspace, workspace));
+        && filterMatches(filters.workspace, workspace);
       if (boardActive || boardHasActive) workspaceHasActive = true;
       boardNodes.push(browseBranch(
         'board', workspace, board, board === null ? '(no board)' : board,
         boardCount, boardActive, openAll || boardActive || boardHasActive,
         () => onChange(boardNext(filters, workspace, board, anyWorkspace)),
-        [types],
+        [types], board !== null,
       ));
     }
     if (anyWorkspace) {
@@ -278,7 +303,7 @@ export function renderBrowse(container, groups, filters, onChange) {
         workspace === null ? '(no workspace)' : workspace,
         workspaceCount, workspaceActive, openAll || workspaceActive || workspaceHasActive,
         () => onChange(workspaceNext(filters, workspace)),
-        boardNodes,
+        boardNodes, workspace !== null,
       ));
     } else {
       for (const node of boardNodes) block.appendChild(node);
@@ -288,10 +313,21 @@ export function renderBrowse(container, groups, filters, onChange) {
   return block;
 }
 
+// Fill a Browse block that was rendered while the tree request was pending.
+// Only this block is replaced, so the list and the other facets are never
+// delayed by (or re-rendered for) the tree request.
+export function updateBrowse(block, groups, filters, onChange) {
+  const parent = block.parentNode;
+  if (!parent) return block;
+  const fresh = renderBrowse(el('div'), groups, filters, onChange);
+  parent.replaceChild(fresh, block);
+  return fresh;
+}
+
 export function renderSidebar(container, payload, groups, filters, onChange) {
   container.textContent = '';
   container.appendChild(textFilter('q', 'Free text', 'title or tags', filters, onChange));
-  renderBrowse(container, groups, filters, onChange);
+  const browse = renderBrowse(container, groups, filters, onChange);
   for (const [name, label] of FACETS) {
     container.appendChild(facetBlock(name, label, filters, payload.facets[name], onChange));
   }
@@ -303,4 +339,5 @@ export function renderSidebar(container, payload, groups, filters, onChange) {
   clear.textContent = 'Clear all filters';
   clear.addEventListener('click', () => onChange({}));
   container.appendChild(clear);
+  return browse;
 }

@@ -132,6 +132,19 @@ const LARGE = Array.from({ length: 13 }, (_, i) => ({
 const LARGE_NULL = Array.from({ length: 13 }, (_, i) => ({
   workspace: null, board: null, type: `t${i}`, prefix: 'T', count: 1,
 }));
+const LARGE_MULTI = [
+  ...Array.from({ length: 7 }, (_, i) => ({
+    workspace: 'alpha', board: 'board-a', type: `a${i}`, prefix: 'T', count: 1,
+  })),
+  ...Array.from({ length: 6 }, (_, i) => ({
+    workspace: 'beta', board: 'board-b', type: `b${i}`, prefix: 'T', count: 1,
+  })),
+];
+const MIXED = [
+  { workspace: 'alpha', board: 'board-a', type: 'requirement', prefix: 'REQ', count: 1 },
+  { workspace: null, board: 'board-a', type: 'requirement', prefix: 'REQ', count: 1 },
+  { workspace: null, board: null, type: 'note', prefix: 'NOTE', count: 1 },
+];
 
 function branches(root) {
   return findAll(root, 'browse-node').map((node) => {
@@ -218,6 +231,46 @@ const results = {};
   };
 }
 
+// Partial grouping deep links: an unset ancestor filter must match, or a
+// bookmarked `?board=` / `?type=` highlights nothing and opens nothing.
+{
+  const { root } = render(WITH_WORKSPACES, { board: 'board-a' });
+  results.partialBoardSmall = { branches: branches(root), types: types(root) };
+}
+{
+  const { root } = render(WITH_WORKSPACES, { type: 'requirement' });
+  results.partialTypeSmall = { branches: branches(root), types: types(root) };
+}
+{
+  const { root } = render(LARGE, { board: 'board-a' });
+  results.partialBoardLarge = branches(root);
+}
+{
+  const { root } = render(LARGE, { type: 't5' });
+  results.partialTypeLarge = { branches: branches(root), types: types(root) };
+}
+{
+  const { root } = render(LARGE_MULTI, { board: 'board-a' });
+  results.partialBoardMulti = branches(root);
+}
+{
+  const { root } = render(LARGE_MULTI, { type: 'b2' });
+  results.partialTypeMulti = { branches: branches(root), types: types(root) };
+}
+
+// Null workspace/board rows are honest text, not filter buttons.
+{
+  const { root, calls } = render(MIXED, {});
+  const statics = findAll(root, 'browse-static').map((node) => ({
+    tag: node.tagName,
+    label: labelOf(node),
+    count: countOf(node),
+    title: node.getAttribute('title'),
+  }));
+  for (const node of findAll(root, 'browse-static')) node.click();
+  results.staticRows = { statics, calls };
+}
+
 results.clicks = {
   workspaceSetsAndClears: clickAndNext(WITH_WORKSPACES,
     { type: 'note', board: 'board-b' }, { workspace: 'alpha' }),
@@ -232,8 +285,6 @@ results.clicks = {
   typeActiveClearsType: clickAndNext(WITH_WORKSPACES,
     { workspace: 'alpha', board: 'board-a', type: 'requirement' },
     { workspace: 'alpha', board: 'board-a', type: 'requirement' }),
-  nullBoardSetsWorkspaceOnly: clickAndNext(WITH_WORKSPACES,
-    { workspace: 'beta', type: 'note' }, { workspace: 'beta', board: null }),
   noWorkspaceBoard: clickAndNext(NO_WORKSPACES,
     {}, { workspace: null, board: 'board-a' }),
   noWorkspaceType: clickAndNext(NO_WORKSPACES,
@@ -348,6 +399,77 @@ def test_active_path_is_highlighted(results):
     assert [t["active"] for t in got["types"]] == [True, False, False, False]
 
 
+def test_partial_board_deep_link_highlights_the_board_without_a_workspace_filter(results):
+    got = results["partialBoardSmall"]
+    assert [b["active"] for b in got["branches"]] == [False, True, False, False, False]
+    assert all(b["open"] for b in got["branches"])
+    assert [t["active"] for t in got["types"]] == [False, False, False, False]
+
+
+def test_partial_type_deep_link_highlights_the_type_without_ancestor_filters(results):
+    got = results["partialTypeSmall"]
+    assert [b["active"] for b in got["branches"]] == [False, False, False, False, False]
+    assert all(b["open"] for b in got["branches"])
+    assert [t["active"] for t in got["types"]] == [True, False, False, False]
+
+
+def test_partial_board_deep_link_opens_the_path_on_a_large_tree(results):
+    got = results["partialBoardLarge"]
+    assert [(b["label"], b["open"], b["active"]) for b in got] == [
+        ("alpha", True, False),
+        ("board-a", True, True),
+    ]
+
+
+def test_partial_type_deep_link_opens_the_path_on_a_large_tree(results):
+    got = results["partialTypeLarge"]
+    assert [(b["label"], b["open"], b["active"]) for b in got["branches"]] == [
+        ("alpha", True, False),
+        ("board-a", True, False),
+    ]
+    assert [t["type"] for t in got["types"] if t["active"]] == ["t5"]
+
+
+def test_partial_board_deep_link_matches_only_the_selected_board_across_workspaces(results):
+    got = results["partialBoardMulti"]
+    assert [(b["label"], b["open"], b["active"]) for b in got] == [
+        ("alpha", True, False),
+        ("board-a", True, True),
+        ("beta", False, False),
+        ("board-b", False, False),
+    ]
+
+
+def test_partial_type_deep_link_opens_only_the_branch_that_holds_it(results):
+    got = results["partialTypeMulti"]
+    assert [(b["label"], b["open"], b["active"]) for b in got["branches"]] == [
+        ("alpha", False, False),
+        ("board-a", False, False),
+        ("beta", True, False),
+        ("board-b", True, False),
+    ]
+    assert [t["type"] for t in got["types"] if t["active"]] == ["b2"]
+
+
+def test_null_workspace_and_board_rows_are_static_text_not_filters(results):
+    got = results["staticRows"]
+    assert got["statics"] == [
+        {
+            "tag": "SPAN",
+            "label": "(no workspace)",
+            "count": "2",
+            "title": "items with no workspace; the filter has no null value",
+        },
+        {
+            "tag": "SPAN",
+            "label": "(no board)",
+            "count": "1",
+            "title": "items with no board; the filter has no null value",
+        },
+    ]
+    assert got["calls"] == []
+
+
 def test_each_click_produces_the_exact_filter_object(results):
     clicks = results["clicks"]
     assert clicks["workspaceSetsAndClears"] == [{"workspace": "alpha"}]
@@ -360,7 +482,6 @@ def test_each_click_produces_the_exact_filter_object(results):
         {"workspace": "alpha", "board": "board-a", "type": "requirement"},
     ]
     assert clicks["typeActiveClearsType"] == [{"workspace": "alpha", "board": "board-a"}]
-    assert clicks["nullBoardSetsWorkspaceOnly"] == [{"workspace": "beta"}]
     assert clicks["noWorkspaceBoard"] == [{"board": "board-a"}]
     assert clicks["noWorkspaceType"] == [{"board": "board-a", "type": "requirement"}]
     assert clicks["noWorkspaceBoardActive"] == [{}]
