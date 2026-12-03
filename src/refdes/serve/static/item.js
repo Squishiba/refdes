@@ -183,6 +183,11 @@ export async function renderItem(container, handle) {
 
   container.appendChild(fieldTable(item, editor, controls));
 
+  // The editable link pickers sit directly under the field table and above
+  // the body (editor.js builds them; a read-only item has no section). They
+  // are draft ops, so the Edit block's Save still writes them.
+  if (editor.linksSection) container.appendChild(editor.linksSection);
+
   const body = section('Body');
   const bodyArea = editor.bodyControl(item.body, controls.get('body'));
   if (bodyArea) {

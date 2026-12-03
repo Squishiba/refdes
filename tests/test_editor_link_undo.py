@@ -209,7 +209,7 @@ function editorFor(handle) {
 
 // the candidate add button whose row labels this target
 function candidateAdd(editor, label) {
-  return findAll(editor.node, 'link-add').find((b) =>
+  return findAll(editor.linksSection, 'link-add').find((b) =>
     (b._parent.textContent || '').startsWith(label)
   );
 }
@@ -225,7 +225,7 @@ const results = {};
   candidateAdd(editor, 'REQ-002').click();
   const added = drafts.getDraft(handle);
   results.undoAddAfterAdd = { links: snapshot(added), dirty: drafts.isDirty(added) };
-  find(findAll(editor.node, 'pending add')[0], 'link-undo').click();
+  find(findAll(editor.linksSection, 'pending add')[0], 'link-undo').click();
   const after = drafts.getDraft(handle);
   const reloaded = (await reloadDrafts()).getDraft(handle);
   results.undoAdd = {
@@ -267,10 +267,10 @@ const results = {};
   posts.length = 0;
   const { editor } = editorFor(handle);
   await tick(20);
-  find(editor.node, 'link-remove').click();
+  find(editor.linksSection, 'link-remove').click();
   const removed = drafts.getDraft(handle);
   results.undoRemoveAfterRemove = { links: snapshot(removed), dirty: drafts.isDirty(removed) };
-  find(findAll(editor.node, 'pending remove')[0], 'link-undo').click();
+  find(findAll(editor.linksSection, 'pending remove')[0], 'link-undo').click();
   const after = drafts.getDraft(handle);
   const reloaded = (await reloadDrafts()).getDraft(handle);
   results.undoRemove = {
@@ -286,7 +286,7 @@ const results = {};
   const handle = 'DEC-003';
   const { editor } = editorFor(handle);
   await tick(20);
-  find(editor.node, 'link-remove').click();
+  find(editor.linksSection, 'link-remove').click();
   const removed = drafts.getDraft(handle);
   results.cancelViaAddAfterRemove = { links: snapshot(removed), dirty: drafts.isDirty(removed) };
   candidateAdd(editor, 'REQ-001').click();
@@ -301,7 +301,7 @@ const results = {};
   respond = () => ({ ok: true, payload: { revision: 'rev-1' } });
   const { editor, saved } = editorFor(handle);
   await tick(20);
-  find(editor.node, 'link-remove').click();
+  find(editor.linksSection, 'link-remove').click();
   find(editor.node, 'save').click();
   await tick(50);
   const reloaded = (await reloadDrafts()).getDraft(handle);
