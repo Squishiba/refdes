@@ -1,0 +1,6 @@
+Task: release the CLI as 0.6.1.
+
+- release.py cli 0.6.1: tests passed, pyproject bumped, 3 fragments folded (groups API, browse tree, links above body), wheel+sdist built, twine check passed.
+- CHANGELOG: added the [0.6.1] - 2026-12-03 heading and compare links by hand.
+
+Not done here: tag, PyPI upload, fresh-install check (follow the merge).

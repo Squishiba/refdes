@@ -7,6 +7,32 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-03
+
+### Added
+
+- `GET /api/items` now returns `groups`: one `{workspace, board, type, prefix,
+  count}` row per distinct workspace/board/type combination among the items that
+  match the active filters, sorted by workspace, then board, then type (nulls
+  first), with the type's declared prefix (or null when it has none). Counts
+  cover every matching item, not just the `limit` page, so a client can render a
+  selectable, filterable workspace/board/prefix tree without joint-count queries.
+
+### Changed
+
+- The browser editor's sidebar now browses items as one workspace -> board ->
+  type tree instead of three flat Type / Board / Workspace facets. A row's
+  prefix is shown beside its type; clicking a workspace, board, or type filters
+  the list, and clicking the row that is already highlighted clears that level
+  and below (a partial deep link such as `?board=` highlights and clears the
+  same way). The tree is fed by a second `/api/items` request that drops the
+  three grouping filters, so it stays open after a selection instead of
+  collapsing to the chosen board.
+
+- In the browser editor, the structured link pickers now sit directly under an
+  item's field table, above the body, instead of at the bottom of the Edit
+  block; the candidate list is taller. Saving and discarding are unchanged.
+
 ## [0.6.0] - 2026-11-30
 
 ### Breaking
@@ -7826,7 +7852,8 @@ show a node under each board holding only that board's members.
   line-ending independent.
 - Author, licence, and project URL metadata.
 
-[Unreleased]: https://github.com/Squishiba/refdes/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Squishiba/refdes/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/Squishiba/refdes/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Squishiba/refdes/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Squishiba/refdes/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Squishiba/refdes/compare/v0.3.0...v0.4.0
