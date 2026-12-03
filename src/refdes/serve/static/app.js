@@ -4,7 +4,7 @@
 // API; nothing here computes a project fact.
 
 import { api } from './api.js';
-import { parseFilters, filterQuery, renderSidebar } from './filters.js';
+import { parseFilters, filterQuery, treeQuery, renderSidebar, updateBrowse } from './filters.js';
 import { renderList } from './list.js';
 import { renderItem, destroyLiveCalc } from './item.js';
 import { createForm } from './create.js';
@@ -32,12 +32,28 @@ function parseRoute() {
 
 let requestSeq = 0;
 
+// The Browse tree is a second request over the non-grouping filters only, so
+// selecting a type/board/workspace does not shrink it. Its result is reused
+// while that non-grouping query is unchanged (a grouping click is one request,
+// not two); a free-text/tag/... change refetches it. A rebuild invalidates it.
+let treeCache = { key: null, groups: null };
+
+function invalidateTree() {
+  treeCache = { key: null, groups: null };
+}
+
 async function renderRoute() {
   const route = parseRoute();
   const seq = ++requestSeq;
+  const treeKey = treeQuery(route.filters);
+  const cached = treeCache.key === treeKey;
+  const listPromise = api(`/api/items${filterQuery(route.filters)}`);
+  const treePromise = cached
+    ? Promise.resolve(treeCache.groups)
+    : api(`/api/items${treeKey}`).then((tree) => tree.groups || []).catch(() => null);
   let payload;
   try {
-    payload = await api(`/api/items${filterQuery(route.filters)}`);
+    payload = await listPromise;
   } catch (err) {
     sidebar.textContent = '';
     listPane.textContent = '';
@@ -50,10 +66,25 @@ async function renderRoute() {
     return;
   }
   if (seq !== requestSeq) return; // superseded by a newer navigation
-  renderSidebar(sidebar, payload, route.filters, (next) => {
+  // Render the list and every facet as soon as the list answers. The tree is
+  // filled in when its own (secondary) request resolves, so a slow or hung
+  // tree never delays or breaks the list.
+  const setFilters = (next) => {
     location.hash = `#/items${filterQuery(next)}`;
-  });
+  };
+  let browseBlock = renderSidebar(
+    sidebar, payload, cached ? treeCache.groups : undefined, route.filters, setFilters,
+  );
   renderList(listPane, payload, route.filters);
+  if (!cached) {
+    // A cache hit already rendered the real tree synchronously; only fill the
+    // pending block once, when a freshly fetched tree resolves.
+    treePromise.then((groups) => {
+      if (seq !== requestSeq) return; // a newer route owns the sidebar now
+      if (groups !== null) treeCache = { key: treeKey, groups };
+      browseBlock = updateBrowse(browseBlock, groups, route.filters, setFilters);
+    });
+  }
   if (route.name === 'create') {
     destroyLiveCalc(detailPane); // the pane may still hold the item view's live panel (§3.8)
     detailPane.textContent = '';
@@ -121,7 +152,10 @@ export async function poll() {
 
 // A rebuild re-renders the view; an unsaved draft survives it because drafts
 // live in drafts.js, not in the DOM the re-render replaces.
-window.addEventListener('refdes:rebuilt', renderRoute);
+window.addEventListener('refdes:rebuilt', () => {
+  invalidateTree();
+  renderRoute();
+});
 
 // live-calc dropped a response as stale-model: the form's baseline trails
 // the served model (the rebuild raced between the view's GET and the
@@ -134,6 +168,7 @@ window.addEventListener('refdes:rebuilt', renderRoute);
 // did not fix it, it will not. A genuinely new model revision fires again.
 window.addEventListener('refdes:stale-calc', () => {
   lastServed = null;
+  invalidateTree();
   renderRoute();
 });
 
