@@ -20,6 +20,13 @@ main { padding: 16px; max-width: 1200px; margin: 0 auto; }
 .facet-value:hover { border-color: var(--line); }
 .facet-value.active { background: #e3efff; border-color: var(--accent); }
 .facet-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* The Browse tree: workspace -> board -> type as native disclosures. The
+   filter button lives inside <summary>; its click filters, the marker toggles. */
+.browse-summary { cursor: pointer; }
+.browse-summary > .facet-value { width: 100%; }
+.browse-node .browse-node { margin-left: 12px; }
+.browse-types { margin-left: 14px; }
+.browse-note { margin: 0; font-size: 12px; }
 .text-filter { width: 100%; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; font: inherit; }
 .clear-filters { padding: 4px 8px; border: 1px solid var(--line); border-radius: 4px; background: #fff; cursor: pointer; }
 .list-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 8px; }

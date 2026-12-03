@@ -1,0 +1,404 @@
+"""The sidebar's Browse tree (src/refdes/serve/static/filters.js).
+
+Type / board / workspace used to be three flat count facets. They are now one
+workspace -> board -> type tree, fed from a SECOND `/api/items` request that
+drops those three grouping filters (so the tree does not collapse after a
+click) and asks for `limit=1` (the groups are computed over every match, not
+the page).
+
+This is the node-harness posture the served-module tests use (see
+test_editor_font_setting.py): node imports the real filters.js with a tiny DOM
+stub, then asserts the tree structure, the exact filter object each click
+produces, and the second-request query.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+STATIC = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "refdes", "serve", "static"
+)
+
+NODE = shutil.which("node")
+NODE_TIMEOUT_S = 120
+
+HARNESS = r"""
+const STATIC = __STATIC__;
+const url = (name) => `file://${STATIC}/${name}`;
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.attrs = {};
+    this.dataset = {};
+    this.listeners = {};
+    this.parentNode = null;
+    this._text = '';
+    this.value = '';
+    this.type = '';
+    this.open = false;
+  }
+
+  set className(value) { this._cls = String(value); }
+  get className() { return this._cls || ''; }
+  get classList() {
+    const self = this;
+    return {
+      add(...names) {
+        const set = new Set((self.className || '').split(/\s+/).filter(Boolean));
+        for (const name of names) set.add(name);
+        self.className = [...set].join(' ');
+      },
+      remove(...names) {
+        const drop = new Set(names);
+        self.className = (self.className || '').split(/\s+/).filter((n) => n && !drop.has(n)).join(' ');
+      },
+      contains(name) { return (self.className || '').split(/\s+/).includes(name); },
+    };
+  }
+
+  set textContent(value) { this._text = String(value); this.children = []; }
+  get textContent() {
+    return this.children.length
+      ? this.children.map((child) => child.textContent).join('')
+      : this._text;
+  }
+
+  appendChild(child) {
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null; }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  dispatchEvent(type, event = {}) {
+    const detail = Object.assign({ type, target: this }, event);
+    for (const fn of this.listeners[type] || []) fn(detail);
+    if (this.parentNode) this.parentNode.dispatchEvent(type, detail);
+  }
+  click() { this.dispatchEvent('click'); }
+}
+
+function findAll(root, cls) {
+  const out = [];
+  const walk = (node) => {
+    if (node && (node.className || '').split(/\s+/).includes(cls)) out.push(node);
+    for (const child of (node && node.children) || []) walk(child);
+  };
+  walk(root);
+  return out;
+}
+function find(root, cls) { return findAll(root, cls)[0] || null; }
+function labelOf(button) {
+  const span = find(button, 'facet-label');
+  return span ? span.textContent : null;
+}
+function countOf(button) {
+  const span = find(button, 'facet-count');
+  return span ? span.textContent : null;
+}
+function isActive(button) {
+  return (button.className || '').split(/\s+/).includes('active');
+}
+
+globalThis.document = { createElement: (tag) => new FakeNode(tag) };
+globalThis.window = { addEventListener: () => {} };
+
+const { treeQuery, renderBrowse, renderSidebar } = await import(url('filters.js'));
+
+const WITH_WORKSPACES = [
+  { workspace: 'alpha', board: 'board-a', type: 'requirement', prefix: 'REQ', count: 2 },
+  { workspace: 'alpha', board: 'board-b', type: 'decision', prefix: 'DEC', count: 1 },
+  { workspace: 'beta', board: null, type: 'note', prefix: 'NOTE', count: 1 },
+  { workspace: 'beta', board: null, type: 'bare', prefix: null, count: 1 },
+];
+const NO_WORKSPACES = [
+  { workspace: null, board: 'board-a', type: 'requirement', prefix: 'REQ', count: 2 },
+  { workspace: null, board: 'board-b', type: 'decision', prefix: 'DEC', count: 1 },
+  { workspace: null, board: null, type: 'note', prefix: 'NOTE', count: 1 },
+];
+const LARGE = Array.from({ length: 13 }, (_, i) => ({
+  workspace: 'alpha', board: 'board-a', type: `t${i}`, prefix: 'T', count: 1,
+}));
+const LARGE_NULL = Array.from({ length: 13 }, (_, i) => ({
+  workspace: null, board: null, type: `t${i}`, prefix: 'T', count: 1,
+}));
+
+function branches(root) {
+  return findAll(root, 'browse-node').map((node) => {
+    const button = find(node, 'facet-value');
+    return {
+      level: node.dataset.browse,
+      open: Boolean(node.open),
+      label: labelOf(button),
+      count: countOf(button),
+      active: isActive(button),
+    };
+  });
+}
+function types(root) {
+  return findAll(root, 'facet-value')
+    .filter((button) => button.dataset.browse === 'type')
+    .map((button) => ({
+      workspace: button.dataset.workspace,
+      board: button.dataset.board,
+      type: button.dataset.type,
+      label: labelOf(button),
+      count: countOf(button),
+      active: isActive(button),
+    }));
+}
+function render(groups, filters) {
+  const calls = [];
+  const root = new FakeNode('div');
+  renderBrowse(root, groups, filters, (next) => calls.push(next));
+  return { root, calls };
+}
+function buttonFor(root, { workspace, board, type }) {
+  return findAll(root, 'facet-value').find((button) =>
+    button.dataset.browse === (type !== undefined ? 'type' : board !== undefined ? 'board' : 'workspace')
+    && button.dataset.workspace === (workspace == null ? '' : workspace)
+    && button.dataset.board === (board == null ? '' : board)
+    && (type === undefined || button.dataset.type === type));
+}
+function clickAndNext(groups, filters, target) {
+  const { root, calls } = render(groups, filters);
+  const button = buttonFor(root, target);
+  if (!button) throw new Error(`no button for ${JSON.stringify(target)}`);
+  button.click();
+  return calls;
+}
+
+const results = {};
+
+{
+  const { root } = render(WITH_WORKSPACES, {});
+  results.withWorkspaces = { branches: branches(root), types: types(root) };
+}
+
+{
+  const { root } = render(NO_WORKSPACES, {});
+  results.noWorkspaces = { branches: branches(root), types: types(root) };
+}
+
+{
+  const { root } = render(LARGE, {});
+  results.largeClosed = branches(root);
+}
+
+{
+  const { root } = render(LARGE, { workspace: 'alpha', board: 'board-a' });
+  results.largeActive = branches(root);
+}
+
+{
+  // A type reached through a null board still opens its ancestors on a
+  // deep link: the "(no board)" disclosure is on the active path even though
+  // there is no board filter value to compare.
+  const { root } = render(LARGE_NULL, { type: 't5' });
+  results.nullActivePath = { branches: branches(root), types: types(root) };
+}
+
+{
+  const { root } = render(WITH_WORKSPACES, {
+    workspace: 'alpha', board: 'board-a', type: 'requirement',
+  });
+  results.highlight = {
+    branches: branches(root),
+    types: types(root),
+  };
+}
+
+results.clicks = {
+  workspaceSetsAndClears: clickAndNext(WITH_WORKSPACES,
+    { type: 'note', board: 'board-b' }, { workspace: 'alpha' }),
+  workspaceActiveClearsAll: clickAndNext(WITH_WORKSPACES,
+    { workspace: 'alpha', board: 'board-a', type: 'note' }, { workspace: 'alpha' }),
+  boardSetsWorkspaceAndClearsType: clickAndNext(WITH_WORKSPACES,
+    { workspace: 'alpha', type: 'note' }, { workspace: 'alpha', board: 'board-a' }),
+  boardActiveClearsBoardAndType: clickAndNext(WITH_WORKSPACES,
+    { workspace: 'alpha', board: 'board-a', type: 'note' }, { workspace: 'alpha', board: 'board-a' }),
+  typeSetsAll: clickAndNext(WITH_WORKSPACES,
+    { workspace: 'alpha' }, { workspace: 'alpha', board: 'board-a', type: 'requirement' }),
+  typeActiveClearsType: clickAndNext(WITH_WORKSPACES,
+    { workspace: 'alpha', board: 'board-a', type: 'requirement' },
+    { workspace: 'alpha', board: 'board-a', type: 'requirement' }),
+  nullBoardSetsWorkspaceOnly: clickAndNext(WITH_WORKSPACES,
+    { workspace: 'beta', type: 'note' }, { workspace: 'beta', board: null }),
+  noWorkspaceBoard: clickAndNext(NO_WORKSPACES,
+    {}, { workspace: null, board: 'board-a' }),
+  noWorkspaceType: clickAndNext(NO_WORKSPACES,
+    {}, { workspace: null, board: 'board-a', type: 'requirement' }),
+  noWorkspaceBoardActive: clickAndNext(NO_WORKSPACES,
+    { board: 'board-a', type: 'note' }, { workspace: null, board: 'board-a' }),
+  noWorkspaceTypeActive: clickAndNext(NO_WORKSPACES,
+    { board: 'board-a', type: 'requirement' },
+    { workspace: null, board: 'board-a', type: 'requirement' }),
+};
+
+results.treeQuery = {
+  empty: treeQuery({}),
+  full: treeQuery({
+    q: 'rail', type: 'requirement', board: 'board-a', workspace: 'alpha',
+    tag: 'power', file: 'items/all.yaml', stage: 'open', check: 'pass',
+    blocked: 'no', links_to: 'REQ-001', linked_from: 'k1', missing_verb: 'satisfies',
+  }),
+};
+
+{
+  const payload = {
+    facets: {
+      stage: { open: 2 }, check: { none: 3 }, blocked: { no: 3 },
+      tag: { power: 1 }, file: { 'items/all.yaml': 3 },
+    },
+  };
+  const sidebar = new FakeNode('div');
+  renderSidebar(sidebar, payload, WITH_WORKSPACES, {}, () => {});
+  results.sidebar = {
+    headings: findAll(sidebar, 'facet').map((block) => {
+      const h = block.children.find((child) => child.tagName === 'H3');
+      return h ? h.textContent : null;
+    }),
+    hasTree: findAll(sidebar, 'browse-node').length,
+  };
+  const broken = new FakeNode('div');
+  renderSidebar(broken, payload, null, {}, () => {});
+  results.failure = {
+    note: (findAll(broken, 'muted').map((node) => node.textContent)).find((text) => text.toLowerCase().includes('browse')) || null,
+    headings: findAll(broken, 'facet').map((block) => {
+      const h = block.children.find((child) => child.tagName === 'H3');
+      return h ? h.textContent : null;
+    }),
+    hasTree: findAll(broken, 'browse-node').length,
+  };
+}
+
+console.log(JSON.stringify(results));
+"""
+
+
+@pytest.fixture(scope="module")
+def results():
+    if NODE is None:
+        pytest.skip("no node on PATH to run the served editor modules")
+    script = HARNESS.replace("__STATIC__", json.dumps(STATIC.replace(os.sep, "/")))
+    proc = subprocess.run(
+        [NODE, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=NODE_TIMEOUT_S,
+        check=False,
+    )
+    assert proc.returncode == 0, f"node harness failed:\n{proc.stderr}"
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def test_tree_structure_with_workspaces_null_board_and_null_prefix(results):
+    got = results["withWorkspaces"]
+    assert got["branches"] == [
+        {"level": "workspace", "open": True, "label": "alpha", "count": "3", "active": False},
+        {"level": "board", "open": True, "label": "board-a", "count": "2", "active": False},
+        {"level": "board", "open": True, "label": "board-b", "count": "1", "active": False},
+        {"level": "workspace", "open": True, "label": "beta", "count": "2", "active": False},
+        {"level": "board", "open": True, "label": "(no board)", "count": "2", "active": False},
+    ]
+    assert got["types"] == [
+        {"workspace": "alpha", "board": "board-a", "type": "requirement", "label": "REQ  requirement", "count": "2", "active": False},
+        {"workspace": "alpha", "board": "board-b", "type": "decision", "label": "DEC  decision", "count": "1", "active": False},
+        {"workspace": "beta", "board": "", "type": "bare", "label": "bare", "count": "1", "active": False},
+        {"workspace": "beta", "board": "", "type": "note", "label": "NOTE  note", "count": "1", "active": False},
+    ]
+
+
+def test_tree_omits_the_workspace_level_when_every_workspace_is_null(results):
+    got = results["noWorkspaces"]
+    assert [b["level"] for b in got["branches"]] == ["board", "board", "board"]
+    assert [b["label"] for b in got["branches"]] == ["(no board)", "board-a", "board-b"]
+    assert [t["label"] for t in got["types"]] == ["NOTE  note", "REQ  requirement", "DEC  decision"]
+
+
+def test_open_levels_follow_the_active_path_when_the_tree_is_large(results):
+    assert all(not b["open"] for b in results["largeClosed"])
+    active = {b["label"]: b["open"] for b in results["largeActive"]}
+    assert active == {"alpha": True, "board-a": True}
+
+
+def test_a_deep_link_opens_a_null_board_on_the_active_path(results):
+    got = results["nullActivePath"]
+    assert got["branches"] == [
+        {"level": "board", "open": True, "label": "(no board)", "count": "13", "active": False},
+    ]
+    active = [t for t in got["types"] if t["active"]]
+    assert len(active) == 1 and active[0]["type"] == "t5"
+
+
+def test_active_path_is_highlighted(results):
+    got = results["highlight"]
+    assert [b["active"] for b in got["branches"]] == [True, True, False, False, False]
+    assert [t["active"] for t in got["types"]] == [True, False, False, False]
+
+
+def test_each_click_produces_the_exact_filter_object(results):
+    clicks = results["clicks"]
+    assert clicks["workspaceSetsAndClears"] == [{"workspace": "alpha"}]
+    assert clicks["workspaceActiveClearsAll"] == [{}]
+    assert clicks["boardSetsWorkspaceAndClearsType"] == [
+        {"workspace": "alpha", "board": "board-a"},
+    ]
+    assert clicks["boardActiveClearsBoardAndType"] == [{"workspace": "alpha"}]
+    assert clicks["typeSetsAll"] == [
+        {"workspace": "alpha", "board": "board-a", "type": "requirement"},
+    ]
+    assert clicks["typeActiveClearsType"] == [{"workspace": "alpha", "board": "board-a"}]
+    assert clicks["nullBoardSetsWorkspaceOnly"] == [{"workspace": "beta"}]
+    assert clicks["noWorkspaceBoard"] == [{"board": "board-a"}]
+    assert clicks["noWorkspaceType"] == [{"board": "board-a", "type": "requirement"}]
+    assert clicks["noWorkspaceBoardActive"] == [{}]
+    assert clicks["noWorkspaceTypeActive"] == [{"board": "board-a"}]
+
+
+def test_second_request_drops_grouping_filters_keeps_the_rest_and_limits_to_one(results):
+    query = results["treeQuery"]
+    assert query["empty"] == "?limit=1"
+    from urllib.parse import parse_qs, urlsplit
+
+    parsed = parse_qs(urlsplit("http://x/" + query["full"]).query)
+    assert parsed == {
+        "q": ["rail"],
+        "tag": ["power"],
+        "file": ["items/all.yaml"],
+        "stage": ["open"],
+        "check": ["pass"],
+        "blocked": ["no"],
+        "links_to": ["REQ-001"],
+        "linked_from": ["k1"],
+        "missing_verb": ["satisfies"],
+        "limit": ["1"],
+    }
+
+
+def test_the_sidebar_replaces_the_three_flat_facets_with_one_browse_tree(results):
+    got = results["sidebar"]
+    assert got["headings"] == [
+        "Free text", "Browse", "Coverage stage", "Check state", "Blocked",
+        "Tag", "Source file", "Links to", "Linked from", "Missing link verb",
+    ]
+    assert got["hasTree"] == 5
+
+
+def test_a_failed_tree_request_shows_a_note_and_keeps_the_other_facets(results):
+    got = results["failure"]
+    assert got["note"] and "browse" in got["note"].lower()
+    assert got["hasTree"] == 0
+    assert "Coverage stage" in got["headings"]
+    assert "Source file" in got["headings"]
