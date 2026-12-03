@@ -24,6 +24,11 @@ Semantics, fixed so the API, the URL, and the UI agree:
 Facet counts are cross-filtered: the count for a facet value is how many items
 match that value *plus every other active filter* — the number a checkbox in
 the sidebar has to show to be honest.
+
+`groups` is deliberately the exception: it is a grouping of the filtered item
+list, so it applies **every** active filter (the same set `total` and the page
+use) and does not drop its own `type`/`board`/`workspace` dimensions, so
+`?board=board-a` narrows it to board-a's groups.
 """
 
 from __future__ import annotations
@@ -358,6 +363,42 @@ def handle_map(project: Project) -> dict[int, str]:
     return {id(item): key for key, item in project.items.items()}
 
 
+def type_groups(project: Project, items: list[Item]) -> list[dict]:
+    """One `{workspace, board, type, prefix, count}` per distinct combination
+    among `items`, sorted by workspace then board then type, nulls first at each
+    level. `prefix` is the type's declared prefix, null when it has none.
+
+    Computed over the already-filtered list, so unlike `facet_counts` it does
+    not exclude its own dimensions: the caller passes every item matching the
+    active filters, and a filter narrows these groups."""
+    tally: dict[tuple[str | None, str | None, str], int] = {}
+    for item in items:
+        key = (item.workspace or None, item.board or None, item.type)
+        tally[key] = tally.get(key, 0) + 1
+    groups: list[dict] = []
+    for workspace, board, type_name in sorted(
+        tally,
+        key=lambda k: (
+            k[0] is not None,
+            k[0] or "",
+            k[1] is not None,
+            k[1] or "",
+            k[2],
+        ),
+    ):
+        spec = project.types.get(type_name)
+        groups.append(
+            {
+                "workspace": workspace,
+                "board": board,
+                "type": type_name,
+                "prefix": spec.prefix if spec is not None and spec.prefix else None,
+                "count": tally[(workspace, board, type_name)],
+            }
+        )
+    return groups
+
+
 def items_payload(project: Project, filters: Filters, limit: int) -> dict:
     counts, totals = facet_counts(project, filters)
     matched = apply_filters(project, filters)
@@ -369,6 +410,7 @@ def items_payload(project: Project, filters: Filters, limit: int) -> dict:
         "items": [row(project, item, handles) for item in matched[:limit]],
         "facets": counts,
         "facet_totals": totals,
+        "groups": type_groups(project, matched),
     }
 
 

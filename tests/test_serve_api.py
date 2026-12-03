@@ -13,9 +13,94 @@ from serve_support import Client, make_filter_project, make_project
 from refdes.serve.server import EditorApp
 
 
+# A project built for the `groups` payload: two boards, two workspaces, three
+# prefixed types plus a type that declares no prefix at all, and items that
+# carry a null workspace or board so every sort edge is exercised.
+GROUPS_SCHEMA = """\
+site:
+  title: "Groups test"
+id:
+  width: 3
+workspaces:
+  alpha: { label: "Alpha" }
+  beta: { label: "Beta" }
+boards:
+  board-a:
+    label: "Board A"
+  board-b:
+    label: "Board B"
+types:
+  requirement:
+    prefix: REQ
+    fields:
+      text: { type: text, required: true }
+  decision:
+    prefix: DEC
+    fields:
+      title: { type: text, required: true }
+  note:
+    prefix: NOTE
+    fields:
+      title: { type: text, required: true }
+  bare:
+    prefix:
+    fields:
+      title: { type: text, required: true }
+"""
+
+GROUPS_ITEMS = """\
+defaults: { type: requirement, board: board-a, workspace: alpha }
+items:
+  - id: REQ-001
+    text: Alpha, board a.
+  - id: REQ-002
+    text: Alpha, board b.
+    board: board-b
+  - id: REQ-003
+    text: No workspace, board a.
+    workspace: null
+  - id: REQ-004
+    text: Alpha, no board.
+    board: null
+  - id: REQ-005
+    text: Alpha, board a, second.
+  - id: DEC-001
+    type: decision
+    title: Beta, board a.
+    workspace: beta
+  - id: DEC-002
+    type: decision
+    title: No workspace, no board.
+    workspace: null
+    board: null
+  - id: NOTE-001
+    type: note
+    title: Beta, board b.
+    workspace: beta
+    board: board-b
+  - id: BAR-001
+    type: bare
+    title: Alpha, board a, prefixless type.
+"""
+
+
 @pytest.fixture
 def served(tmp_path):
     config = make_filter_project(tmp_path)
+    app = EditorApp(config, poll_interval=60)
+    app.start()
+    try:
+        yield app, Client(app)
+    finally:
+        app.stop()
+
+
+@pytest.fixture
+def grouped(tmp_path):
+    config = write_project_config(tmp_path, GROUPS_SCHEMA)
+    items = tmp_path / "items"
+    items.mkdir(exist_ok=True)
+    (items / "all.yaml").write_text(GROUPS_ITEMS, encoding="utf-8")
     app = EditorApp(config, poll_interval=60)
     app.start()
     try:
@@ -289,6 +374,54 @@ def test_limit_bounds_the_rows_but_not_the_total(served):
     assert status == 200
     assert len(payload["items"]) == 2
     assert payload["total"] == 10
+
+
+# --------------------------------------------------------------------- groups
+
+def test_groups_report_type_by_workspace_and_board(grouped):
+    """`groups` is one row per (workspace, board, type) over every matching
+    item, with the type's declared prefix (null for a prefixless type) and its
+    count, sorted workspace->board->type with nulls first at each level."""
+    _app, client = grouped
+    status, payload = client.api_get("/api/items")
+    assert status == 200
+    assert payload["groups"] == [
+        {"workspace": None, "board": None, "type": "decision", "prefix": "DEC", "count": 1},
+        {"workspace": None, "board": "board-a", "type": "requirement", "prefix": "REQ", "count": 1},
+        {"workspace": "alpha", "board": None, "type": "requirement", "prefix": "REQ", "count": 1},
+        {"workspace": "alpha", "board": "board-a", "type": "bare", "prefix": None, "count": 1},
+        {"workspace": "alpha", "board": "board-a", "type": "requirement", "prefix": "REQ", "count": 2},
+        {"workspace": "alpha", "board": "board-b", "type": "requirement", "prefix": "REQ", "count": 1},
+        {"workspace": "beta", "board": "board-a", "type": "decision", "prefix": "DEC", "count": 1},
+        {"workspace": "beta", "board": "board-b", "type": "note", "prefix": "NOTE", "count": 1},
+    ]
+    assert sum(g["count"] for g in payload["groups"]) == payload["total"] == 9
+
+
+def test_groups_count_every_match_not_just_the_page(grouped):
+    _app, client = grouped
+    _status, everything = client.api_get("/api/items")
+    status, page = client.api_get("/api/items?limit=1")
+    assert status == 200
+    assert len(page["items"]) == 1
+    assert page["total"] == 9
+    assert page["groups"] == everything["groups"]
+    assert sum(g["count"] for g in page["groups"]) == 9
+
+
+def test_groups_follow_the_active_filter_set(grouped):
+    """Unlike a per-value facet, `groups` keeps its own dimensions in the
+    filter set: `?board=board-a` narrows it to board-a's groups."""
+    _app, client = grouped
+    status, payload = client.api_get("/api/items?board=board-a")
+    assert status == 200
+    assert payload["groups"] == [
+        {"workspace": None, "board": "board-a", "type": "requirement", "prefix": "REQ", "count": 1},
+        {"workspace": "alpha", "board": "board-a", "type": "bare", "prefix": None, "count": 1},
+        {"workspace": "alpha", "board": "board-a", "type": "requirement", "prefix": "REQ", "count": 2},
+        {"workspace": "beta", "board": "board-a", "type": "decision", "prefix": "DEC", "count": 1},
+    ]
+    assert sum(g["count"] for g in payload["groups"]) == payload["total"] == 5
 
 
 # ----------------------------------------------------------------- item view
