@@ -321,13 +321,13 @@ function editItem(links, self) {
 function candidateLabels(editor) {
   // the candidate row is [span.link-target, button.link-add]: label from the
   // span, since the row's full textContent also carries the button text
-  return findAll(editor.node, 'link-add').map(
+  return findAll(editor.linksSection, 'link-add').map(
     (b) => (b._parent.children[0] || {}).textContent || ''
   );
 }
 
 function findMuted(editor) {
-  return findAll(editor.node, 'muted').map((n) => n.textContent).filter((t) => t.startsWith('showing'));
+  return findAll(editor.linksSection, 'muted').map((n) => n.textContent).filter((t) => t.startsWith('showing'));
 }
 
 const results = {};
@@ -352,7 +352,7 @@ const results = {};
   await tick(20); // the candidates promise
   results.unrestrictedCalls = fetchCalls.filter((p) => p.startsWith('/api/items'));
   results.unrestrictedCandidates = candidateLabels(editor);
-  const add = findAll(editor.node, 'link-add').find(
+  const add = findAll(editor.linksSection, 'link-add').find(
     (b) => (b._parent.textContent || '').startsWith('REQ-001')
   );
   if (add) {
@@ -395,7 +395,7 @@ const results = {};
   );
   await tick(50);
   results.bigCalls = fetchCalls.filter((p) => p.startsWith('/api/items'));
-  results.bigCandidateCount = findAll(editor.node, 'link-add').length;
+  results.bigCandidateCount = findAll(editor.linksSection, 'link-add').length;
   results.bigNotice = findMuted(editor);
 }
 
@@ -415,7 +415,7 @@ const results = {};
     handle, () => {}, () => {},
   );
   await tick(100);
-  results.cappedCandidateCount = findAll(editor.node, 'link-add').length;
+  results.cappedCandidateCount = findAll(editor.linksSection, 'link-add').length;
   results.cappedNotice = findMuted(editor);
 }
 
@@ -442,7 +442,7 @@ const results = {};
     handle, () => {}, () => {},
   );
   await tick(100);
-  results.cappedSelfCount = findAll(editor.node, 'link-add').length;
+  results.cappedSelfCount = findAll(editor.linksSection, 'link-add').length;
   results.cappedSelfNotice = findMuted(editor);
 }
 
