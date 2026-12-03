@@ -296,6 +296,16 @@ results.clicks = {
     { workspace: null, board: 'board-a', type: 'requirement' }),
 };
 
+results.partialClicks = {
+  // A highlighted row on a partial deep link must clear, not narrow: the
+  // click's active test is the same predicate that drew it highlighted.
+  boardActivePartial: clickAndNext(WITH_WORKSPACES,
+    { board: 'board-a', stage: 'open' }, { workspace: 'alpha', board: 'board-a' }),
+  typeActivePartial: clickAndNext(WITH_WORKSPACES,
+    { type: 'requirement', stage: 'open' },
+    { workspace: 'alpha', board: 'board-a', type: 'requirement' }),
+};
+
 results.treeQuery = {
   empty: treeQuery({}),
   full: treeQuery({
@@ -486,6 +496,12 @@ def test_each_click_produces_the_exact_filter_object(results):
     assert clicks["noWorkspaceType"] == [{"board": "board-a", "type": "requirement"}]
     assert clicks["noWorkspaceBoardActive"] == [{}]
     assert clicks["noWorkspaceTypeActive"] == [{"board": "board-a"}]
+
+
+def test_clicking_a_highlighted_partial_deep_link_row_clears_it(results):
+    clicks = results["partialClicks"]
+    assert clicks["boardActivePartial"] == [{"stage": "open"}]
+    assert clicks["typeActivePartial"] == [{"stage": "open"}]
 
 
 def test_second_request_drops_grouping_filters_keeps_the_rest_and_limits_to_one(results):

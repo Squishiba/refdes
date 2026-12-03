@@ -121,6 +121,23 @@ const sameValue = (a, b) => (a == null ? null : a) === (b == null ? null : b);
 // still highlights the type under every workspace/board that has one.
 const filterMatches = (filterValue, actualValue) => filterValue == null || sameValue(filterValue, actualValue);
 
+// The one active-row predicate: the highlight and the click both use it, so a
+// row drawn active always clears (rather than narrowing) when clicked. `type`
+// is the row's type, or null for a board row, or null for a workspace row with
+// `board` null too.
+function rowIsActive(filters, workspace, board, type) {
+  if (type != null) {
+    return sameValue(filters.type, type)
+      && filterMatches(filters.board, board)
+      && filterMatches(filters.workspace, workspace);
+  }
+  if (board != null) {
+    return sameValue(filters.board, board)
+      && filterMatches(filters.workspace, workspace);
+  }
+  return workspace != null && sameValue(filters.workspace, workspace);
+}
+
 function compareValues(a, b) {
   if (a === b) return 0;
   if (a === null) return -1;
@@ -192,7 +209,7 @@ function workspaceNext(filters, workspace) {
   const next = { ...filters };
   delete next.board;
   delete next.type;
-  if (workspace === null || sameValue(filters.workspace, workspace)) delete next.workspace;
+  if (workspace == null || rowIsActive(filters, workspace, null, null)) delete next.workspace;
   else next.workspace = workspace;
   return next;
 }
@@ -200,10 +217,7 @@ function workspaceNext(filters, workspace) {
 function boardNext(filters, workspace, board, hasWorkspace) {
   const next = { ...filters };
   delete next.type;
-  const active = board !== null
-    && sameValue(filters.board, board)
-    && (!hasWorkspace || sameValue(filters.workspace, workspace));
-  if (active) {
+  if (rowIsActive(filters, workspace, board, null)) {
     delete next.board;
   } else {
     if (hasWorkspace) {
@@ -218,10 +232,7 @@ function boardNext(filters, workspace, board, hasWorkspace) {
 
 function typeNext(filters, workspace, board, type, hasWorkspace) {
   const next = { ...filters };
-  const active = sameValue(filters.type, type)
-    && sameValue(filters.board, board)
-    && (!hasWorkspace || sameValue(filters.workspace, workspace));
-  if (active) {
+  if (rowIsActive(filters, workspace, board, type)) {
     delete next.type;
     return next;
   }
@@ -276,18 +287,14 @@ export function renderBrowse(container, groups, filters, onChange) {
       const types = el('div', 'browse-types');
       let boardHasActive = false;
       for (const group of [...rows].sort((a, b) => compareValues(a.type, b.type))) {
-        const active = sameValue(filters.type, group.type)
-          && filterMatches(filters.board, board)
-          && filterMatches(filters.workspace, workspace);
+        const active = rowIsActive(filters, workspace, board, group.type);
         if (active) boardHasActive = true;
         types.appendChild(browseButton(
           'type', workspace, board, group.type, typeLabel(group), group.count, active,
           () => onChange(typeNext(filters, workspace, board, group.type, anyWorkspace)),
         ));
       }
-      const boardActive = board !== null
-        && sameValue(filters.board, board)
-        && filterMatches(filters.workspace, workspace);
+      const boardActive = board !== null && rowIsActive(filters, workspace, board, null);
       if (boardActive || boardHasActive) workspaceHasActive = true;
       boardNodes.push(browseBranch(
         'board', workspace, board, board === null ? '(no board)' : board,
@@ -297,7 +304,7 @@ export function renderBrowse(container, groups, filters, onChange) {
       ));
     }
     if (anyWorkspace) {
-      const workspaceActive = workspace !== null && sameValue(filters.workspace, workspace);
+      const workspaceActive = rowIsActive(filters, workspace, null, null);
       block.appendChild(browseBranch(
         'workspace', workspace, null,
         workspace === null ? '(no workspace)' : workspace,

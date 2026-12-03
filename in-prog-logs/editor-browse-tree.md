@@ -23,11 +23,11 @@ Blocked, Tag, Source file, Links to, Linked from, Missing link verb. The
   calls preventDefault so it filters without toggling. Workspace level omitted
   when every workspace is null; prefix null shows just the type. All levels
   open at <= 12 type rows, otherwise the active path. Counts on
-  workspace/board are sums of their type rows. Clicks set/clear the level and
-  below. A partial deep link (`?board=`/`?type=` with no ancestors) treats an
-  unset ancestor as matching, so it still highlights and opens the path.
-  `(no board)` / `(no workspace)` rows are muted non-clickable spans with a
-  title: the API has no null filter value, so a button would lie.
+  workspace/board are sums of their type rows. One `rowIsActive` predicate
+  drives both the highlight and the click, so a highlighted row always clears
+  its level and below, including partial deep links (`?board=`/`?type=` treat
+  an unset ancestor as matching). `(no board)` / `(no workspace)` rows are
+  muted non-clickable spans with a title: the API has no null filter value.
 - `app.js`: the tree is a second `/api/items` request. The list and the other
   facets render as soon as the list answers; the Browse block is filled when
   the tree resolves, with a stale-response guard (`seq !== requestSeq`), so a
@@ -35,16 +35,17 @@ Blocked, Tag, Source file, Links to, Linked from, Missing link verb. The
   grouping click reuses it, a free-text/tag/... change refetches it. A failed
   tree yields `null` -> muted note. Cache invalidated on `refdes:rebuilt` /
   `refdes:stale-calc`.
-- `style.css`: new rules appended directly after `.facet-count`; dead
-  `.browse-summary > .facet-value` rule removed.
+- `style.css`: new rules appended directly after `.facet-count`; a
+  `.browse-summary > .facet-value` rule added in the first commit was dropped
+  in the second (the net diff vs base is additions only).
 
 ## Red/green
 
 Initial red: the node harness failed 8/8 with `renderBrowse is not a function`.
-Round-1 red: 7 new partial-deep-link / static-row tests failed before the fix
-(highlight/open and null-row clicks). Green now: 16 passed. Related files:
-155 passed. `ruff check` on the new test: clean. Full suite once before push:
-6470 passed, 2 skipped.
+Round-1 red: 7 partial-deep-link / static-row tests failed. Round-2 red: the
+partial-link click test failed before the shared predicate. Green now: 17
+passed; related files: 156 passed; `ruff check` clean. Full suite once before
+push: 6479 passed, 2 skipped.
 
 ## Browser (Chromium, live serve, 8845)
 
@@ -72,5 +73,6 @@ no claim became false and the page is unchanged. Added
 ## Notes
 
 - Null board/workspace rows are presentational text, not filters (API has no
-  null value). Known limit, left as-is per review: disclosure state resets on
-  re-render.
+  null value); a type row under such a branch drops the null dimension, so the
+  list can exceed that row's count.
+- Known limit, left as-is: disclosure state resets on re-render.
