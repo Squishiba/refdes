@@ -42,9 +42,10 @@ Blocked, Tag, Source file, Links to, Linked from, Missing link verb. The
 
 Red: `tests/test_editor_browse_tree.py` (node harness over the real
 filters.js) failed 8/8 with `renderBrowse is not a function` before the
-change. Green after: 8 passed. Related files
-(`test_editor_browse_tree`, `test_serve_static`, `test_serve_list_rows`,
-`test_serve_api`): 147 passed. `ruff check` on the new test: clean.
+change. Green after: 9 passed. Related files (`test_editor_browse_tree`,
+`test_serve_static`, `test_serve_list_rows`, `test_serve_api`): 147 passed.
+`ruff check` on the new test: clean. Full suite once before push: 6470 passed,
+2 skipped.
 
 ## Browser (Chromium, live serve, 8845)
 
@@ -74,8 +75,5 @@ no claim became false and the page is unchanged. Added
 ## Not verified / notes
 
 - Firefox not run (optional per task).
-- Null board/workspace rows are presentational: the API has no null filter, so
-  clicking one only clears that level. Flagged here rather than silently
-  filtering the whole workspace.
-- The free-text box refetches the tree on its existing `change` event (blur /
-  Enter), not per keystroke.
+- Null board/workspace rows are presentational: clicking one only clears that
+  level. Flagged here rather than silently filtering the whole workspace.
