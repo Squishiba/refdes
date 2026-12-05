@@ -189,7 +189,8 @@ through the textarea, as today.
   **Open** link, and the hint "Ctrl/⌘ + click to open". For an unknown id the
   card says "No item with this id in the project."
 - **Opening:** Ctrl/⌘+click opens the item. A plain click only places the
-  caret. Opening respects D7: unsaved changes block the switch.
+  caret. Opening another item keeps this item's draft (D7): nothing is lost,
+  and the draft is still there when you return.
 - **Web links:** a `[text](url)` card shows the address. Ctrl/⌘+click opens it
   in a new tab.
 - **Calcs, from the text:** hovering a calc span outlines it and its result

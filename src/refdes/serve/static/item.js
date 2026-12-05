@@ -9,17 +9,13 @@
 import { api } from './api.js';
 import { createEditor } from './editor.js';
 import { getDraft } from './drafts.js';
+import { isOverrideOpen, keepOverrideOpen } from './overrides.js';
 import { navisToggle, homeNavisToggle } from './navis-panel.js';
 import { captureFocus, collectControls, restoreFocus } from './update.js';
 import { el } from './dom.js';
 
 const STAGES = ['open', 'addressed', 'claimed', 'satisfied', 'verified'];
 
-// Inherited fields the author has opened with "override" in this page session,
-// per item handle. It is deliberately not part of the draft (clicking override
-// writes nothing), so a rebuild or a switch that re-renders the fields keeps
-// the inputs open even before a value is typed.
-const openOverrides = new Map();
 
 function section(title) {
   const s = el('section', 'detail-block');
@@ -37,11 +33,9 @@ function fieldArea(item, handle, editor, controls) {
   const editInfo = (item.edit && item.edit.fields) || {};
   const inherited = new Set(item.inherited_fields || []);
   // An inherited field stays an input when the author has typed into it (the
-  // draft records that) or has opened it with "override" (openOverrides keeps
+  // draft records that) or has opened it with "override" (overrides.js keeps
   // that across re-renders, before any value is entered).
-  if (!openOverrides.has(handle)) openOverrides.set(handle, new Set());
-  const keptOpen = openOverrides.get(handle);
-  const overridden = new Set([...Object.keys(getDraft(handle).fields), ...keptOpen]);
+  const overridden = new Set(Object.keys(getDraft(handle).fields));
 
   function cell(name, value) {
     const info = editInfo[name];
@@ -79,7 +73,7 @@ function fieldArea(item, handle, editor, controls) {
     override.addEventListener('click', () => {
       for (const [name] of names) {
         overridden.add(name);
-        keptOpen.add(name);
+        keepOverrideOpen(handle, name);
       }
       render();
       focusField(names[0][0]);
@@ -105,7 +99,7 @@ function fieldArea(item, handle, editor, controls) {
     for (const [name, value] of Object.entries(item.fields || {})) {
       const info = editInfo[name];
       const editable = Boolean(info && info.editable);
-      if (inherited.has(name) && editable && !overridden.has(name)) {
+      if (inherited.has(name) && editable && !overridden.has(name) && !isOverrideOpen(handle, name)) {
         fold.push([name, value]);
       } else {
         grid.appendChild(cell(name, value));

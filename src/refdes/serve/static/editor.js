@@ -9,7 +9,7 @@
 
 import { api } from './api.js';
 import {
-  getDraft, setDraftField, setDraftBody, addDraftPin, dropAppliedOp, clearDraft,
+  getDraft, setDraftField, setDraftBody, addDraftPin, dropAppliedOp, clearDraft, isDirty,
   stampRevision,
 } from './drafts.js';
 import { createLinksSection } from './links.js';
@@ -21,6 +21,7 @@ import { createFontSetting } from './fontsetting.js';
 import { fieldControlNode, applyControl } from './controls.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
+import { clearOpenOverrides } from './overrides.js';
 
 function coerce(spec, raw) {
   if (!spec) return raw;
@@ -164,8 +165,10 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
   }
 
   function refreshStatus() {
+    // Visibility follows drafts.js's own dirty rule, so the bar can never be
+    // hidden over a draft that will be posted; unsavedParts only labels it.
+    const dirty = isDirty(draft);
     const parts = unsavedParts();
-    const dirty = parts.length > 0;
     bar.hidden = !dirty;
     status.textContent = dirty ? `Unsaved: ${parts.join(', ')}` : '';
     status.className = dirty ? 'edit-status warn' : 'edit-status muted';
@@ -355,6 +358,7 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
     try {
       await postAll(ops || pendingOps(), atRevision || revision);
       clearDraft(handle);
+      clearOpenOverrides(handle);
       note('Saved.', 'good');
       refreshStatus();
       onSaved();
@@ -375,6 +379,7 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
 
   discard.addEventListener('click', () => {
     clearDraft(handle);
+    clearOpenOverrides(handle);
     note('Draft discarded.', 'muted');
     refreshStatus();
     onDiscarded();
@@ -415,6 +420,7 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
     });
     keepTheirs.addEventListener('click', () => {
       clearDraft(handle);
+      clearOpenOverrides(handle);
       conflictBox.hidden = true;
       onDiscarded();
     });

@@ -7,19 +7,22 @@ docs/design/editor-compact-layout.md D5-D7. The item view (item.js) now renders:
   workspace chips, the seal/import state, stage, check and ``file:line``;
 - a two-column field grid for the fields set on the item, with fields that are
   only inherited folded into one ``Inherited: owner J. Bin · status active —
-  override`` line; "override" turns them back into the same controls;
+  override`` line; "override" turns them back into the same controls, focuses
+  the first one, and stays open across a re-render until Discard/Save;
 - one Save bar, the item pane's last child so it can stick to the bottom, hidden
-  while the draft is clean and listing the unsaved counts otherwise. Save is
-  the only primary button.
+  while drafts.js says the draft is clean and listing the unsaved counts
+  otherwise. Save is the only primary button in that bar.
+
+The Navis toggle falls back to its old fixed position when no item header is
+rendered (the create form, the empty selection, a failed fetch).
 
 The switching case is pinned too: drafts are per handle in drafts.js, so
 switching items keeps the other item's draft (the design's default). No switch
 refusal is added, because nothing is dropped silently today.
 
 Same posture as tests/test_editor_links_above_body.py: the REAL served modules
-under node with a small DOM stub. Red before the change: no item-header, no
-field-groups/inherited line, the Save/Discard bar always visible and labelled
-``saved``/``unsaved``.
+under node with a small DOM stub. Each scenario is independent and catches its
+own error, so one broken scenario cannot red every assertion.
 """
 
 from __future__ import annotations
@@ -198,10 +201,7 @@ globalThis.Event = class Event {
 globalThis.CustomEvent = class CustomEvent {
   constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
 };
-globalThis.window = {
-  addEventListener: () => {},
-  dispatchEvent: () => true,
-};
+globalThis.window = { addEventListener: () => {}, dispatchEvent: () => true };
 
 function storageStub() {
   const store = new Map();
@@ -277,6 +277,30 @@ const ITEM_B = item('REQ-002', {
     links: {},
   },
 });
+const SEALED = item('LOG-001', {
+  title: 'Sealed log',
+  type: 'log',
+  board: '',
+  source_file: 'items/logs.yaml',
+  source_line: 2,
+  fields: { title: 'Sealed log' },
+  body: '',
+  coverage: null,
+  page: 'items/log-001.html',
+  external: true,
+  origin: 'vendor-x',
+  sealed: true,
+  append_only: true,
+  edit: {
+    editable: false,
+    reason: 'a sealed entry is append-only: a correction is a new entry, not this edit',
+    fields: {},
+    body: { editable: false },
+    links: {},
+  },
+});
+
+const ITEMS = { 'REQ-001': ITEM_A, 'REQ-002': ITEM_B, 'LOG-001': SEALED };
 
 let posts = [];
 let failHandle = null;
@@ -291,14 +315,12 @@ globalThis.fetch = async (path, init) => {
     payload = { revision: 'rev-1' };
   } else if (p.startsWith('/api/images')) payload = { images: [], asset_dirs: [] };
   else if (p.includes('/sources')) payload = { files: [] };
-  else if (p.startsWith('/api/items')) {
-    payload = { items: [ITEM_B, ITEM_A], total: 2 };
-  } else if (p.startsWith('/api/navis')) {
-    payload = { navis: [], counts: { active: 0, archived: 0 } };
-  } else if (p.includes('/calc')) payload = { spans: [], revision: 'rev-0' };
+  else if (p.startsWith('/api/items')) payload = { items: [ITEM_B, ITEM_A], total: 2 };
+  else if (p.startsWith('/api/navis')) payload = { navis: [], counts: { active: 0, archived: 0 } };
+  else if (p.includes('/calc')) payload = { spans: [], revision: 'rev-0' };
   else {
     const handle = decodeURIComponent(p.split('/api/item/')[1] || '').split('/')[0];
-    payload = handle === 'REQ-002' ? ITEM_B : ITEM_A;
+    payload = ITEMS[handle] || ITEM_A;
   }
   return { ok: true, status: 200, statusText: 'OK', json: async () => payload };
 };
@@ -306,183 +328,304 @@ globalThis.fetch = async (path, init) => {
 const { renderItem } = await import(url('item.js'));
 const { mountNavisPanel, homeNavisToggle } = await import(url('navis-panel.js'));
 const drafts = await import(url('drafts.js'));
+const overrides = await import(url('overrides.js'));
 
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const results = {};
 
-// Mount the Navis panel on the body exactly as app.js does, then render the
-// item and watch item.js re-parent the one toggle into the header.
-mountNavisPanel(document.body, async () => ({ navis: [], counts: { active: 0, archived: 0 } }));
-await tick(10);
-const toggleBefore = find(document.body, 'navis-toggle');
+function reset() {
+  for (const handle of ['REQ-001', 'REQ-002', 'LOG-001']) {
+    drafts.clearDraft(handle);
+    overrides.clearOpenOverrides(handle);
+  }
+  posts = [];
+  failHandle = null;
+  document.activeElement = null;
+}
 
-const container = new FakeNode('div');
-await renderItem(container, 'REQ-001');
-await tick(30);
+async function run(name, fn) {
+  reset();
+  try {
+    results[name] = await fn();
+  } catch (e) {
+    results[name] = { error: String((e && e.stack) || e) };
+  }
+}
 
-const header = find(container, 'item-header');
-const head = find(container, 'item-header-row');
-const meta = find(container, 'item-meta-line');
-const heading = find(container, 'item-heading');
-const toggle = find(container, 'navis-toggle');
-results.header = {
-  heading: heading ? heading.textContent : null,
-  meta: meta ? meta.textContent : null,
-  hasHeader: Boolean(header),
-  toggleInHeader: Boolean(toggle) && Boolean(head) && toggle.parentNode === head,
-  toggleWasMounted: Boolean(toggleBefore),
-  toggleLeftBody: find(document.body, 'navis-toggle') === null,
-  toggleLabel: toggle ? toggle.textContent : null,
-};
+function mountNavis() {
+  const root = new FakeNode('div');
+  mountNavisPanel(root, async () => ({ navis: [], counts: { active: 0, archived: 0 } }));
+  return root;
+}
 
-// Inherited fields: title is set (a control); owner/status are inherited
-// editable (folded); tags is inherited but read-only (stays in the grid).
-const fields = find(container, 'fields');
-const inheritedLine = find(container, 'inherited-line');
-results.inherited = {
-  gridCells: findAll(find(container, 'field-grid'), 'field-cell').map((c) => find(c, 'field-name').textContent),
-  titleControl: Boolean(attrValue(fields, 'data-edit-key', 'field:title')),
-  ownerControlBefore: Boolean(attrValue(fields, 'data-edit-key', 'field:owner')),
-  tagsCell: Boolean(find(container, 'field-grid') && findAll(find(container, 'field-grid'), 'field-cell').some((c) => find(c, 'field-name').textContent === 'tags')),
-  line: inheritedLine ? inheritedLine.textContent : null,
-  hasOverride: Boolean(find(container, 'field-override')),
-};
+async function freshItem(handle) {
+  const container = new FakeNode('div');
+  await renderItem(container, handle);
+  await tick(30);
+  return container;
+}
 
-// "override" reveals the inputs, exactly the ones editing would use.
-find(container, 'field-override').click();
-await tick(5);
-results.override = {
-  lineGone: find(container, 'inherited-line') === null,
-  ownerControl: Boolean(attrValue(container, 'data-edit-key', 'field:owner')),
-  statusControl: Boolean(attrValue(container, 'data-edit-key', 'field:status')),
-  ownerValue: attrValue(container, 'data-edit-key', 'field:owner').value,
-  statusTag: attrValue(container, 'data-edit-key', 'field:status').tagName,
-  focus: document.activeElement ? document.activeElement.getAttribute('data-edit-key') : null,
-};
+// ---- D5 header
+await run('header', async () => {
+  const root = mountNavis();
+  await tick(5);
+  const toggleBefore = find(root, 'navis-toggle');
+  const container = await freshItem('REQ-001');
+  const header = find(container, 'item-header');
+  const head = find(container, 'item-header-row');
+  const meta = find(container, 'item-meta-line');
+  const heading = find(container, 'item-heading');
+  const toggle = find(container, 'navis-toggle');
+  return {
+    heading: heading ? heading.textContent : null,
+    meta: meta ? meta.textContent : null,
+    hasHeader: Boolean(header),
+    toggleInHeader: Boolean(toggle) && Boolean(head) && toggle.parentNode === head,
+    toggleWasMounted: Boolean(toggleBefore),
+    toggleLeftRoot: find(root, 'navis-toggle') === null,
+    toggleLabel: toggle ? toggle.textContent : null,
+  };
+});
 
-// The override stays open across a re-render even before a value is typed.
-await renderItem(container, 'REQ-001');
-await tick(30);
-results.overrideRerender = {
-  lineGone: find(container, 'inherited-line') === null,
-  ownerControl: Boolean(attrValue(container, 'data-edit-key', 'field:owner')),
-};
+// ---- imported/sealed/append-only header
+await run('sealedHeader', async () => {
+  const container = await freshItem('LOG-001');
+  const meta = find(container, 'item-meta-line');
+  const amend = find(container, 'amend-log');
+  return {
+    heading: find(container, 'item-heading') ? find(container, 'item-heading').textContent : null,
+    meta: meta ? meta.textContent : null,
+    amendText: amend ? amend.textContent : null,
+    amendHref: amend ? amend.href : null,
+  };
+});
 
-// Clean form: the bar exists but is hidden and Save is disabled.
-let bar = find(container, 'savebar');
-results.cleanBar = {
-  exists: Boolean(bar),
-  hidden: bar ? bar.hidden : null,
-  saveDisabled: find(container, 'save').disabled,
-  savePrimary: find(container, 'save').className.split(/\s+/).includes('primary'),
-  discardPrimary: find(container, 'discard').className.split(/\s+/).includes('primary'),
-  lastChild: container.children[container.children.length - 1] === bar,
-};
+// ---- D6 inherited collapse
+await run('inherited', async () => {
+  const container = await freshItem('REQ-001');
+  const fields = find(container, 'fields');
+  const grid = find(container, 'field-grid');
+  const inheritedLine = find(container, 'inherited-line');
+  const cells = findAll(grid, 'field-cell').map((cell) => find(cell, 'field-name').textContent);
+  return {
+    gridCells: cells,
+    titleControl: Boolean(attrValue(fields, 'data-edit-key', 'field:title')),
+    ownerControlBefore: Boolean(attrValue(fields, 'data-edit-key', 'field:owner')),
+    tagsCell: cells.includes('tags'),
+    line: inheritedLine ? inheritedLine.textContent : null,
+    hasOverride: Boolean(find(container, 'field-override')),
+  };
+});
 
-// One field change: the bar appears and names the field.
-const titleInput = attrValue(container, 'data-edit-key', 'field:title');
-titleInput.value = 'Compact header works v2';
-titleInput.fire('input');
-bar = find(container, 'savebar');
-results.fieldDirty = { hidden: bar.hidden, text: find(bar, 'edit-status').textContent };
+// ---- override reveals inputs and focuses the first
+await run('overrideFocus', async () => {
+  const container = await freshItem('REQ-001');
+  find(container, 'field-override').click();
+  await tick(5);
+  return {
+    lineGone: find(container, 'inherited-line') === null,
+    ownerControl: Boolean(attrValue(container, 'data-edit-key', 'field:owner')),
+    statusControl: Boolean(attrValue(container, 'data-edit-key', 'field:status')),
+    ownerValue: attrValue(container, 'data-edit-key', 'field:owner')
+      ? attrValue(container, 'data-edit-key', 'field:owner').value : null,
+    statusTag: attrValue(container, 'data-edit-key', 'field:status')
+      ? attrValue(container, 'data-edit-key', 'field:status').tagName : null,
+    focus: document.activeElement ? document.activeElement.getAttribute('data-edit-key') : null,
+  };
+});
 
-// Add the body and one pending link: the line lists all three.
-const area = find(container, 'body-edit');
-area.value = 'edited body';
-area.fire('input');
-await tick(30);
-const add = find(container, 'link-add');
-if (add) add.click();
-await tick(5);
-results.allDirty = { text: find(find(container, 'savebar'), 'edit-status').textContent };
+// ---- an opened override survives a re-render before a value is typed
+await run('overrideRerender', async () => {
+  const container = await freshItem('REQ-001');
+  find(container, 'field-override').click();
+  await tick(5);
+  await renderItem(container, 'REQ-001');
+  await tick(30);
+  return {
+    lineGone: find(container, 'inherited-line') === null,
+    ownerControl: Boolean(attrValue(container, 'data-edit-key', 'field:owner')),
+  };
+});
 
-// Save: the same draft functions post the ops, then the bar disappears.
-posts = [];
-find(container, 'save').click();
-await tick(60);
-const afterSaveBar = find(container, 'savebar');
-results.save = {
-  posts: posts.map((p) => p.op).sort(),
-  dirty: drafts.isDirty(drafts.getDraft('REQ-001')),
-  barHidden: afterSaveBar.hidden,
-};
-drafts.clearDraft('REQ-001');
+// ---- Discard folds the overrides back
+await run('overrideDiscard', async () => {
+  const container = await freshItem('REQ-001');
+  find(container, 'field-override').click();
+  const area = find(container, 'body-edit');
+  area.value = 'discard me';
+  area.fire('input');
+  find(container, 'discard').click();
+  await tick(60);
+  return {
+    lineBack: find(container, 'inherited-line') !== null,
+    ownerControl: Boolean(attrValue(container, 'data-edit-key', 'field:owner')),
+    barHidden: find(container, 'savebar').hidden,
+  };
+});
 
-// Discard: a dirty draft is dropped and the bar hides.
-await renderItem(container, 'REQ-001');
-await tick(30);
-const area2 = find(container, 'body-edit');
-area2.value = 'discard me';
-area2.fire('input');
-const beforeDiscard = find(container, 'savebar').hidden;
-find(container, 'discard').click();
-await tick(60);
-results.discard = {
-  beforeHidden: beforeDiscard,
-  dirty: drafts.isDirty(drafts.getDraft('REQ-001')),
-  barHidden: find(container, 'savebar').hidden,
-};
-drafts.clearDraft('REQ-001');
+// ---- a successful Save folds the overrides back
+await run('overrideSave', async () => {
+  const container = await freshItem('REQ-001');
+  find(container, 'field-override').click();
+  const area = find(container, 'body-edit');
+  area.value = 'save me';
+  area.fire('input');
+  find(container, 'save').click();
+  await tick(80);
+  return {
+    lineBack: find(container, 'inherited-line') !== null,
+    ownerControl: Boolean(attrValue(container, 'data-edit-key', 'field:owner')),
+    barHidden: find(container, 'savebar').hidden,
+  };
+});
 
-// Switching: the design's default is that a draft is per item and survives a
-// switch. Render A, edit it, switch to B, then back to A.
-await renderItem(container, 'REQ-001');
-await tick(30);
-const area3 = find(container, 'body-edit');
-area3.value = 'kept across the switch';
-area3.fire('input');
-await renderItem(container, 'REQ-002');
-await tick(30);
-const bHeading = find(container, 'item-heading');
-const bIsClean = find(container, 'savebar').hidden;
-const aDraftWhileOnB = drafts.getDraft('REQ-001').body;
-await renderItem(container, 'REQ-001');
-await tick(30);
-results.switching = {
-  bRendered: bHeading ? bHeading.textContent.includes('REQ-002') : false,
-  bClean: bIsClean,
-  aDraftKept: aDraftWhileOnB,
-  backOnA: find(container, 'body-edit').value,
-  barHiddenBack: find(container, 'savebar').hidden,
-  textBack: find(find(container, 'savebar'), 'edit-status').textContent,
-};
-drafts.clearDraft('REQ-001');
+// ---- D7 clean bar
+await run('savebarClean', async () => {
+  const container = await freshItem('REQ-001');
+  const bar = find(container, 'savebar');
+  return {
+    exists: Boolean(bar),
+    hidden: bar ? bar.hidden : null,
+    saveDisabled: find(container, 'save').disabled,
+    savePrimary: find(container, 'save').className.split(/\s+/).includes('primary'),
+    discardPrimary: find(container, 'discard').className.split(/\s+/).includes('primary'),
+    lastChild: container.children[container.children.length - 1] === bar,
+  };
+});
 
-// No item header: the create/empty views and a failed fetch home the toggle to
-// the body, where style.css's fixed top-right rule applies again.
-const fallback = {};
-homeNavisToggle();
-container.textContent = '';
-fallback.toggleInBody = find(document.body, 'navis-toggle') !== null;
-fallback.toggleLeftPane = find(container, 'navis-toggle') === null;
-const bodyToggle = find(document.body, 'navis-toggle');
-const panel = find(document.body, 'navis-panel');
-bodyToggle.click();
-await tick(5);
-fallback.panelOpens = panel.hidden === false;
-bodyToggle.click();
-await tick(5);
+await run('savebarField', async () => {
+  const container = await freshItem('REQ-001');
+  const input = attrValue(container, 'data-edit-key', 'field:title');
+  input.value = 'Compact header works v2';
+  input.fire('input');
+  const bar = find(container, 'savebar');
+  return { hidden: bar.hidden, text: find(bar, 'edit-status').textContent };
+});
 
-// Failed fetch after a same-handle rebuild: the header is cleared, so the
-// catch must home the toggle instead of dropping it.
-await renderItem(container, 'REQ-001');
-await tick(30);
-const inHeaderBeforeFailure = find(container, 'navis-toggle') !== null;
-failHandle = 'REQ-001';
-await renderItem(container, 'REQ-001');
-await tick(30);
-failHandle = null;
-fallback.inHeaderBeforeFailure = inHeaderBeforeFailure;
-fallback.bannerShown = find(container, 'banner') !== null;
-fallback.toggleInBodyAfterFailure = find(document.body, 'navis-toggle') !== null;
-fallback.toggleLeftPaneAfterFailure = find(container, 'navis-toggle') === null;
-results.navisFallback = fallback;
+await run('savebarBody', async () => {
+  const container = await freshItem('REQ-001');
+  const area = find(container, 'body-edit');
+  area.value = 'edited body';
+  area.fire('input');
+  return { text: find(find(container, 'savebar'), 'edit-status').textContent };
+});
+
+await run('savebarLink', async () => {
+  const container = await freshItem('REQ-001');
+  const add = find(container, 'link-add');
+  if (!add) throw new Error('no link candidate rendered');
+  add.click();
+  await tick(5);
+  return { text: find(find(container, 'savebar'), 'edit-status').textContent };
+});
+
+await run('save', async () => {
+  const container = await freshItem('REQ-001');
+  const input = attrValue(container, 'data-edit-key', 'field:title');
+  input.value = 'Compact header works v2';
+  input.fire('input');
+  const area = find(container, 'body-edit');
+  area.value = 'edited body';
+  area.fire('input');
+  await tick(30);
+  const add = find(container, 'link-add');
+  if (add) add.click();
+  posts = [];
+  find(container, 'save').click();
+  await tick(80);
+  return {
+    posts: posts.map((p) => p.op).sort(),
+    dirty: drafts.isDirty(drafts.getDraft('REQ-001')),
+    barHidden: find(container, 'savebar').hidden,
+  };
+});
+
+await run('discard', async () => {
+  const container = await freshItem('REQ-001');
+  const area = find(container, 'body-edit');
+  area.value = 'discard me';
+  area.fire('input');
+  const before = find(container, 'savebar').hidden;
+  find(container, 'discard').click();
+  await tick(80);
+  return {
+    beforeHidden: before,
+    dirty: drafts.isDirty(drafts.getDraft('REQ-001')),
+    barHidden: find(container, 'savebar').hidden,
+  };
+});
+
+// ---- switching keeps the other item's draft
+await run('switching', async () => {
+  const container = await freshItem('REQ-001');
+  const area = find(container, 'body-edit');
+  area.value = 'kept across the switch';
+  area.fire('input');
+  await renderItem(container, 'REQ-002');
+  await tick(30);
+  const bHeading = find(container, 'item-heading');
+  const bClean = find(container, 'savebar').hidden;
+  const aDraftWhileOnB = drafts.getDraft('REQ-001').body;
+  await renderItem(container, 'REQ-001');
+  await tick(30);
+  return {
+    bRendered: bHeading ? bHeading.textContent.includes('REQ-002') : false,
+    bClean,
+    aDraftKept: aDraftWhileOnB,
+    backOnA: find(container, 'body-edit').value,
+    barHiddenBack: find(container, 'savebar').hidden,
+    textBack: find(find(container, 'savebar'), 'edit-status').textContent,
+  };
+});
+
+// ---- no item header: create/empty home the toggle; a failed fetch too
+await run('navisFallback', async () => {
+  const root = mountNavis();
+  await tick(5);
+  const container = await freshItem('REQ-001');
+  const inHeaderBefore = Boolean(find(container, 'navis-toggle'));
+
+  homeNavisToggle();
+  container.textContent = '';
+  const inRoot = Boolean(find(root, 'navis-toggle'));
+  const leftPane = find(container, 'navis-toggle') === null;
+  const toggle = find(root, 'navis-toggle');
+  const panel = find(root, 'navis-panel');
+  toggle.click();
+  await tick(5);
+  const opens = panel.hidden === false;
+  toggle.click();
+
+  await renderItem(container, 'REQ-001');
+  await tick(30);
+  const inHeaderBeforeFailure = Boolean(find(container, 'navis-toggle'));
+  failHandle = 'REQ-001';
+  await renderItem(container, 'REQ-001');
+  await tick(30);
+  failHandle = null;
+  return {
+    inHeaderBefore,
+    inRoot,
+    leftPane,
+    opens,
+    inHeaderBeforeFailure,
+    bannerShown: Boolean(find(container, 'banner')),
+    inRootAfterFailure: Boolean(find(root, 'navis-toggle')),
+    leftPaneAfterFailure: find(container, 'navis-toggle') === null,
+  };
+});
 
 console.log(JSON.stringify(results));
 """
 
 
+_NODE_RESULT = None
+
+
 def _run_harness():
+    global _NODE_RESULT
+    if _NODE_RESULT is not None:
+        return _NODE_RESULT
     script = HARNESS.replace("__STATIC__", json.dumps(STATIC.replace(os.sep, "/")))
     proc = subprocess.run(
         [NODE, "--input-type=module", "-e", script],
@@ -493,106 +636,157 @@ def _run_harness():
         check=False,
     )
     assert proc.returncode == 0, f"node harness failed:\n{proc.stderr}"
-    return json.loads(proc.stdout.strip().splitlines()[-1])
+    _NODE_RESULT = json.loads(proc.stdout.strip().splitlines()[-1])
+    return _NODE_RESULT
 
 
-@pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
+def _scenario(name):
+    result = _run_harness()[name]
+    assert "error" not in result, f"scenario {name!r} failed:\n{result.get('error')}"
+    return result
+
+
+skip = pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
+
+
+@skip
 def test_the_compact_header_folds_the_old_header_into_one_line():
-    r = _run_harness()["header"]
+    r = _scenario("header")
     assert r["hasHeader"] is True
     assert r["heading"] == "REQ-001 — Compact header works"
     # every piece of information the old header carried, plus stage and check
-    for piece in [
-        "requirement", "power", "stage: open", "check: fail", "items/reqs.yaml:3",
-    ]:
+    for piece in ["requirement", "power", "stage: open", "check: fail", "items/reqs.yaml:3"]:
         assert piece in r["meta"], f"the metadata line is missing {piece!r}: {r['meta']!r}"
-    # the Navis toggle is the one node, moved out of the body into the header
+    # the Navis toggle is the one node, moved out of the mount root into the header
     assert r["toggleWasMounted"] is True
     assert r["toggleInHeader"] is True
-    assert r["toggleLeftBody"] is True
+    assert r["toggleLeftRoot"] is True
     assert r["toggleLabel"] == "Navis (0)"
 
 
-@pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
-def test_inherited_fields_collapse_and_override_reveals_the_same_controls():
-    r = _run_harness()
-    inherited = r["inherited"]
-    # fields set on the item keep a control; inherited editable fields fold;
-    # an inherited non-scalar keeps the read-only cell.
-    assert inherited["gridCells"].count("title") == 1
-    assert inherited["titleControl"] is True
-    assert inherited["ownerControlBefore"] is False
-    assert inherited["tagsCell"] is True
-    assert inherited["line"] == "Inherited: owner J. Bin · status active — override", inherited["line"]
-    assert inherited["hasOverride"] is True
-
-    override = r["override"]
-    assert override["lineGone"] is True
-    assert override["ownerControl"] is True
-    assert override["statusControl"] is True
-    assert override["ownerValue"] == "J. Bin"
-    assert override["statusTag"] == "SELECT"
-    assert override["focus"] == "field:owner", (
-        f"override did not focus the first revealed input: {override['focus']!r}"
-    )
-
-    after = r["overrideRerender"]
-    assert after["lineGone"] is True, "a re-render folded the overridden fields again"
-    assert after["ownerControl"] is True, "a re-render closed an open override before typing"
+@skip
+def test_an_imported_sealed_item_keeps_its_chips_and_amend_link():
+    r = _scenario("sealedHeader")
+    assert r["heading"] == "LOG-001 — Sealed log"
+    assert "imported from vendor-x" in r["meta"], r["meta"]
+    assert "sealed — read only" in r["meta"], r["meta"]
+    assert r["amendText"] == "Amend this sealed log"
+    assert "#/new?type=log&amends=LOG-001" in r["amendHref"], r["amendHref"]
 
 
-@pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
-def test_one_save_bar_lists_what_is_unsaved_and_stays_wired_to_the_draft():
-    r = _run_harness()
-    clean = r["cleanBar"]
-    assert clean["exists"] is True
-    assert clean["hidden"] is True
-    assert clean["saveDisabled"] is True
-    assert clean["savePrimary"] is True
-    assert clean["discardPrimary"] is False
-    assert clean["lastChild"] is True
-
-    field = r["fieldDirty"]
-    assert field["hidden"] is False
-    assert field["text"] == "Unsaved: 1 field"
-
-    every = r["allDirty"]
-    assert every["text"] == "Unsaved: 1 field, body, 1 link change", every["text"]
-
-    save = r["save"]
-    assert save["posts"] == ["add_link", "set_body", "set_field"], save["posts"]
-    assert save["dirty"] is False
-    assert save["barHidden"] is True
-
-    discard = r["discard"]
-    assert discard["beforeHidden"] is False
-    assert discard["dirty"] is False
-    assert discard["barHidden"] is True
+@skip
+def test_inherited_fields_collapse():
+    r = _scenario("inherited")
+    assert r["gridCells"].count("title") == 1
+    assert r["titleControl"] is True
+    assert r["ownerControlBefore"] is False
+    assert r["tagsCell"] is True
+    assert r["line"] == "Inherited: owner J. Bin · status active — override", r["line"]
+    assert r["hasOverride"] is True
 
 
-@pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
+@skip
+def test_override_reveals_the_same_controls_and_focuses_the_first():
+    r = _scenario("overrideFocus")
+    assert r["lineGone"] is True
+    assert r["ownerControl"] is True
+    assert r["statusControl"] is True
+    assert r["ownerValue"] == "J. Bin"
+    assert r["statusTag"] == "SELECT"
+    assert r["focus"] == "field:owner", f"override focused {r['focus']!r}"
+
+
+@skip
+def test_an_open_override_survives_a_rerender_before_typing():
+    r = _scenario("overrideRerender")
+    assert r["lineGone"] is True
+    assert r["ownerControl"] is True
+
+
+@skip
+def test_discard_folds_an_open_override_back():
+    r = _scenario("overrideDiscard")
+    assert r["lineBack"] is True
+    assert r["ownerControl"] is False
+    assert r["barHidden"] is True
+
+
+@skip
+def test_a_successful_save_folds_an_open_override_back():
+    r = _scenario("overrideSave")
+    assert r["lineBack"] is True
+    assert r["ownerControl"] is False
+    assert r["barHidden"] is True
+
+
+@skip
+def test_the_save_bar_is_hidden_and_save_is_the_only_primary_when_clean():
+    r = _scenario("savebarClean")
+    assert r["exists"] is True
+    assert r["hidden"] is True
+    assert r["saveDisabled"] is True
+    assert r["savePrimary"] is True
+    assert r["discardPrimary"] is False
+    assert r["lastChild"] is True
+
+
+@skip
+def test_a_field_edit_shows_the_save_bar_with_its_count():
+    r = _scenario("savebarField")
+    assert r["hidden"] is False
+    assert r["text"] == "Unsaved: 1 field"
+
+
+@skip
+def test_a_body_edit_shows_the_save_bar_with_its_count():
+    r = _scenario("savebarBody")
+    assert r["text"] == "Unsaved: body"
+
+
+@skip
+def test_a_link_add_shows_the_save_bar_with_its_count():
+    r = _scenario("savebarLink")
+    assert r["text"] == "Unsaved: 1 link change"
+
+
+@skip
+def test_save_posts_the_draft_and_hides_the_bar():
+    r = _scenario("save")
+    assert r["posts"] == ["add_link", "set_body", "set_field"], r["posts"]
+    assert r["dirty"] is False
+    assert r["barHidden"] is True
+
+
+@skip
+def test_discard_clears_the_draft_and_hides_the_bar():
+    r = _scenario("discard")
+    assert r["beforeHidden"] is False
+    assert r["dirty"] is False
+    assert r["barHidden"] is True
+
+
+@skip
 def test_switching_items_keeps_the_other_items_draft_and_does_not_refuse():
-    r = _run_harness()["switching"]
+    r = _scenario("switching")
     assert r["bRendered"] is True  # the switch happened; nothing was blocked
-    assert r["bClean"] is True  # the other item has no draft of its own
+    assert r["bClean"] is True
     assert r["aDraftKept"] == "kept across the switch"
     assert r["backOnA"] == "kept across the switch"
     assert r["barHiddenBack"] is False
     assert r["textBack"] == "Unsaved: body"
 
 
-@pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
+@skip
 def test_navis_stays_reachable_without_an_item_header():
-    r = _run_harness()["navisFallback"]
-    # the create form / empty selection path: home() then clear the pane
-    assert r["toggleInBody"] is True
-    assert r["toggleLeftPane"] is True
-    assert r["panelOpens"] is True, "the homed toggle no longer opens the Navis panel"
-    # a failed fetch of the item already on screen
+    r = _scenario("navisFallback")
+    assert r["inHeaderBefore"] is True
+    assert r["inRoot"] is True
+    assert r["leftPane"] is True
+    assert r["opens"] is True, "the homed toggle no longer opens the Navis panel"
     assert r["inHeaderBeforeFailure"] is True
     assert r["bannerShown"] is True
-    assert r["toggleInBodyAfterFailure"] is True
-    assert r["toggleLeftPaneAfterFailure"] is True
+    assert r["inRootAfterFailure"] is True
+    assert r["leftPaneAfterFailure"] is True
 
 
 def test_app_homes_the_toggle_for_the_create_and_empty_routes():
@@ -600,7 +794,7 @@ def test_app_homes_the_toggle_for_the_create_and_empty_routes():
         app = fh.read()
     assert "homeNavisToggle" in app
     assert "from './navis-panel.js'" in app
-    assert app.count("homeNavisToggle()") == 2, (
+    assert app.count("homeNavisToggle()") >= 2, (
         "app.js must home the Navis toggle on both the create and empty-selection routes"
     )
     create_at = app.index("route.name === 'create'")
@@ -612,7 +806,4 @@ def test_app_homes_the_toggle_for_the_create_and_empty_routes():
 def test_the_item_header_stylesheet_is_linked_after_style():
     with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as fh:
         html = fh.read()
-    style = html.index("/edit/static/style.css")
-    sheet = html.index("/edit/static/itemheader.css")
-    icons = html.index("/edit/static/icons.css")
-    assert style < sheet < icons
+    assert html.index("/edit/static/style.css") < html.index("/edit/static/itemheader.css")

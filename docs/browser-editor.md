@@ -134,9 +134,10 @@ blocked: the edit would leave 1 error(s): inline calc name := 0 | V:
 stored result missing; write '= <quantity>'
 ```
 
-for the span, with the offending line listed. The status stays `unsaved`,
-the file on disk keeps its old bytes, and filling in the name (and, for the
-span, a stored result `= <value>`) makes the save go through.
+for the span, with the offending line listed. The Save bar stays visible
+with its `Unsaved: …` line, the file on disk keeps its old bytes, and filling
+in the name (and, for the span, a stored result `= <value>`) makes the save go
+through.
 
 ## Live calc panel
 

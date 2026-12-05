@@ -3,9 +3,11 @@
 Task: design D5/D6/D7 in `docs/design/editor-compact-layout.md`; W3 of the
 slice table, on top of W1's `icons.js`. Files: `item.js` (header + field
 area + mounting the bar), `editor.js` (the bar and its unsaved list),
-`navis-panel.js` (expose the one toggle), new `itemheader.css` linked from
-`index.html` after `style.css`. Nothing below the body was changed;
-`links.js`, `live-calc.js`, `app.js` and `list.js` were not touched.
+`navis-panel.js` (expose the one toggle), `overrides.js` (open overrides),
+new `itemheader.css` linked from `index.html` after `style.css`. Nothing below
+the body was changed; `links.js`, `live-calc.js` and `list.js` were not
+touched. The only app.js change is the Navis fallback (import + one call on
+the create branch and one on the empty-selection branch); no filter code.
 
 ## What was built
 
@@ -91,6 +93,25 @@ Grepped `docs/browser-editor.md` for header/Navis/Save claims; updated
   opens. Chromium: item → #/new → empty selection → failed fetch → item, all
   reachable (7/7); harness covers the same plus an app.js wiring assertion.
 - "Save is the only primary button" scoped to the bar in docs and changelog.
-- Override now focuses the first revealed input, and `openOverrides`
-  (module-level, per handle) keeps an override open across a re-render before
-  any value is typed (harness covers both).
+- Override now focuses the first revealed input, and `overrides.js` keeps an
+  override open across a re-render before any value is typed (harness covers
+  both).
+
+## Review round 2 fixes
+
+- D12 now agrees with the amended D7: opening another item keeps this item's
+  draft. `docs/browser-editor.md`'s skeleton-gate sentence no longer claims an
+  always-visible `unsaved` status.
+- Specificity: `.item-header .item-heading` beats style.css's
+  `.detail-block h2`, so the title is 18 px / no margin again; the metadata
+  line is scoped the same way. The rest of itemheader.css was audited against
+  style.css and layout.css; Chromium computed styles checked (heading
+  font-size/margin, meta line/gap, grid columns, sticky bar).
+- `overrides.js` clears a handle's open overrides on Discard (and keep-theirs)
+  and after a successful Save, so the fields fold back.
+- Save-bar visibility now uses drafts.js's `isDirty(draft)`; `unsavedParts`
+  only labels it, so a dirty draft can never hide the bar.
+- The node harness is split per scenario (each catches its own error and
+  records its own key), gained an imported/sealed/append-only item (chips +
+  Amend link), relaxed the app.js home count to `>= 2` with the positional
+  checks kept, and now asserts only that itemheader.css follows style.css.
