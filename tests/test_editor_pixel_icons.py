@@ -9,10 +9,13 @@ buttons that have a matching icon), ``editor.js``'s Save/Discard and
 ``navis-panel.js``'s toggle (icon + the text they already show).
 
 Red before the change: ``icons.js`` did not exist and the buttons carried no
-``svg.ico``; green after: every grid is 12x12 of ``.``/``#``/``o``, the
-centring moves an off-centre mark to the middle, an icon's rect count and
-fills match its grid, and every icon-bearing button still has its accessible
-name (aria-label and/or visible text) and a title tooltip.
+``svg.ico``; green after: every grid is 12x12 of ``.``/``#``/``o`` and equal to
+the design's canonical set, the centring moves an off-centre mark to the
+middle, an icon's rect count and fills match its grid, each button carries the
+icon named in the mapping table (asserted by comparing its rect signature with
+``icon(<expected>)``), and every icon-bearing button still has its accessible
+name (aria-label and/or visible text) and, where it is icon-only, a title
+tooltip.
 """
 
 from __future__ import annotations
@@ -24,8 +27,10 @@ import subprocess
 
 import pytest
 
-STATIC = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "refdes", "serve", "static"
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+STATIC = os.path.join(REPO_ROOT, "src", "refdes", "serve", "static")
+DESIGN_ICONS = os.path.join(
+    REPO_ROOT, "docs", "design", "editor-compact-layout", "icons.js"
 )
 
 NODE = shutil.which("node")
@@ -33,9 +38,9 @@ NODE_TIMEOUT_S = 120
 
 HARNESS = r"""
 const STATIC = __STATIC__;
+const DESIGN_ICONS = __DESIGN__;
 const url = (name) => `file://${STATIC}/${name}`;
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 let createElementNSCalls = 0;
 
 class FakeNode {
@@ -158,19 +163,18 @@ function findAll(root, cls) {
   return out;
 }
 function find(root, cls) { return findAll(root, cls)[0] || null; }
-function findAllTag(root, tag) {
-  const out = [];
-  const walk = (node) => {
-    if (node && node.tagName === tag.toUpperCase()) out.push(node);
-    for (const child of (node && node.children) || []) walk(child);
-  };
-  walk(root);
-  return out;
-}
 function iconChild(node) {
   return ((node && node.children) || []).find(
     (child) => child.tagName === 'SVG' && child.getAttribute('class') === 'ico'
   ) || null;
+}
+// A stable fingerprint of an icon's pixels (DOM order is row-major for both
+// the real icons and a freshly built icon(name)).
+function signature(svg) {
+  if (!svg) return null;
+  return JSON.stringify(svg.children.map(
+    (r) => [r.getAttribute('x'), r.getAttribute('y'), r.getAttribute('fill')]
+  ));
 }
 
 globalThis.document = {
@@ -233,6 +237,8 @@ globalThis.fetch = async (path) => {
 const { ICONS, center, icon } = await import(url('icons.js'));
 const { renderItem } = await import(url('item.js'));
 const { mountNavisPanel } = await import(url('navis-panel.js'));
+const fs = await import('node:fs');
+const vm = await import('node:vm');
 
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -255,8 +261,28 @@ const results = {};
     names,
     bad,
     frozenObject: Object.isFrozen(ICONS),
-    frozenRows: names.every((n) => Object.isFrozen(ICONS[n]) && ICONS[n].every(Object.isFrozen)),
+    frozenGrids: names.every((n) => Object.isFrozen(ICONS[n])),
   };
+}
+
+// ---- the grids are the design's canonical set, verbatim. The design file is
+// window.ICONS = {...}; evaluate it in a throwaway context and compare rows.
+{
+  const source = fs.readFileSync(DESIGN_ICONS, 'utf8');
+  const sandbox = { window: {} };
+  vm.runInNewContext(source, sandbox);
+  const design = sandbox.window.ICONS || {};
+  const diff = [];
+  const all = new Set([...Object.keys(ICONS), ...Object.keys(design)]);
+  for (const name of all) {
+    const mine = ICONS[name];
+    const theirs = design[name];
+    if (!mine || !theirs) { diff.push([name, !mine ? 'missing here' : 'missing there']); continue; }
+    if (mine.length !== theirs.length || mine.some((row, i) => row !== theirs[i])) {
+      diff.push([name, 'rows differ']);
+    }
+  }
+  results.design = { keys: Object.keys(design).sort(), diff };
 }
 
 // ---- centring: a deliberately off-centre mark lands in the middle
@@ -310,6 +336,14 @@ const results = {};
 
 // ---- the format bar: icons on matching buttons, text otherwise
 {
+  // The mapping table from the PR/design: op -> icon name.
+  const EXPECTED = {
+    bold: 'bold', italic: 'italic', strike: 'strike', code: 'code',
+    fence: 'codeblock', heading: 'heading', list: 'bullets', numbered: 'numbered',
+    quote: 'quote', link: 'link', table: 'table', hr: 'hr',
+    calc: 'calc', image: 'image', source: 'source',
+  };
+  results.expected = EXPECTED;
   const container = new FakeNode('div');
   await renderItem(container, 'DEC-001');
   await tick(30);
@@ -319,22 +353,27 @@ const results = {};
   for (const b of buttons) {
     const op = (b.className.split(/\s+/).find((c) => c.startsWith('fmt-') && c !== 'fmt-btn') || '')
       .replace('fmt-', '');
+    const svg = iconChild(b);
     byOp[op] = {
-      hasIcon: Boolean(iconChild(b)),
+      hasIcon: Boolean(svg),
+      expected: EXPECTED[op] || null,
+      identity: EXPECTED[op] ? signature(svg) === signature(icon(EXPECTED[op])) : null,
       aria: b.getAttribute('aria-label') || '',
       title: b.getAttribute('title') || '',
       text: b.textContent,
     };
   }
   results.bar = byOp;
-  results.save = (() => {
-    const b = find(container, 'save');
-    return b ? { hasIcon: Boolean(iconChild(b)), text: b.textContent } : null;
-  })();
-  results.discard = (() => {
-    const b = find(container, 'discard');
-    return b ? { hasIcon: Boolean(iconChild(b)), text: b.textContent } : null;
-  })();
+  const info = (node, iconName) => (node ? {
+    hasIcon: Boolean(iconChild(node)),
+    identity: signature(iconChild(node)) === signature(icon(iconName)),
+    title: node.getAttribute('title') || '',
+    aria: node.getAttribute('aria-label') || '',
+    text: node.textContent,
+    name: (node.getAttribute('aria-label') || node.textContent || '').trim(),
+  } : null);
+  results.save = info(find(container, 'save'), 'save');
+  results.discard = info(find(container, 'discard'), 'discard');
 }
 
 // ---- the Navis toggle keeps its label, gains the plane
@@ -343,12 +382,13 @@ const results = {};
   mountNavisPanel(root, async () => ({ counts: { active: 0 }, navis: [] }));
   await tick(10);
   const toggle = find(root, 'navis-toggle');
-  const expected = icon('navis');
   results.navis = {
     hasIcon: Boolean(iconChild(toggle)),
-    rects: iconChild(toggle) ? iconChild(toggle).children.length : -1,
-    expectedRects: expected ? expected.children.length : -1,
+    identity: signature(iconChild(toggle)) === signature(icon('navis')),
+    title: toggle.getAttribute('title') || '',
+    aria: toggle.getAttribute('aria-label') || '',
     text: toggle.textContent,
+    name: (toggle.getAttribute('aria-label') || toggle.textContent || '').trim(),
   };
 }
 
@@ -358,6 +398,7 @@ console.log(JSON.stringify(results));
 
 def _run_harness():
     script = HARNESS.replace("__STATIC__", json.dumps(STATIC.replace(os.sep, "/")))
+    script = script.replace("__DESIGN__", json.dumps(DESIGN_ICONS.replace(os.sep, "/")))
     proc = subprocess.run(
         [NODE, "--input-type=module", "-e", script],
         capture_output=True,
@@ -370,19 +411,38 @@ def _run_harness():
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
+EXPECTED_ICON_NAMES = [
+    "add", "bold", "bullets", "calc", "checks", "code", "codeblock", "collapse",
+    "coverage", "discard", "expand", "filter", "heading", "hr", "image", "italic",
+    "link", "links", "navis", "numbered", "preview", "quote", "save", "search",
+    "source", "strike", "table",
+]
+
+EXPECTED_MAP = {
+    "bold": "bold", "italic": "italic", "strike": "strike", "code": "code",
+    "fence": "codeblock", "heading": "heading", "list": "bullets",
+    "numbered": "numbered", "quote": "quote", "link": "link", "table": "table",
+    "hr": "hr", "calc": "calc", "image": "image", "source": "source",
+}
+
+
 @pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
 def test_the_pixel_icon_module_builds_crisp_centred_icons():
     r = _run_harness()
 
     grids = r["grids"]
     assert grids["bad"] == [], f"a grid is not 12x12 of . # o: {grids['bad']}"
-    assert grids["count"] >= 20, grids["count"]
-    for required in ["bold", "italic", "strike", "code", "codeblock", "heading", "bullets",
-                     "numbered", "quote", "hr", "link", "table", "image", "source", "calc",
-                     "save", "discard", "navis"]:
-        assert required in grids["names"], f"missing icon {required!r}"
+    assert sorted(grids["names"]) == EXPECTED_ICON_NAMES, (
+        f"the icon set changed: {sorted(grids['names'])}"
+    )
     assert grids["frozenObject"] is True, "ICONS must be a frozen object"
-    assert grids["frozenRows"] is True, "each grid and its rows must be frozen"
+    assert grids["frozenGrids"] is True, "each grid array must be frozen"
+
+    design = r["design"]
+    assert design["keys"] == EXPECTED_ICON_NAMES, design["keys"]
+    assert design["diff"] == [], (
+        f"the grids have drifted from the design's canonical icons.js: {design['diff']}"
+    )
 
     c = r["center"]
     assert c["single"] == ["#", "."], c["single"]
@@ -407,12 +467,15 @@ def test_the_pixel_icon_module_builds_crisp_centred_icons():
 def test_the_editor_buttons_carry_their_icon_and_keep_their_name():
     r = _run_harness()
 
+    assert r["expected"] == EXPECTED_MAP, "the harness mapping table drifted"
     bar = r["bar"]
-    icon_ops = ["bold", "italic", "strike", "code", "fence", "heading", "list", "numbered",
-                "quote", "link", "table", "hr", "calc", "image", "source"]
-    for op in icon_ops:
+    for op, name in EXPECTED_MAP.items():
         assert op in bar, f"format bar lost its {op!r} button"
         assert bar[op]["hasIcon"], f"{op!r} button has no svg.ico"
+        assert bar[op]["expected"] == name, bar[op]
+        assert bar[op]["identity"] is True, (
+            f"{op!r} button does not draw the {name!r} icon: {bar[op]!r}"
+        )
         assert bar[op]["aria"], f"{op!r} button lost its accessible name"
         assert bar[op]["title"], f"{op!r} button lost its title tooltip"
         assert bar[op]["text"] == "", f"{op!r} button should show the icon, not text: {bar[op]!r}"
@@ -424,12 +487,19 @@ def test_the_editor_buttons_carry_their_icon_and_keep_their_name():
         assert bar[op]["text"], f"{op!r} button lost its visible text"
         assert bar[op]["aria"], f"{op!r} button lost its accessible name"
 
-    assert r["save"] is not None and r["save"]["hasIcon"], "Save has no icon"
-    assert "Save" in r["save"]["text"], r["save"]
-    assert r["discard"] is not None and r["discard"]["hasIcon"], "Discard has no icon"
-    assert "Discard" in r["discard"]["text"], r["discard"]
+    save = r["save"]
+    assert save is not None and save["hasIcon"], "Save has no icon"
+    assert save["identity"] is True, "Save does not draw the save icon"
+    assert "Save" in save["text"] and save["name"], save
+    discard = r["discard"]
+    assert discard is not None and discard["hasIcon"], "Discard has no icon"
+    assert discard["identity"] is True, "Discard does not draw the discard icon"
+    assert "Discard" in discard["text"] and discard["name"], discard
 
     navis = r["navis"]
     assert navis["hasIcon"] is True, "the Navis toggle has no icon"
-    assert navis["rects"] == navis["expectedRects"], navis
+    assert navis["identity"] is True, "the Navis toggle does not draw the navis icon"
     assert navis["text"] == "Navis (0)", navis["text"]
+    assert navis["name"], navis
+    assert navis["title"], "the Navis toggle lost its title tooltip"
+

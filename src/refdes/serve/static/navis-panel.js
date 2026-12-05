@@ -128,7 +128,8 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
   toggle.type = 'button';
   toggle.setAttribute('aria-expanded', 'false');
   toggle.setAttribute('title', 'Navis panel');
-  toggle.appendChild(icon('navis'));
+  const plane = icon('navis');
+  if (plane) toggle.appendChild(plane);
   const toggleLabel = el('span', 'navis-toggle-label');
   toggle.appendChild(toggleLabel);
   const panel = el('div', 'navis-panel');

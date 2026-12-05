@@ -28,8 +28,8 @@ The create form has no formatting bar: the body there is a plain textarea.
 The bar sits directly above the body textarea. Twelve buttons cover the
 markdown every body uses (all syntax is in the [markdown
 reference](markdown.md)). Each button that has a matching 1-bit pixel icon
-shows the icon instead of a text label; hovering it shows the icon's name
-(the tooltip is also its accessible name). The table names each icon:
+shows the icon instead of a text label; hovering it shows its tooltip /
+accessible name. The table names each icon:
 
 | Button | With a selection | With the caret only |
 |---|---|---|

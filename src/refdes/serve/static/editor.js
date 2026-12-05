@@ -106,10 +106,12 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
   const bar = el('div', 'edit-bar');
   const status = el('span', 'edit-status muted', 'saved');
   const save = el('button', 'btn save');
-  save.appendChild(icon('save'));
+  const saveIcon = icon('save');
+  if (saveIcon) save.appendChild(saveIcon);
   save.appendChild(el('span', 'btn-text', 'Save'));
   const discard = el('button', 'btn discard');
-  discard.appendChild(icon('discard'));
+  const discardIcon = icon('discard');
+  if (discardIcon) discard.appendChild(discardIcon);
   discard.appendChild(el('span', 'btn-text', 'Discard draft'));
   bar.appendChild(save);
   bar.appendChild(discard);

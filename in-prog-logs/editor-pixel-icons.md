@@ -45,6 +45,12 @@ Status: implemented, tested, browser-checked; PR open.
   all keep text beside their icon. Screenshots: format-bar, save-bar,
   navis-toggle, editor-1400. The mockup toolbar renders the same glyph shapes.
   The only console 404 was the browser's own /favicon.ico.
+- Review round 1 (both reviewers, no functional bugs) tightened the tests to
+  pin each button's icon identity (rect signature vs `icon(<expected>)`) and
+  the grids' verbatim match to the design's `icons.js` (parsed in node),
+  exact-pinned the 27-name set, added title/name checks for Save/Discard/Navis,
+  null-guarded the icon appends in editor.js/navis-panel.js, and corrected the
+  changelog/docs wording.
 
 ## Difficulty / notes
 
