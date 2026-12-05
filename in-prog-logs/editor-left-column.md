@@ -87,6 +87,18 @@ entry can be off-page and is skipped.**
 
 Suite after round 2: 6506 passed, 2 skipped.
 
+## Review round 3
+
+Chunk 1 approved; chunk 2 (the test file) asked for hardening only. Added
+pins for the dot colours (`.leftcol .item-dot.bad/.warn` background), the
+shell wiring (`#leftcol`, both stylesheet links in order, `initRail` call in
+`app.js`), the clamp's `display: -webkit-box` and `flex-basis: 100%`, the
+absence of the retired card rules from `style.css`, and an `_selectors`
+at-rule-skip unit. `_selectors` now strips comments once and ignores
+`@media`/`@supports` preludes. Each new pin was shown red against a
+deliberately broken copy and green after. Suite after round 3: 6510 passed,
+2 skipped.
+
 ## Notes / difficulties
 
 - A full-suite failure surfaced first: the live-calc harness imports app.js

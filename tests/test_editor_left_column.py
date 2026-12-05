@@ -340,20 +340,32 @@ def test_rows_are_two_lines_with_a_status_dot_id_and_title(results):
     assert rows[0]["title"] == "First line\nSecond line that should clamp"
 
 
-def _layout_css():
-    with open(os.path.join(STATIC, "layout.css"), encoding="utf-8") as fh:
+def _stylesheet(name):
+    with open(os.path.join(STATIC, name), encoding="utf-8") as fh:
         return fh.read()
+
+
+def _layout_css():
+    return _stylesheet("layout.css")
+
+
+def _style_css():
+    return _stylesheet("style.css")
+
+
+def _strip_comments(css):
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
 
 
 def _selectors(css):
     """Every selector in the stylesheet, comments stripped first (the comments
-    name classes, which would otherwise read as selectors)."""
-    css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+    name classes, which would otherwise read as selectors). An @-rule prelude
+    is not a selector and is skipped."""
     selectors = []
-    for block in re.findall(r"([^{}]+)\{", css):
+    for block in re.findall(r"([^{}]+)\{", _strip_comments(css)):
         for selector in block.split(","):
             selector = selector.strip()
-            if selector:
+            if selector and not selector.startswith("@"):
                 selectors.append(selector)
     return selectors
 
@@ -371,17 +383,74 @@ ROW_CLASSES = {
 
 
 def test_the_title_carries_the_two_line_clamp_in_the_slice_stylesheet():
-    css = _layout_css()
-    assert ".item-title" in css
-    block = css.split(".item-title", 1)[1].split("}", 1)[0]
+    css = _strip_comments(_layout_css())
+    match = re.search(r"\.item-title\s*\{([^}]*)\}", css)
+    assert match, "layout.css has no .item-title rule"
+    block = match.group(1)
+    assert "display: -webkit-box" in block
     assert "-webkit-line-clamp: 2" in block
+    assert "-webkit-box-orient: vertical" in block
     assert "overflow: hidden" in block
+    # The title is a flex child of the two-line row: a full-width basis forces
+    # it onto its own line under the id/type line.
+    assert "flex-basis: 100%" in block
+
+
+def test_the_status_dot_colours_are_in_the_slice_stylesheet():
+    """D3: the dot is red for a failing check and amber for an open stage. The
+    rows only carry the bad/warn class names; these rules give them colour."""
+    css = _strip_comments(_layout_css())
+    for cls in ("bad", "warn"):
+        match = re.search(rf"\.leftcol \.item-dot\.{cls}\s*\{{([^}}]*)\}}", css)
+        assert match, f"layout.css has no .leftcol .item-dot.{cls} rule"
+        assert "background:" in match.group(1), match.group(1)
 
 
 def test_the_left_column_and_rail_keep_the_d1_sizes():
     css = _layout_css()
     assert re.search(r"\.leftcol\s*\{[^}]*width:\s*310px", css)
     assert re.search(r"\.leftcol\.rail\s*\{[^}]*width:\s*42px", css)
+
+
+def test_the_shell_wires_the_one_left_column():
+    """The node harness drives layout.js directly; nothing would notice if the
+    page stopped giving it a column to collapse (index.html) or stopped calling
+    initRail (app.js). Pin the wiring, as the preview task-pane test pins its
+    shell."""
+    html = _stylesheet("index.html")
+    assert re.search(r'<div id="leftcol" class="leftcol">', html)
+    assert re.search(r'<button id="rail-toggle"[^>]*class="rail-toggle"', html)
+    style_at = html.index('/edit/static/style.css')
+    layout_at = html.index('/edit/static/layout.css')
+    assert style_at < layout_at, "layout.css must load after style.css"
+    app = _stylesheet("app.js")
+    assert re.search(r"getElementById\('leftcol'\)", app)
+    assert re.search(r"getElementById\('rail-toggle'\)", app)
+    assert re.search(r"initRail\(\s*leftColumn\s*,\s*railToggle\s*\)", app)
+
+
+def test_the_card_rules_are_retired_from_style_css():
+    """The slice moved list styling to layout.css; the old card rules must not
+    creep back into the global stylesheet (they would restyle .leftcol rows and
+    anything else using the class)."""
+    retired = {
+        "list-head", "item-list", "item-row", "item-link", "item-head",
+        "item-id", "item-type", "item-title",
+    }
+    offenders = []
+    for selector in _selectors(_style_css()):
+        classes = set(re.findall(r"\.([A-Za-z0-9_-]+)", selector))
+        if classes & retired:
+            offenders.append(selector)
+        # .item-meta is allowed only for the detail header's restored look.
+        if "item-meta" in classes and ".detail" not in selector:
+            offenders.append(selector)
+    assert offenders == [], f"retired list/card rules in style.css: {offenders}"
+
+
+def test_selectors_skip_at_rule_preludes():
+    parsed = _selectors("@media (min-width: 1px) { .leftcol .item-dot { background: red } }")
+    assert parsed == [".leftcol .item-dot"]
 
 
 def test_every_list_row_rule_is_scoped_under_the_left_column():
