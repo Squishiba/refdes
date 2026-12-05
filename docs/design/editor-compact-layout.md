@@ -51,10 +51,11 @@ These are the parts the slices change. Checked against `main` at `3f3e7100`.
   Links (Outgoing and Incoming), coverage, checks, diagnostics, and a rendered
   preview iframe (`item.js:215-241`).
 - **Format bar** (`formatbar.js`): it inserts markdown into the textarea with
-  `execCommand('insertText')`. Bold, for example, inserts `**…**`
-  (`formatbar.js:768`).
-- **Navis panel** (`navis-panel.js`): a fixed toggle at the top right of the
-  viewport.
+  `execCommand('insertText')`, falling back to splicing `.value` plus one
+  synthetic input event where that fails (`formatbar.js:106-114`). Bold, for
+  example, inserts `**…**` (`formatbar.js:768`).
+- **Navis panel**: `navis-panel.js:126` creates the toggle, and `style.css:218`
+  fixes it at the top right of the viewport.
 
 ## Decisions
 
@@ -229,17 +230,33 @@ slice:
 - writes node-harness tests red-first
 - is checked in real Chromium
 
+A slice that will not fit under the gate (slice CSS counts too) is split
+into `a` and `b` PRs, each mergeable on its own. The worker stops and
+proposes the split before widening anything.
+
+Slices that touch the same region of `item.js` are chained, so that each
+lands on top of the previous one:
+- **The header region** goes W1 → W3 → W4. W3 builds the D5 header and moves
+  the Navis toggle into it, using W1's icon. W4 then adds the D8 link summary
+  line under W3's metadata line.
+- **The region below the body** goes W6 → W4. W6 puts the live calc column
+  beside the textarea. W4 then moves everything that is still below the body
+  into the side panel tabs, and leaves the calc column where W6 put it.
+
 | Slice | Decisions | Main files | Depends on |
 |---|---|---|---|
 | W1 icons | D13 | new `icons.js`, `formatbar.js`, Save/Discard, Navis toggle | — |
 | W2a list column | D1 (left column), D3, Recent | `index.html`, `app.js`, `list.js` | — |
 | W2b scope + attention | D2, D4 | `filters.js` (replaces the #502 tree) | W2a |
-| W3 item header + Save bar | D5, D6, D7 | `item.js`, `editor.js` | W4 |
-| W4 side panel | D8 (shell, tabs, rail, summary line) | `item.js`, new `sidepanel.js` | W1 |
+| W3 item header + Save bar | D5, D6, D7 | header and Save bar in `item.js`, `editor.js` | W1 |
+| W4 side panel | D8 (shell, tabs, rail, summary line) | below-body region of `item.js`, new `sidepanel.js` | W3, W6 |
 | W5 link editor | D9 | `links.js`, `pickers.js` | W4 |
 | W6 live calc column | D10 | `live-calc.js`, body placement in `item.js` | — |
-| W7 styled source | D11 | new `highlight.js`, `editor.js` | W6 |
+| W7 styled source | D11 | new `highlight.js`, `editor.js` (body textarea only) | W6 |
 | W8 hover cards | D12 | `highlight.js`, `live-calc.js` | W6, W7 |
+
+W7 (every D11 token class) and W8 (cards in both directions) are the slices
+most likely to need the `a`/`b` split.
 
 Open points, with defaults if nobody decides otherwise:
 - **Navis toggle:** `navis-panel.js` floats its toggle at the top right of the
