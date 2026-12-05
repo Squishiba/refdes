@@ -157,8 +157,8 @@ through.
 ## Live calc results
 
 The body is a box. Its header strip reads **markdown** on the left and
-**Live calc** with a one-line summary — *4 results · 1 stale*, or *none
-yet* — on the right. Under the strip the text sits on the left and a
+**Live calc** (calculator icon) with a one-line summary — *4 results · 1
+stale*, or *none yet* — on the right. Under the strip the text sits on the left and a
 results column on the right, each row level with the visual line where its
 calc span ends (including a line the text has wrapped onto); rows that
 would overlap stack down. As you type, the draft is evaluated on a short

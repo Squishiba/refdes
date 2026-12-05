@@ -465,8 +465,7 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
     // The link pickers, mounted by item.js between the field table and the
     // body. null when the type declares no editable link verbs.
     linksSection,
-    // The live inline-calc panel, mounted by item.js under the textarea
-    // beside the pickers (design §3.5, panel placement §6.3).
+    // The live calc results column, mounted by item.js beside the body (W6/D10).
     liveCalcPanel: liveCalc.node,
     fontBar: fontSetting.node,
   };

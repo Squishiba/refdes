@@ -28,7 +28,7 @@ and #388 (panel, auto-fill and Fill in the browser editor), designed in
 `in-prog-logs/inline-calc-live-editor-design-20261020.md`. The owner
 decisions it landed with (§6 of that design): evaluation is keystroke-driven
 on a 400 ms debounce, with a flush on blur and on focus; the panel sits
-beside the body textarea; auto-fill fires on the
+under the body textarea, beside the pickers; auto-fill fires on the
 checker's `stale` verdict only (never on every computed/stored difference),
 default ON behind a per-browser `localStorage` toggle
 (`refdes.live-calc.autofill`); the manual Fill button stays as the fallback
@@ -36,8 +36,10 @@ and is idempotent; native undo rides `document.execCommand('insertText')`,
 browser-tested on Chromium and Firefox — where it proves unavailable, the
 panel says native undo may not cover the fills and auto-fill stands down
 for the session; the preview pane keeps the as-published view of saved text
-(owner D2), and `check`/`build` remain the verdict. The direction text
-below stands as the record of what was proposed.
+(owner D2), and `check`/`build` remain the verdict. (Since W6 the editor
+shows those rows in a results column beside the body, not a panel under it;
+see `docs/browser-editor.md`.) The direction text below stands as the record
+of what was proposed.
 
 The possible editor flow is a debounced request to the Python server for
 replacement ranges, never a browser copy of the calc evaluator (owner D3).

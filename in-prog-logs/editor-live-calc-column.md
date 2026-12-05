@@ -61,7 +61,12 @@ data was ported).
 Round 1 kept the strip toggle (the orchestrator's call, now disclosed) and
 otherwise pinned same-line stacking by the rendered row height, added the
 font-change recompute, ellipsized the summary at minimum width, styled the
-new chip, hardened the drag end, and fixed the remaining stale docs.
+new chip, hardened the drag end, and fixed the remaining stale docs. Round 2
+re-asserted `[hidden]` after the column's `display:flex` (so the empty state
+hides the rows/footer), made the rows copy the textarea's computed font,
+added D10's calculator icon, hid the track while the text differs from the
+snapshot the rows came from, built the empty hint's example as a `<code>`
+element, and restored main's stylesheet order with `livecalc.css` last.
 
 ## Difficulties / notes
 
@@ -69,7 +74,7 @@ new chip, hardened the drag end, and fixed the remaining stale docs.
   the autofill control was moved below the track as a footer so the first
   visual line is not offset by a header.
 - The PR-size gate counts every added `src/` line, including CSS; the
-  final total is 344 (budget 350), which drove the compact stylesheet and
+  final total is 348 (budget 350), which drove the compact stylesheet and
   helper style.
 - Existing node DOM stubs have no layout APIs, so `recompute()` skips when
   `getBoundingClientRect` is absent; the browser run exercises the real

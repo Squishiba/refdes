@@ -16,6 +16,7 @@
 
 import { api } from './api.js';
 import { el } from './dom.js';
+import { icon } from './icons.js';
 
 const DEBOUNCE_MS = 400;
 const AUTOFILL_KEY = 'refdes.live-calc.autofill';
@@ -26,15 +27,13 @@ const AUTOFILL_KEY = 'refdes.live-calc.autofill';
 // dies with the tab: exactly the session §3.5 names. The formatting bar shares
 // this session truth (formatbar.js); one detection serves both consumers.
 const FALLBACK_KEY = 'refdes.live-calc.fallback';
-// D10's column show/hide toggle: the author's choice survives reloads, the
-// same per-browser posture as the autofill preference above.
+// D10's column show/hide toggle (remembered per browser).
 const COLUMN_KEY = 'refdes.live-calc.column';
 // Mirrors build.PREVIEW_SPAN_LIMIT (src/refdes/build.py); the static test
 // pins the two numbers against each other.
 const PREVIEW_SPAN_LIMIT = 200;
 
-// D10's four kinds from the server's three-status rows: "not stored yet" is
-// the missing-result parse error, everything else error-shaped is red.
+// D10's four kinds; "not stored yet" is the missing-result parse error.
 export function statusKind(span) {
   if (span.status === 'ok' || span.status === 'stale') return span.status;
   if (span.status === 'error' && /stored result missing/i.test(span.message || '')) return 'new';
@@ -156,10 +155,13 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   const panel = el('section', 'live-calc');
   panel.hidden = true;
 
-  // D10's strip: "Live calc", the summary and the show/hide toggle. item.js
-  // mounts `head`; the autofill checkbox stays inside the panel below.
+  // D10's strip: title, summary, toggle; item.js mounts it in the box head.
   const head = el('div', 'live-calc-headline');
-  head.appendChild(el('span', 'live-calc-strip-title', 'Live calc'));
+  const stripTitle = el('span', 'live-calc-strip-title');
+  const glyph = typeof document.createElementNS === 'function' ? icon('calc') : null;
+  if (glyph) stripTitle.appendChild(glyph);
+  stripTitle.appendChild(el('span', null, 'Live calc'));
+  head.appendChild(stripTitle);
   const summary = el('span', 'live-calc-summary', 'none yet');
   head.appendChild(summary);
   const columnToggle = el('button', 'live-calc-show', 'Hide');
@@ -187,21 +189,20 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   toggleLabel.appendChild(el('span', null, 'update results while I type'));
   header.appendChild(toggleLabel);
 
-  // D10's empty state; item.js mounts it in the results column.
   const empty = el('div', 'live-calc-empty');
   empty.appendChild(el('p', null, 'Calc results appear here, level with the line they belong to.'));
-  empty.appendChild(el('p', 'live-calc-hint', "Try writing `P_out := 3.3 V * 1.2 A | W = 3.96 W` in the text."));
+  const hint = el('p', 'live-calc-hint', 'Try writing ');
+  hint.appendChild(el('code', null, 'P_out := 3.3 V * 1.2 A | W = 3.96 W'));
+  hint.appendChild(el('span', null, ' in the text.'));
+  empty.appendChild(hint);
 
-  // The draggable divider between the text and the results column.
   const divider = el('div', 'body-box-split live-calc-split');
   divider.setAttribute('role', 'separator');
   divider.setAttribute('aria-orientation', 'vertical');
   divider.title = 'Drag to resize the calc column';
 
   const rowsBox = el('div', 'live-calc-rows');
-  // The rows track starts at the very top of the column so a row's measured
-  // text-line offset is its offset in the column too (D10 alignment); the
-  // autofill control sits under the track as a footer.
+  // Rows start at the column top so measured offsets match (D10).
   panel.appendChild(rowsBox);
   panel.appendChild(header);
 
@@ -305,6 +306,8 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     const areaNode = layout.area;
     if (typeof areaNode.getBoundingClientRect !== 'function') return; // node harness: no layout
     if (panel.hidden || !rows.length) { rowsBox.style.transform = ''; return; }
+    if (areaNode.value !== snapshotText) { rowsBox.style.visibility = 'hidden'; return; }
+    rowsBox.style.visibility = '';
     const doc = document;
     if (!doc || !doc.body || typeof doc.createTextNode !== 'function') return;
     const mir = mirrorFor(areaNode);
@@ -344,6 +347,8 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
       const r = typeof marker.getBoundingClientRect === 'function' ? marker.getBoundingClientRect() : null;
       return r ? Math.max(0, r.top - origin) : Math.max(0, row.line * lineHeight);
     });
+    const cs = getComputedStyle(areaNode);
+    rowEls.forEach((node) => { node.style.font = cs.font; });
     const heights = rowEls.map((node) => node.offsetHeight || Math.round(lineHeight));
     stackRowTops(desired, heights).forEach((top, i) => { rowEls[i].style.top = `${top}px`; });
     scrollSync();
@@ -387,7 +392,6 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     if (width > 0) applyWidth(layout.userWidth && current ? clampColumnWidth(width, current) : defaultColumnWidth(width));
     recompute();
   }
-  // item.js hands the box pieces here; the controller owns placement/summary.
   function bindLayout({ box, source, column, area: areaNode }) {
     layout = { box, source, column, area: areaNode, userWidth: false, observer: null };
     applyColumnVisibility(readColumnPref(), false);

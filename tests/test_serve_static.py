@@ -711,7 +711,7 @@ def test_pdf_confirm_uses_the_existing_save_path_and_persists_its_session_select
 def test_the_live_calc_panel_is_wired_into_the_body():
     """Slice B's panel has to reach the page the same way every earlier panel
     did: the module exists, editor.js imports and attaches it to the body
-    textarea, item.js places it under that textarea beside the pickers, and a
+    textarea, item.js mounts it in a results column beside the textarea, and a
     teardown sweep destroys it before the container it lives in is cleared."""
     assert os.path.isfile(os.path.join(STATIC, "live-calc.js"))
     editor = js_code("editor.js")

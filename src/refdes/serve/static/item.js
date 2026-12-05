@@ -286,9 +286,7 @@ export async function renderItem(container, handle) {
     // (formatbar.js §B, fontsetting.js §D), and precede it in DOM order.
     if (bodyArea._refdesFormatBar) body.appendChild(bodyArea._refdesFormatBar);
     if (editor.fontBar) body.appendChild(editor.fontBar);
-    // D10: a header strip ("markdown" | live calc summary and toggle) over the
-    // text, a draggable divider and the live calc results column. The textarea
-    // itself is untouched: wrapped only, still the editor's own control.
+    // D10: wrap the textarea in a box with a strip, divider and results column.
     const liveCalc = editor.liveCalcPanel ? editor.liveCalcPanel._refdesLiveCalc : null;
     if (editor.liveCalcPanel && liveCalc && liveCalc.bindLayout) {
       const box = el('div', 'body-box');

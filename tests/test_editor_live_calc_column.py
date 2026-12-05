@@ -125,6 +125,7 @@ function find(node, cls) { return findAll(node, cls)[0] || null; }
 
 globalThis.document = {
   createElement: (tag) => new FakeNode(tag),
+  createElementNS: (ns, tag) => new FakeNode(tag),
   createTextNode: (text) => ({ nodeType: 3, textContent: String(text), _parent: null }),
   querySelector: (sel) => (sel.includes('refdes-token') ? { content: 'tok' } : null),
   activeElement: null,
@@ -133,12 +134,12 @@ globalThis.document = {
   removeEventListener: () => {},
 };
 globalThis.window = { addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false };
-globalThis.getComputedStyle = () => ({
+globalThis.__cs = {
   font: '13px monospace', fontFamily: 'monospace', fontSize: '13px',
-  lineHeight: '20px', letterSpacing: 'normal',
+  lineHeight: '20px', letterSpacing: 'normal', tabSize: '4',
   paddingTop: '8px', paddingRight: '8px', paddingBottom: '8px', paddingLeft: '8px',
-  tabSize: '4',
-});
+};
+globalThis.getComputedStyle = () => globalThis.__cs;
 
 const flushMicro = async () => { for (let i = 0; i < 40; i += 1) await Promise.resolve(); };
 
@@ -232,11 +233,15 @@ const results = {};
   const { box } = mount(ctrl, area);
   ctrl.attach(area); // open flush: pre-gate fires no request, clears to empty
   await flushMicro();
+  const hint = find(ctrl.empty, 'live-calc-hint');
+  const title = find(ctrl.head, 'live-calc-strip-title');
   results.empty = {
     emptyShown: ctrl.empty.hidden === false,
     panelHidden: ctrl.node.hidden === true,
     summary: find(ctrl.head, 'live-calc-summary').textContent,
     defaultWidth: box.style.getPropertyValue('--livecalc-width'),
+    hintCode: Boolean(hint && hint.children.some((c) => c.tagName === 'CODE')),
+    stripIcon: Boolean(title && title.children.some((c) => c.tagName === 'SVG')),
   };
   ctrl.destroy();
 }
@@ -285,13 +290,20 @@ const results = {};
   };
   // A font change rewraps the text: the style mutation must re-place the rows.
   const observer = observers.find((o) => o.node === area && !o.disconnected);
+  globalThis.__cs = Object.assign({}, globalThis.__cs, { font: '20px monospace', fontSize: '20px', lineHeight: '30px' });
   globalThis.__rowRects = { 0: [{ top: 0 }, { top: 20 }], 1: [{ top: 80 }], 2: [{ top: 100 }] };
   if (observer) observer.fire();
   results.fontChange = {
     observed: Boolean(observer),
     attributes: observer ? observer.opts.attributes === true : false,
     tops: findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top),
+    fonts: findAll(ctrl.node, 'live-calc-row').map((r) => r.style.font),
   };
+  const rowsTrack = find(ctrl.node, 'live-calc-rows');
+  const visibleBefore = rowsTrack.style.visibility;
+  area.value += ' x';
+  area.dispatch('input');
+  results.stalePlacement = { visibleBefore, hiddenWhileStale: rowsTrack.style.visibility };
   globalThis.__rowRects = null;
   ctrl.destroy();
 }
@@ -393,6 +405,8 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
     assert empty["defaultWidth"] == "336px", (
         f"the body box must get the D10 default width: {empty}"
     )
+    assert empty["hintCode"] is True, "the empty hint's example must be a <code> element"
+    assert empty["stripIcon"] is True, "the strip title must carry the calculator icon (D10)"
 
     rows = results["rows"]
     assert rows["count"] == 3, rows
@@ -413,6 +427,14 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
     assert fc["tops"] != rows["tops"], (
         "the style observer fired but the rows kept their old positions: " + repr(fc)
     )
+    assert fc["fonts"] and all(f == "20px monospace" for f in fc["fonts"]), (
+        "rows must follow the body font after a font change: " + repr(fc["fonts"])
+    )
+    stale = results["stalePlacement"]
+    assert stale["visibleBefore"] != "hidden" and stale["hiddenWhileStale"] == "hidden", (
+        "rows must hide while the visible text no longer matches the snapshot "
+        "they were computed from: " + repr(stale)
+    )
     assert rows["summary"] == "3 results · 2 stale", rows
     assert rows["emptyHidden"] is True, "the empty hint stayed up while rows rendered"
     assert rows["fills"] == 2, "both stale rows with a result pair must arm Fill"
@@ -427,4 +449,16 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
     assert toggle["stored"] == "off", "the column toggle must persist to localStorage"
     assert toggle["reloadHidden"] is True and toggle["reloadText"] == "Show", (
         "a rebuilt controller must restore the hidden column: " + repr(toggle)
+    )
+
+
+def test_the_column_respects_the_hidden_attribute():
+    """The panel is hidden with the `hidden` attribute; `display:flex` in
+    livecalc.css is an author rule and would otherwise beat the UA `[hidden]`
+    rule, leaking the rows track and autofill footer into the empty state."""
+    with open(os.path.join(STATIC, "livecalc.css"), encoding="utf-8") as fh:
+        css = fh.read()
+    assert ".body-box .live-calc[hidden]" in css and "display: none" in css, (
+        "livecalc.css must re-assert [hidden] after its .body-box .live-calc "
+        "display:flex rule"
     )
