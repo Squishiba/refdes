@@ -9,7 +9,7 @@
 
 import { api } from './api.js';
 import {
-  getDraft, setDraftField, setDraftBody, addDraftPin, dropAppliedOp, clearDraft, isDirty,
+  getDraft, setDraftField, setDraftBody, addDraftPin, dropAppliedOp, clearDraft,
   stampRevision,
 } from './drafts.js';
 import { createLinksSection } from './links.js';
@@ -42,15 +42,19 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
   let revision = draft.revision || edit.file_revision || item.revision;
   const specs = {};
 
+  // One Save bar (design D7): the item view mounts it as the item pane's last
+  // child so it can stick to the bottom while anything is unsaved. It is built
+  // here so the form keeps one draft, one revision and one conflict screen;
+  // item.js re-parents this node (a real appendChild moves it out of `block`),
+  // which is why the editor-only harnesses still find it under `node`.
   const block = el('section', 'detail-block edit-block');
-  block.appendChild(el('h2', null, 'Edit'));
 
   if (!edit.editable) {
     // Nothing to save: say why instead of offering a button that cannot work.
     // The server refuses independently; this only stops the false affordance.
     block.appendChild(el('p', 'muted', edit.reason || 'This item is read only.'));
     return {
-      node: block, fieldControl: () => null, bodyControl: () => null,
+      node: block, saveBar: null, fieldControl: () => null, bodyControl: () => null,
       imagePicker: null, sourcePicker: createSourcePicker(item, handle, null),
       liveCalcPanel: null, fontBar: null, linksSection: null,
     };
@@ -103,9 +107,10 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
     },
   });
 
-  const bar = el('div', 'edit-bar');
-  const status = el('span', 'edit-status muted', 'saved');
-  const save = el('button', 'btn save');
+  const bar = el('div', 'edit-bar savebar');
+  bar.hidden = true;
+  const status = el('span', 'edit-status muted');
+  const save = el('button', 'btn save primary');
   save.setAttribute('title', 'Save');
   const saveIcon = icon('save');
   if (saveIcon) save.appendChild(saveIcon);
@@ -114,10 +119,10 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
   discard.setAttribute('title', 'Discard draft');
   const discardIcon = icon('discard');
   if (discardIcon) discard.appendChild(discardIcon);
-  discard.appendChild(el('span', 'btn-text', 'Discard draft'));
-  bar.appendChild(save);
-  bar.appendChild(discard);
+  discard.appendChild(el('span', 'btn-text', 'Discard'));
   bar.appendChild(status);
+  bar.appendChild(discard);
+  bar.appendChild(save);
   block.appendChild(bar);
 
   const messages = el('div', 'edit-messages');
@@ -138,9 +143,31 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
   conflictBox.hidden = true;
   block.appendChild(conflictBox);
 
+  function linkOpCount() {
+    let count = 0;
+    for (const side of ['add', 'remove']) {
+      for (const targets of Object.values(draft.links[side])) count += targets.length;
+    }
+    return count;
+  }
+
+  // What the Save bar says is unsaved (design D7): the draft is the only
+  // source, so the line always agrees with what Save will post.
+  function unsavedParts() {
+    const parts = [];
+    const fields = Object.keys(draft.fields).length;
+    if (fields) parts.push(`${fields} field${fields === 1 ? '' : 's'}`);
+    if (draft.body !== null) parts.push('body');
+    const links = linkOpCount();
+    if (links) parts.push(`${links} link change${links === 1 ? '' : 's'}`);
+    return parts;
+  }
+
   function refreshStatus() {
-    const dirty = isDirty(draft);
-    status.textContent = dirty ? 'unsaved' : 'saved';
+    const parts = unsavedParts();
+    const dirty = parts.length > 0;
+    bar.hidden = !dirty;
+    status.textContent = dirty ? `Unsaved: ${parts.join(', ')}` : '';
     status.className = dirty ? 'edit-status warn' : 'edit-status muted';
     save.disabled = !dirty;
     discard.disabled = !dirty;
@@ -414,6 +441,9 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
   refreshStatus();
   return {
     node: block,
+    // The sticky Save bar (design D7); item.js appends it to the item pane
+    // after the rest of the view so it sticks to the pane's bottom.
+    saveBar: bar,
     fieldControl,
     bodyControl,
     // The form's own revision (advanced by each save response): the same

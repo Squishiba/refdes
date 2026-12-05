@@ -8,6 +8,8 @@
 
 import { api } from './api.js';
 import { createEditor } from './editor.js';
+import { getDraft } from './drafts.js';
+import { navisToggle } from './navis-panel.js';
 import { captureFocus, collectControls, restoreFocus } from './update.js';
 import { el } from './dom.js';
 
@@ -19,34 +21,81 @@ function section(title) {
   return s;
 }
 
-function fieldTable(item, editor, controls) {
-  const table = el('table', 'fields');
+// The fields area (design D6): fields set on the item keep their controls in
+// a two-column grid; fields whose value is only inherited are folded into one
+// text line with an "override" that turns them back into controls. Inherited
+// read-only fields (a list, for example) keep the read-only treatment in the
+// grid instead. `inherited_fields` is the server's own provenance flag -- the
+// same one the old "inherited" badge read -- so nothing here guesses.
+function fieldArea(item, handle, editor, controls) {
   const editInfo = (item.edit && item.edit.fields) || {};
-  for (const [name, value] of Object.entries(item.fields || {})) {
-    const tr = el('tr');
-    const th = el('th');
-    th.textContent = name;
-    if (item.inherited_fields.includes(name)) {
-      th.appendChild(el('span', 'badge inherited', 'inherited'));
-    }
-    tr.appendChild(th);
-    const td = el('td');
-    // A control for a field that existed in the previous render is carried
-    // over and updated in place (editor.js), not rebuilt: that is what keeps
-    // focus and the caret alive across a revision-triggered re-render.
-    const control = editor && editor.fieldControl(name, value, controls && controls.get(`field:${name}`));
+  const inherited = new Set(item.inherited_fields || []);
+  // An inherited field the author has already typed into (or overridden in
+  // this view) stays an input: the draft is the record that it was overridden,
+  // so a revision-triggered re-render keeps the control visible.
+  const overridden = new Set(Object.keys(getDraft(handle).fields));
+
+  function cell(name, value) {
+    const info = editInfo[name];
+    const box = el('div', 'field-cell');
+    box.appendChild(el('label', 'field-name', name));
+    const body = el('div', 'field-value');
+    // A control from the previous render is updated in place (editor.js), not
+    // rebuilt: that is what keeps focus and the caret alive across a rebuild.
+    const control = editor.fieldControl(name, value, controls && controls.get(`field:${name}`));
     if (control) {
-      td.appendChild(control);
+      body.appendChild(control);
     } else {
-      td.textContent = Array.isArray(value) ? value.join(', ') : String(value ?? '');
-      const info = editInfo[name];
-      if (info && !info.editable) td.appendChild(el('span', 'badge readonly', info.reason));
-      else td.appendChild(el('span', 'badge readonly', 'read only'));
+      body.appendChild(el('span', 'field-readonly',
+        Array.isArray(value) ? value.join(', ') : String(value ?? '')));
+      body.appendChild(el('span', 'badge readonly',
+        info && !info.editable ? info.reason : 'read only'));
     }
-    tr.appendChild(td);
-    table.appendChild(tr);
+    box.appendChild(body);
+    return box;
   }
-  return table;
+
+  function inheritedLine(names) {
+    const line = el('div', 'inherited-line');
+    line.appendChild(el('span', 'inherited-label', 'Inherited: '));
+    names.forEach(([name, value], at) => {
+      if (at) line.appendChild(el('span', 'inherited-sep', ' · '));
+      line.appendChild(el('span', 'inherited-name', `${name} `));
+      line.appendChild(el('b', 'inherited-value',
+        Array.isArray(value) ? value.join(', ') : String(value ?? '')));
+    });
+    line.appendChild(el('span', 'inherited-dash', ' — '));
+    const override = el('button', 'field-override', 'override');
+    override.type = 'button';
+    override.setAttribute('title', 'Set these fields on the item instead of inheriting them');
+    override.addEventListener('click', () => {
+      for (const [name] of names) overridden.add(name);
+      render();
+    });
+    line.appendChild(override);
+    return line;
+  }
+
+  function render() {
+    wrap.textContent = '';
+    const grid = el('div', 'field-grid');
+    const fold = [];
+    for (const [name, value] of Object.entries(item.fields || {})) {
+      const info = editInfo[name];
+      const editable = Boolean(info && info.editable);
+      if (inherited.has(name) && editable && !overridden.has(name)) {
+        fold.push([name, value]);
+      } else {
+        grid.appendChild(cell(name, value));
+      }
+    }
+    wrap.appendChild(grid);
+    if (fold.length) wrap.appendChild(inheritedLine(fold));
+  }
+
+  const wrap = el('div', 'fields');
+  render();
+  return wrap;
 }
 
 function linkList(links) {
@@ -158,17 +207,40 @@ export async function renderItem(container, handle) {
   destroyLiveCalc(container);
   container.textContent = '';
 
-  const head = section(`${item.id || item.handle} — ${item.title}`);
-  const meta = el('div', 'item-meta');
-  const add = (text, kind) => { if (text) meta.appendChild(Object.assign(el('span', `badge ${kind || ''}`.trim()), { textContent: text })); };
-  add(item.type);
-  add(item.board, 'board');
-  add(item.workspace, 'board');
-  if (item.external) add(`imported${item.origin ? ` from ${item.origin}` : ''}`, 'muted-badge');
-  if (item.sealed) add('sealed — read only', 'bad');
-  else if (item.append_only) add('append-only, not yet sealed', 'warn');
+  // D5's compact header: the title, the Navis toggle beside it (right-aligned
+  // by the stylesheet), then ONE metadata line carrying everything the old
+  // header said -- type, board, workspace, import/seal state, source
+  // file:line -- plus the stage and check the list rows already show.
+  const head = el('section', 'detail-block item-header');
+  const headRow = el('div', 'item-header-row');
+  headRow.appendChild(el('h2', 'item-heading', `${item.id || item.handle} — ${item.title}`));
+  const navis = navisToggle();
+  if (navis) headRow.appendChild(navis);
+  head.appendChild(headRow);
+
+  const meta = el('div', 'item-meta item-meta-line');
+  const chip = (text, kind) => {
+    if (text) meta.appendChild(Object.assign(el('span', `item-chip ${kind || ''}`.trim()), { textContent: text }));
+  };
+  let wroteText = false;
+  const metaText = (text, kind) => {
+    if (!text) return;
+    if (wroteText) meta.appendChild(el('span', 'item-meta-sep', '·'));
+    const node = Object.assign(el('span', `item-meta-text ${kind || ''}`.trim()), { textContent: text });
+    meta.appendChild(node);
+    wroteText = true;
+  };
+  chip(item.type, 'type');
+  chip(item.board, 'board');
+  chip(item.workspace, 'workspace');
+  if (item.external) chip(`imported${item.origin ? ` from ${item.origin}` : ''}`, 'muted-chip');
+  if (item.sealed) chip('sealed — read only', 'bad');
+  else if (item.append_only) chip('append-only, not yet sealed', 'warn');
+  if (item.coverage && item.coverage.stage) metaText(`stage: ${item.coverage.stage}`, `stage-${item.coverage.stage}`);
+  const check = item.check || 'none';
+  metaText(`check: ${check}`, check === 'fail' ? 'bad' : check === 'pass' ? 'ok' : check === 'unknown' ? 'warn' : '');
+  metaText(`${item.source_file}:${item.source_line}`, 'item-source muted');
   head.appendChild(meta);
-  head.appendChild(el('p', 'muted', `${item.source_file}:${item.source_line}`));
   if (item.sealed && item.append_only && item.id) {
     // "Amend this sealed log": the correction is a NEW entry carrying an
     // amends: composite; the sealed entry's bytes are never touched.
@@ -181,7 +253,7 @@ export async function renderItem(container, handle) {
   const rerender = () => renderItem(container, handle);
   const editor = createEditor(item, handle, rerender, rerender);
 
-  container.appendChild(fieldTable(item, editor, controls));
+  container.appendChild(fieldArea(item, handle, editor, controls));
 
   // The editable link pickers sit directly under the field table and above
   // the body (editor.js builds them; a read-only item has no section). They
@@ -239,6 +311,13 @@ export async function renderItem(container, handle) {
   frame.setAttribute('title', 'Rendered preview of this item');
   preview.appendChild(frame);
   container.appendChild(preview);
+
+  // D7: the one Save bar is the item pane's last child so the stylesheet can
+  // stick it to the bottom of the scrolling pane while it is visible. It is
+  // built inside editor.node (which is where the editor-only harnesses reach
+  // it); appending it here moves the same node, keeping the one draft and the
+  // one conflict screen. A read-only form has no bar (saveBar is null).
+  if (editor.saveBar) container.appendChild(editor.saveBar);
 
   container.dataset.renderedHandle = handle;
   restoreFocus(container, focus);

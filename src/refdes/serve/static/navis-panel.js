@@ -24,6 +24,16 @@ import { api as sharedApi } from './api.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 
+// The item view moves the toggle into its compact header (design D5); the
+// panel stays where it opens. app.js still mounts once on the body, and
+// item.js calls navisToggle() to re-parent the one toggle into each header it
+// renders (a re-render clears the header, so the node is moved again).
+let mountedToggle = null;
+
+export function navisToggle() {
+  return mountedToggle;
+}
+
 const CHANGED_NOTE = 'marker text has changed since archived';
 const ORPHAN_TITLE = 'Marker not found -- hand-restore the marker, then it re-links by key';
 const MINT_TITLE = 'Writes a key into each unkeyed Navi marker in your item files';
@@ -302,6 +312,7 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
 
   label();
   refresh();
+  mountedToggle = toggle;
   root.appendChild(toggle);
   root.appendChild(panel);
 }
