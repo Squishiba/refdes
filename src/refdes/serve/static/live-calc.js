@@ -306,8 +306,8 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     const areaNode = layout.area;
     if (typeof areaNode.getBoundingClientRect !== 'function') return; // node harness: no layout
     if (panel.hidden || !rows.length) { rowsBox.style.transform = ''; return; }
-    if (areaNode.value !== snapshotText) { rowsBox.style.visibility = 'hidden'; return; }
-    rowsBox.style.visibility = '';
+    // Freeze while the text outruns the snapshot; the response re-places.
+    if (areaNode.value !== snapshotText) { scrollSync(); return; }
     const doc = document;
     if (!doc || !doc.body || typeof doc.createTextNode !== 'function') return;
     const mir = mirrorFor(areaNode);

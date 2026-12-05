@@ -300,10 +300,20 @@ const results = {};
     fonts: findAll(ctrl.node, 'live-calc-row').map((r) => r.style.font),
   };
   const rowsTrack = find(ctrl.node, 'live-calc-rows');
-  const visibleBefore = rowsTrack.style.visibility;
+  const topsBefore = findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top);
   area.value += ' x';
-  area.dispatch('input');
-  results.stalePlacement = { visibleBefore, hiddenWhileStale: rowsTrack.style.visibility };
+  area.dispatch('input'); // schedule + recompute: freeze, do not hide
+  const frozenTops = findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top);
+  const visibleWhileStale = rowsTrack.style.visibility || 'visible';
+  area.scrollTop = 40;
+  area.dispatch('scroll'); // scroll sync must run while frozen
+  const scrollTransform = rowsTrack.style.transform;
+  // The response lands on the next flush and re-places the frozen rows.
+  globalThis.__rowRects = { 0: [{ top: 60 }], 1: [{ top: 120 }], 2: [{ top: 140 }] };
+  area.dispatch('focus');
+  await flushMicro();
+  const topsAfter = findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top);
+  results.stalePlacement = { topsBefore, frozenTops, visibleWhileStale, scrollTransform, topsAfter };
   globalThis.__rowRects = null;
   ctrl.destroy();
 }
@@ -431,9 +441,18 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
         "rows must follow the body font after a font change: " + repr(fc["fonts"])
     )
     stale = results["stalePlacement"]
-    assert stale["visibleBefore"] != "hidden" and stale["hiddenWhileStale"] == "hidden", (
-        "rows must hide while the visible text no longer matches the snapshot "
-        "they were computed from: " + repr(stale)
+    assert stale["frozenTops"] == stale["topsBefore"], (
+        "rows must keep their last placement while the text differs from the "
+        "snapshot they were computed from (freeze, not hide): " + repr(stale)
+    )
+    assert stale["visibleWhileStale"] != "hidden", (
+        "the results column must stay visible while the text is stale: " + repr(stale)
+    )
+    assert stale["scrollTransform"] == "translateY(-40px)", (
+        "scrolling the textarea must move the frozen rows in step: " + repr(stale)
+    )
+    assert stale["topsAfter"] != stale["frozenTops"], (
+        "the response must re-place the frozen rows: " + repr(stale)
     )
     assert rows["summary"] == "3 results · 2 stale", rows
     assert rows["emptyHidden"] is True, "the empty hint stayed up while rows rendered"

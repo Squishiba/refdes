@@ -64,8 +64,8 @@ font-change recompute, ellipsized the summary at minimum width, styled the
 new chip, hardened the drag end, and fixed the remaining stale docs. Round 2
 re-asserted `[hidden]` after the column's `display:flex` (so the empty state
 hides the rows/footer), made the rows copy the textarea's computed font,
-added D10's calculator icon, hid the track while the text differs from the
-snapshot the rows came from, built the empty hint's example as a `<code>`
+added D10's calculator icon, kept the last placement (freeze) while the text
+differs from the snapshot the rows came from, built the empty hint's example as a `<code>`
 element, and restored main's stylesheet order with `livecalc.css` last.
 
 ## Difficulties / notes
