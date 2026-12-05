@@ -23,8 +23,18 @@ two-column grid; fields whose value is only inherited are folded into one
 `Inherited: owner … · status … — override` line, and **override** turns them
 back into the same controls. The body textarea and its formatting bar follow,
 and one **Save** bar sticks to the bottom of the item pane while anything is
-unsaved. The item list, the filters, and the **New item** form (see
-[authoring](authoring.md) for what each field means) share the page.
+unsaved. The filters and the item list share one left column: the filters on
+top, a scrolling list beneath them. Each list row is two lines — a status dot
+(red when the item's check is failing, amber when its stage is open, grey
+otherwise), the bold id, and the type (plus the board when no board filter is
+active), then the title clamped to two lines. **☰** at the top of the column
+collapses it to a 42 px rail and back, and the browser remembers the choice.
+With no filter or search active, up to three recently opened items appear
+under **Recent** above **All items**; the list is keyed on the served
+project. Recent shows only items present in the current list page, so in a
+project larger than the page an older entry can be off-page and is skipped.
+The **New item** form (see [authoring](authoring.md) for what each field
+means) shares the page.
 
 The create form has no formatting bar: the body there is a plain textarea.
 
@@ -150,8 +160,11 @@ you press **Save**.
 ## Navis panel
 
 The editor has a Navis panel: a **Navis (N)** button in the item header,
-right-aligned beside the title (N = the number of active markers) opens a
-list of the active Navis — short key, the source item's id as a link to
+right-aligned beside the title (N = the number of active markers). With no
+item open — the **New item** form, the empty selection, or a failed item
+fetch — the button falls back to its old fixed top-right spot so the panel
+stays reachable. It opens a list of the active Navis — short key, the
+source item's id as a link to
 that item in the editor, and the marker text — plus a **Show all (N)**
 disclosure that also lists the archived ones. An archived row is tagged
 `[archived]` and shows the text as snapshotted when it was archived; a
@@ -216,7 +229,7 @@ Everything you type, click, or insert accumulates as a draft. While the
 draft is clean the Save bar is hidden; the moment it is dirty one bar appears,
 stuck to the bottom of the item pane, listing what is unsaved — for example
 `Unsaved: 2 fields, body, 1 link change` — with **Discard** and **Save**
-(Save is the only primary button). **Save** writes it through the server
+(Save is the only primary button in that bar). **Save** writes it through the server
 (one save per item, per edit you made) and the bar disappears. A draft
 survives a page reload — it is kept in the browser tab's session — and
 **Discard** restores the saved text. Drafts are per item: switching to
