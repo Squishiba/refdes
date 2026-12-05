@@ -286,16 +286,35 @@ export async function renderItem(container, handle) {
     // (formatbar.js §B, fontsetting.js §D), and precede it in DOM order.
     if (bodyArea._refdesFormatBar) body.appendChild(bodyArea._refdesFormatBar);
     if (editor.fontBar) body.appendChild(editor.fontBar);
-    body.appendChild(bodyArea);
+    // D10: wrap the textarea in a box with a strip, divider and results column.
+    const liveCalc = editor.liveCalcPanel ? editor.liveCalcPanel._refdesLiveCalc : null;
+    if (editor.liveCalcPanel && liveCalc && liveCalc.bindLayout) {
+      const box = el('div', 'body-box');
+      const boxHead = el('div', 'body-box-head');
+      boxHead.appendChild(el('span', 'body-box-tab', 'markdown'));
+      boxHead.appendChild(liveCalc.head);
+      box.appendChild(boxHead);
+      const cols = el('div', 'body-box-cols');
+      const source = el('div', 'body-box-source');
+      source.appendChild(bodyArea);
+      cols.appendChild(source);
+      cols.appendChild(liveCalc.divider);
+      const column = el('div', 'body-box-calc');
+      column.appendChild(liveCalc.empty);
+      column.appendChild(editor.liveCalcPanel);
+      cols.appendChild(column);
+      box.appendChild(cols);
+      body.appendChild(box);
+      if (liveCalc.notes) body.appendChild(liveCalc.notes);
+      liveCalc.bindLayout({ box, source, column, area: bodyArea });
+    } else {
+      body.appendChild(bodyArea);
+    }
     // The image picker inserts into that textarea, so it belongs beside it
     // rather than in the Edit block below (editor.js builds it; the draft it
     // writes is the same one a field edit uses).
     if (editor.imagePicker) body.appendChild(editor.imagePicker);
     if (editor.sourcePicker) body.appendChild(editor.sourcePicker);
-    // The live inline-calc panel sits under the textarea, beside the
-    // pickers (design §3.5, placement §6.3): rows and Fill buttons for the
-    // text the author is typing into the control right above.
-    if (editor.liveCalcPanel) body.appendChild(editor.liveCalcPanel);
   } else {
     body.appendChild(el('pre', 'body-text', item.body || '(empty)'));
     const info = item.edit && item.edit.body;

@@ -379,9 +379,9 @@ checkpoint, not a readiness claim.
 
 The browser editor makes the same verdicts live while you write: the body
 editor posts your draft to the server on a short debounce
-(`POST /api/item/<ref>/calc`) and a panel under the textarea lists each
-triggered span as ok, stale, or error with its computed value. Stale rows
-carry a Fill button, and with the panel's "update results while I type"
+(`POST /api/item/<ref>/calc`) and a results column beside the textarea lists
+each triggered span as ok, stale, or error with its computed value. Stale
+rows carry a Fill button, and with the editor's "auto-fill"
 checkbox on — on by default, saved per browser under
 `refdes.live-calc.autofill` — stale result slots fill themselves as you
 pause. A fill edits your unsaved draft only and one Ctrl+Z undoes it; where
