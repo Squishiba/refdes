@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -129,12 +130,18 @@ const ITEMS = [
   { handle: 'k3', id: 'REQ-003', type: 'note', title: 'Third', board: null, workspace: 'hw', stage: null, check: 'pass' },
 ];
 const PAYLOAD = { total: 3, items: ITEMS };
+// Four present items: the Recent block must still show only the newest three.
+const ITEMS4 = ITEMS.concat([
+  { handle: 'k4', id: 'REQ-004', type: 'requirement', title: 'Fourth', board: 'board-b', workspace: 'hw', stage: null, check: 'none' },
+]);
+const PAYLOAD4 = { total: 4, items: ITEMS4 };
 
 function rowInfo(row) {
   const dot = find(row, 'item-dot');
   const id = find(row, 'item-id');
   const title = find(row, 'item-title');
   const meta = find(row, 'item-meta');
+  const link = find(row, 'item-link');
   const extraDot = dot ? dot._classes().filter((c) => c !== 'item-dot').join(' ') : null;
   return {
     dot: extraDot,
@@ -142,6 +149,7 @@ function rowInfo(row) {
     title: title ? { className: title.className, text: title.textContent } : null,
     meta: meta ? meta.textContent : null,
     selected: hasClass(row, 'selected'),
+    ariaCurrent: link ? link.getAttribute('aria-current') : null,
   };
 }
 function headers(container) {
@@ -185,6 +193,12 @@ results.board = {
 }
 
 {
+  // Four present entries: resolveRecent must stop at three.
+  const got = render(PAYLOAD4, {}, { recent: ['k4', 'k3', 'k2', 'k1'] });
+  results.recentCap = { headers: got.headers, recent: ids(got.recent) };
+}
+
+{
   const got = render(PAYLOAD, {}, { recent: ['gone'] });
   results.recentSkipped = { headers: got.headers, recent: ids(got.recent) };
 }
@@ -192,6 +206,23 @@ results.board = {
 {
   const got = render(PAYLOAD, { q: 'req' }, { recent: ['k1'] });
   results.recentNarrowed = { headers: got.headers, recent: ids(got.recent) };
+}
+
+{
+  // A board filter is a scope, not just a free-text search: Recent hides and
+  // the header reads "Matching".
+  const got = render(PAYLOAD, { board: 'board-a' }, { recent: ['k1'] });
+  results.recentScoped = { headers: got.headers, recent: ids(got.recent) };
+}
+
+{
+  // The current item gets the visual highlight in both lists but only the
+  // all-items row claims aria-current.
+  const got = render(PAYLOAD, {}, { recent: ['k2'], selected: 'k2' });
+  results.selected = {
+    recent: got.recent.map((row) => ({ id: row.id, selected: row.selected, ariaCurrent: row.ariaCurrent })),
+    all: got.all.map((row) => ({ id: row.id, selected: row.selected, ariaCurrent: row.ariaCurrent })),
+  };
 }
 
 {
@@ -214,15 +245,28 @@ results.board = {
 }
 
 {
+  // Re-opening an item already in the list moves it to the front and leaves
+  // one copy. 'c' is mid-list (not the oldest), so the dedup is observable.
+  globalThis.localStorage.clear();
+  for (const handle of ['a', 'b', 'c', 'd', 'e', 'f', 'g']) list.rememberRecent(handle);
+  const after = list.rememberRecent('c');
+  results.memory.dedup = {
+    list: after,
+    unique: new Set(after).size === after.length,
+    keptOldest: after.includes('a'),
+  };
+}
+
+{
   const st = storageStub({ 'refdes.editor.leftrail': '1' });
   const col = new FakeNode('div');
   const button = new FakeNode('button');
   layout.initRail(col, button, st);
   results.rail = {
-    persisted: { rail: hasClass(col, 'rail'), expanded: button.getAttribute('aria-expanded') },
+    collapsed: { rail: hasClass(col, 'rail'), expanded: button.getAttribute('aria-expanded') },
   };
   button.click();
-  results.rail.afterCollapse = {
+  results.rail.expanded = {
     rail: hasClass(col, 'rail'),
     stored: st.getItem('refdes.editor.leftrail'),
     expanded: button.getAttribute('aria-expanded'),
@@ -233,7 +277,7 @@ results.board = {
   layout.initRail(col2, button2, st);
   results.rail.reload = { rail: hasClass(col2, 'rail') };
   button2.click();
-  results.rail.afterExpand = {
+  results.rail.collapsedAgain = {
     rail: hasClass(col2, 'rail'),
     stored: st.getItem('refdes.editor.leftrail'),
   };
@@ -270,13 +314,82 @@ def test_rows_are_two_lines_with_a_status_dot_id_and_title(results):
     assert rows[0]["title"] == "First line\nSecond line that should clamp"
 
 
-def test_the_title_carries_the_two_line_clamp_in_the_slice_stylesheet():
+def _layout_css():
     with open(os.path.join(STATIC, "layout.css"), encoding="utf-8") as fh:
-        css = fh.read()
+        return fh.read()
+
+
+def _selectors(css):
+    """Every selector in the stylesheet, comments stripped first (the comments
+    name classes, which would otherwise read as selectors)."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)
+    selectors = []
+    for block in re.findall(r"([^{}]+)\{", css):
+        for selector in block.split(","):
+            selector = selector.strip()
+            if selector:
+                selectors.append(selector)
+    return selectors
+
+
+# Every class that styles a list row. A rule for one of these outside
+# .leftcol leaks onto the item detail pane: item.js builds its header meta line
+# as a bare `.item-meta` and this file loads after style.css.
+ROW_CLASSES = {
+    "item-list", "item-row", "item-link", "item-head", "item-id", "item-dot",
+    "item-meta", "item-type", "item-board", "item-title",
+    "list", "list-empty", "list-header", "list-header-label",
+    "list-header-count", "list-header-note", "recent-list", "all-items",
+}
+
+
+def test_the_title_carries_the_two_line_clamp_in_the_slice_stylesheet():
+    css = _layout_css()
     assert ".item-title" in css
     block = css.split(".item-title", 1)[1].split("}", 1)[0]
     assert "-webkit-line-clamp: 2" in block
     assert "overflow: hidden" in block
+
+
+def test_the_left_column_and_rail_keep_the_d1_sizes():
+    css = _layout_css()
+    assert re.search(r"\.leftcol\s*\{[^}]*width:\s*310px", css)
+    assert re.search(r"\.leftcol\.rail\s*\{[^}]*width:\s*42px", css)
+
+
+def test_every_list_row_rule_is_scoped_under_the_left_column():
+    offenders = []
+    for selector in _selectors(_layout_css()):
+        classes = set(re.findall(r"\.([A-Za-z0-9_-]+)", selector))
+        if classes & ROW_CLASSES and ".leftcol" not in selector:
+            offenders.append(selector)
+    assert offenders == [], f"list rules leak outside .leftcol: {offenders}"
+
+
+def test_the_detail_header_item_meta_is_not_restyled_by_layout_css():
+    """item.js:162 builds the open item's header line as `.item-meta`; every
+    rule for that class here must be scoped to the left column or the detail
+    header silently loses wrapping/colour/alignment (the PR's F1)."""
+    metas = [
+        selector for selector in _selectors(_layout_css())
+        if "item-meta" in re.findall(r"\.([A-Za-z0-9_-]+)", selector)
+    ]
+    assert metas, "layout.css no longer styles the list row meta"
+    assert all(".leftcol" in selector for selector in metas), metas
+
+
+def test_the_detail_header_meta_keeps_its_original_layout():
+    """Scoping the list's .item-meta must not leave the detail header on
+    browser defaults: style.css keeps the original flex/wrap/baseline rule."""
+    with open(os.path.join(STATIC, "style.css"), encoding="utf-8") as fh:
+        css = fh.read()
+    match = re.search(r"\.detail\s+\.item-meta\s*\{([^}]*)\}", css)
+    assert match, "the detail header's .item-meta lost its rule"
+    block = match.group(1)
+    assert "display: flex" in block
+    assert "flex-wrap: wrap" in block
+    assert "align-items: baseline" in block
+    assert "font-size: 12px" in block
 
 
 def test_the_board_is_shown_only_when_no_board_filter_is_active(results):
@@ -296,6 +409,15 @@ def test_recent_shows_at_most_three_newest_present_items_above_all_items(results
     assert got["all"] == ["REQ-001", "REQ-002", "REQ-003"]
 
 
+def test_recent_display_caps_at_three_even_with_four_present_entries(results):
+    got = results["recentCap"]
+    assert got["headers"] == [
+        {"label": "Recent", "count": None},
+        {"label": "All items", "count": "4"},
+    ]
+    assert got["recent"] == ["REQ-004", "REQ-003", "REQ-002"]
+
+
 def test_recent_is_hidden_when_every_entry_has_left_the_payload(results):
     got = results["recentSkipped"]
     assert [h["label"] for h in got["headers"]] == ["All items"]
@@ -308,6 +430,25 @@ def test_recent_is_hidden_when_a_filter_or_search_narrows_the_list(results):
     assert got["recent"] == []
 
 
+def test_a_board_scope_also_hides_recent_and_the_header_reads_matching(results):
+    got = results["recentScoped"]
+    assert [h["label"] for h in got["headers"]] == ["Matching"]
+    assert got["recent"] == []
+
+
+def test_the_current_item_highlights_both_lists_but_only_all_items_is_current(results):
+    got = results["selected"]
+    recent = {row["id"]: row for row in got["recent"]}
+    all_items = {row["id"]: row for row in got["all"]}
+    assert recent["REQ-002"]["selected"] is True
+    assert recent["REQ-002"]["ariaCurrent"] is None
+    assert all_items["REQ-002"]["selected"] is True
+    assert all_items["REQ-002"]["ariaCurrent"] == "true"
+    # Nothing else claims the highlight or "current".
+    assert [row for row in got["all"] if row["selected"]] == [all_items["REQ-002"]]
+    assert [row for row in got["all"] if row["ariaCurrent"]] == [all_items["REQ-002"]]
+
+
 def test_recent_remembers_eight_per_project_most_recent_first(results):
     got = results["memory"]
     assert len(got["last"]) == 8
@@ -317,14 +458,21 @@ def test_recent_remembers_eight_per_project_most_recent_first(results):
     assert got["otherProject"] == []
 
 
+def test_reopening_an_item_moves_it_to_the_front_without_a_duplicate(results):
+    got = results["memory"]["dedup"]
+    assert got["list"][0] == "c"
+    assert got["unique"] is True
+    assert got["keptOldest"] is True
+
+
 def test_the_rail_choice_is_restored_and_toggled_in_local_storage(results):
     rail = results["rail"]
-    assert rail["persisted"] == {"rail": True, "expanded": "false"}
-    assert rail["afterCollapse"] == {
+    assert rail["collapsed"] == {"rail": True, "expanded": "false"}
+    assert rail["expanded"] == {
         "rail": False,
         "stored": "0",
         "expanded": "true",
         "title": "Collapse the item list",
     }
     assert rail["reload"] == {"rail": False}
-    assert rail["afterExpand"] == {"rail": True, "stored": "1"}
+    assert rail["collapsedAgain"] == {"rail": True, "stored": "1"}

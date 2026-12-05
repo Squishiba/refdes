@@ -1,7 +1,11 @@
 /* W2a compact left column (design D1/D3, 2026-12). The filters sit on top of
    one ~310 px column; the item list scrolls beneath them. ☰ collapses the
    whole column to a 42 px rail. The old sidebar/list/detail three-column grid
-   and the item cards lived in style.css and were retired here. */
+   and the item cards lived in style.css and were retired here.
+
+   Every list-row rule is scoped to .leftcol: item.js builds the open item's
+   header with a bare .item-meta, and an unscoped rule here would restyle that
+   detail pane (the cascade sees this file after style.css). */
 
 .leftcol {
   width: 310px;
@@ -30,7 +34,7 @@
 }
 .leftcol.rail .rail-toggle { padding: 2px 6px; }
 
-.sidebar {
+.leftcol .sidebar {
   flex: 0 1 auto;
   min-height: 0;
   /* W2a keeps the legacy facet list, which is tall; cap it so the item list
@@ -41,14 +45,14 @@
   padding: 8px 12px;
   border-bottom: 1px solid var(--line);
 }
-.list {
+.leftcol .list {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
   padding: 0 0 10px;
 }
 
-.list-header {
+.leftcol .list-header {
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -60,15 +64,15 @@
   color: var(--muted);
   border-top: 1px solid var(--line);
 }
-.list-header:first-child { border-top: 0; }
-.list-header-count { font-variant-numeric: tabular-nums; }
-.list-header-note { font-weight: 400; text-transform: none; letter-spacing: 0; }
+.leftcol .list-header:first-child { border-top: 0; }
+.leftcol .list-header-count { font-variant-numeric: tabular-nums; }
+.leftcol .list-header-note { font-weight: 400; text-transform: none; letter-spacing: 0; }
 
-.item-list { list-style: none; margin: 0; padding: 0; }
-.item-row { border-bottom: 1px solid #eceff2; }
-.item-row:hover { background: #eaeef2; }
-.item-row.selected { background: #dbe9ff; }
-.item-link {
+.leftcol .item-list { list-style: none; margin: 0; padding: 0; }
+.leftcol .item-row { border-bottom: 1px solid #eceff2; }
+.leftcol .item-row:hover { background: #eaeef2; }
+.leftcol .item-row.selected { background: #dbe9ff; }
+.leftcol .item-link {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -77,12 +81,12 @@
   color: inherit;
   text-decoration: none;
 }
-.item-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.item-dot { width: 7px; height: 7px; border-radius: 50%; background: #c4cbd3; flex: none; }
-.item-dot.bad { background: var(--bad); }
-.item-dot.warn { background: #d4a72c; }
-.item-id { font-weight: 600; }
-.item-meta {
+.leftcol .item-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.leftcol .item-dot { width: 7px; height: 7px; border-radius: 50%; background: #c4cbd3; flex: none; }
+.leftcol .item-dot.bad { background: var(--bad); }
+.leftcol .item-dot.warn { background: #d4a72c; }
+.leftcol .item-id { font-weight: 600; }
+.leftcol .item-meta {
   margin-left: auto;
   display: flex;
   gap: 6px;
@@ -90,8 +94,8 @@
   font-size: 11px;
   white-space: nowrap;
 }
-.item-board { color: var(--muted); }
-.item-title {
+.leftcol .item-board { color: var(--muted); }
+.leftcol .item-title {
   flex-basis: 100%;
   margin-left: 14px;
   display: -webkit-box;
@@ -101,4 +105,4 @@
   font-size: 13px;
   color: #33404c;
 }
-.list-empty { padding: 4px 10px; }
+.leftcol .list-empty { padding: 4px 10px; }

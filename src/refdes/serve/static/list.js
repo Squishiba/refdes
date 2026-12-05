@@ -87,13 +87,15 @@ function listHeader(label, count) {
   return head;
 }
 
-function row(item, filters, selected) {
+function row(item, filters, selected, markCurrent) {
   const li = el('li', 'item-row');
   const link = el('a', 'item-link');
   link.href = `#/items/${encodeURIComponent(item.handle)}${filterQuery(filters)}`;
   if (selected && (item.handle === selected || item.id === selected)) {
+    // The visual highlight may appear twice (Recent and All items), but only
+    // the all-items row claims aria-current, so AT hears "current" once.
     li.classList.add('selected');
-    link.setAttribute('aria-current', 'true');
+    if (markCurrent) link.setAttribute('aria-current', 'true');
   }
 
   const head = el('div', 'item-head');
@@ -124,7 +126,7 @@ export function renderList(container, payload, filters, options = {}) {
   if (recent.length) {
     container.appendChild(listHeader('Recent', null));
     const recentList = el('ul', 'item-list recent-list');
-    for (const item of recent) recentList.appendChild(row(item, activeFilters, selected));
+    for (const item of recent) recentList.appendChild(row(item, activeFilters, selected, false));
     container.appendChild(recentList);
   }
 
@@ -135,7 +137,7 @@ export function renderList(container, payload, filters, options = {}) {
   container.appendChild(head);
 
   const list = el('ul', 'item-list all-items');
-  for (const item of payload.items) list.appendChild(row(item, activeFilters, selected));
+  for (const item of payload.items) list.appendChild(row(item, activeFilters, selected, true));
   container.appendChild(list);
   if (!payload.items.length) container.appendChild(el('p', 'muted list-empty', 'No items match these filters.'));
 }

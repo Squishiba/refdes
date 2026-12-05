@@ -44,7 +44,7 @@ come from coverage.
   layout.css absent → node import failure), then green. The existing
   `tests/test_serve_list_rows.py` pins (anchor, href + filterQuery, no
   innerHTML) still pass unchanged.
-- Full suite: 6495 passed, 2 skipped.
+- Full suite: 6503 passed, 2 skipped.
 - Chromium (headless, real `refdes --no-write serve` on 8812) at 1400×900 and
   1366×768: column 310 px; filters above and list below with its own
   overflow; rows two lines; board hidden under `?board=board-a`; three
@@ -53,10 +53,25 @@ come from coverage.
   42 px, stays collapsed after reload, expands back; Navis toggle stays at
   the top right and opens a 368 px panel with the column either way.
   Screenshots in `.scratch/pptr/out/`.
+- Detail header after round 1: `.detail .item-meta` computed flex/wrap/
+  baseline/12 px (colour `#1f2933`), while the list's scoped `.item-meta`
+  stays nowrap/muted/11 px; exactly one `#list [aria-current=true]` with both
+  the Recent and All-items row visually selected.
 - `refdes serve --no-write` is actually the global form `refdes --no-write
   serve` in this tree; that is what was run.
 - Task pane: not on the editor page (it is injected into preview pages), so
   the new column cannot collide with it.
+
+## Review round 1
+
+Both reviewers asked for changes; fixed in one round: scoped every list rule
+under `.leftcol` and restored the detail header's original `.item-meta` look
+in `style.css`; `aria-current` now sits only on the All-items row (visual
+highlight stays on both); added tests for the 3-up cap with four present
+entries, move-to-front dedup when re-opening a mid-list item, a board filter
+hiding Recent plus the `Matching` header, selected-row/`aria-current`, D1's
+310/42 px sizes, and a guard that no list rule leaks outside `.leftcol`
+(proved red against the old stylesheet).
 
 ## Notes / difficulties
 
