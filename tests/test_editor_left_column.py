@@ -258,18 +258,43 @@ results.board = {
 }
 
 {
+  // The "showing first N" note must not push the count to the centre: the
+  // label and note are grouped left, the count is the header's last child.
+  const container = new FakeNode('div');
+  list.renderList(container, { total: 600, items: ITEMS }, {}, {});
+  const head = find(container, 'list-header');
+  const left = find(head, 'list-header-left');
+  const note = find(head, 'list-header-note');
+  const count = find(head, 'list-header-count');
+  results.headerNote = {
+    label: find(head, 'list-header-label').textContent,
+    note: note ? note.textContent : null,
+    count: count ? count.textContent : null,
+    headerChildren: head.children.map((child) => child.className),
+    countIsLast: head.children[head.children.length - 1] === count,
+    noteInLeft: Boolean(left) && find(left, 'list-header-note') === note,
+  };
+}
+
+{
   const st = storageStub({ 'refdes.editor.leftrail': '1' });
   const col = new FakeNode('div');
   const button = new FakeNode('button');
   layout.initRail(col, button, st);
   results.rail = {
-    collapsed: { rail: hasClass(col, 'rail'), expanded: button.getAttribute('aria-expanded') },
+    collapsed: {
+      rail: hasClass(col, 'rail'),
+      expanded: button.getAttribute('aria-expanded'),
+      ariaLabel: button.getAttribute('aria-label'),
+      title: button.getAttribute('title'),
+    },
   };
   button.click();
   results.rail.expanded = {
     rail: hasClass(col, 'rail'),
     stored: st.getItem('refdes.editor.leftrail'),
     expanded: button.getAttribute('aria-expanded'),
+    ariaLabel: button.getAttribute('aria-label'),
     title: button.getAttribute('title'),
   };
   const col2 = new FakeNode('div');
@@ -280,6 +305,7 @@ results.board = {
   results.rail.collapsedAgain = {
     rail: hasClass(col2, 'rail'),
     stored: st.getItem('refdes.editor.leftrail'),
+    ariaLabel: button2.getAttribute('aria-label'),
   };
 }
 
@@ -338,8 +364,9 @@ def _selectors(css):
 ROW_CLASSES = {
     "item-list", "item-row", "item-link", "item-head", "item-id", "item-dot",
     "item-meta", "item-type", "item-board", "item-title",
-    "list", "list-empty", "list-header", "list-header-label",
-    "list-header-count", "list-header-note", "recent-list", "all-items",
+    "list", "list-empty", "list-header", "list-header-left",
+    "list-header-label", "list-header-count", "list-header-note",
+    "recent-list", "all-items",
 }
 
 
@@ -465,14 +492,40 @@ def test_reopening_an_item_moves_it_to_the_front_without_a_duplicate(results):
     assert got["keptOldest"] is True
 
 
+def test_the_header_keeps_the_count_on_the_right_when_the_first_page_note_shows(results):
+    got = results["headerNote"]
+    assert got["label"] == "All items"
+    assert got["note"] == "showing first 3"
+    assert got["count"] == "600"
+    assert got["headerChildren"] == ["list-header-left", "list-header-count"]
+    assert got["countIsLast"] is True
+    assert got["noteInLeft"] is True
+
+
+def test_the_header_groups_label_and_note_so_the_count_sits_right():
+    css = _layout_css()
+    assert ".list-header-left" in css
+    assert re.search(r"\.list-header\s*\{[^}]*justify-content:\s*space-between", css)
+
+
 def test_the_rail_choice_is_restored_and_toggled_in_local_storage(results):
     rail = results["rail"]
-    assert rail["collapsed"] == {"rail": True, "expanded": "false"}
+    assert rail["collapsed"] == {
+        "rail": True,
+        "expanded": "false",
+        "ariaLabel": "Expand the item list",
+        "title": "Expand the item list",
+    }
     assert rail["expanded"] == {
         "rail": False,
         "stored": "0",
         "expanded": "true",
+        "ariaLabel": "Collapse the item list",
         "title": "Collapse the item list",
     }
     assert rail["reload"] == {"rail": False}
-    assert rail["collapsedAgain"] == {"rail": True, "stored": "1"}
+    assert rail["collapsedAgain"] == {
+        "rail": True,
+        "stored": "1",
+        "ariaLabel": "Expand the item list",
+    }

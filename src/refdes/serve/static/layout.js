@@ -2,17 +2,11 @@
 // with the filters above the item list; ☰ shrinks it to a 42 px rail. The
 // choice is personal, not project data, so it lives in the browser's
 // localStorage under one key and is applied before the first paint.
+import { browserStorage } from './storage.js';
+
 const RAIL_KEY = 'refdes.editor.leftrail';
 
-function store() {
-  try {
-    return globalThis.localStorage || null;
-  } catch (_) {
-    return null;
-  }
-}
-
-export function readRail(storage = store()) {
+export function readRail(storage = browserStorage()) {
   try {
     return Boolean(storage) && storage.getItem(RAIL_KEY) === '1';
   } catch (_) {
@@ -20,7 +14,7 @@ export function readRail(storage = store()) {
   }
 }
 
-export function writeRail(on, storage = store()) {
+export function writeRail(on, storage = browserStorage()) {
   try {
     if (storage) storage.setItem(RAIL_KEY, on ? '1' : '0');
   } catch (_) {
@@ -35,12 +29,14 @@ export function applyRail(column, button, on) {
     else column.classList.remove('rail');
   }
   if (button) {
-    button.setAttribute('title', on ? 'Expand the item list' : 'Collapse the item list');
+    const label = on ? 'Expand the item list' : 'Collapse the item list';
+    button.setAttribute('title', label);
+    button.setAttribute('aria-label', label);
     button.setAttribute('aria-expanded', on ? 'false' : 'true');
   }
 }
 
-export function initRail(column, button, storage = store()) {
+export function initRail(column, button, storage = browserStorage()) {
   if (!column) return () => false;
   let on = readRail(storage);
   applyRail(column, button, on);

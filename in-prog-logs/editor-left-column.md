@@ -44,7 +44,7 @@ come from coverage.
   layout.css absent → node import failure), then green. The existing
   `tests/test_serve_list_rows.py` pins (anchor, href + filterQuery, no
   innerHTML) still pass unchanged.
-- Full suite: 6503 passed, 2 skipped.
+- Full suite: 6506 passed, 2 skipped.
 - Chromium (headless, real `refdes --no-write serve` on 8812) at 1400×900 and
   1366×768: column 310 px; filters above and list below with its own
   overflow; rows two lines; board hidden under `?board=board-a`; three
@@ -72,6 +72,20 @@ entries, move-to-front dedup when re-opening a mid-list item, a board filter
 hiding Recent plus the `Matching` header, selected-row/`aria-current`, D1's
 310/42 px sizes, and a guard that no list rule leaks outside `.leftcol`
 (proved red against the old stylesheet).
+
+## Review round 2
+
+Chunk 2 approved; chunk 1 fixes: the rail button's `aria-label` now flips with
+`title` in `applyRail` (asserted in both states; red on the old module); the
+label and "showing first N" note are grouped in `.list-header-left` so the
+count stays the header's last/right child (harness + CSS pins); the
+duplicated localStorage accessor moved to `static/storage.js`, imported by
+`layout.js` and `list.js`. Recent keeps its simple payload-only lookup, now
+stated plainly in `docs/browser-editor.md` and here: **Recent shows only items
+present in the current list page; in a project larger than the page, an older
+entry can be off-page and is skipped.**
+
+Suite after round 2: 6506 passed, 2 skipped.
 
 ## Notes / difficulties
 

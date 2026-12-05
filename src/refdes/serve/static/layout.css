@@ -65,6 +65,7 @@
   border-top: 1px solid var(--line);
 }
 .leftcol .list-header:first-child { border-top: 0; }
+.leftcol .list-header-left { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
 .leftcol .list-header-count { font-variant-numeric: tabular-nums; }
 .leftcol .list-header-note { font-weight: 400; text-transform: none; letter-spacing: 0; }
 

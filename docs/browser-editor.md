@@ -25,7 +25,9 @@ when no board filter is active), then the title clamped to two lines. **☰**
 at the top of the column collapses it to a 42 px rail and back, and the
 browser remembers the choice. With no filter or search active, up to three
 recently opened items appear under **Recent** above **All items**; the list
-is keyed on the served project. The **New item** form (see
+is keyed on the served project. Recent shows only items present in the
+current list page, so in a project larger than the page an older entry can be
+off-page and is skipped. The **New item** form (see
 [authoring](authoring.md) for what each field means) shares the page.
 
 The create form has no formatting bar: the body there is a plain textarea.

@@ -9,6 +9,7 @@
 
 import { filterQuery } from './filters.js';
 import { el } from './dom.js';
+import { browserStorage } from './storage.js';
 
 const RECENT_KEY = 'refdes.editor.recent';
 const RECENT_MAX = 8;
@@ -23,16 +24,8 @@ function recentKey() {
   return `${RECENT_KEY}:${scope}`;
 }
 
-function store() {
-  try {
-    return globalThis.localStorage || null;
-  } catch (_) {
-    return null;
-  }
-}
-
 export function loadRecent() {
-  const storage = store();
+  const storage = browserStorage();
   if (!storage) return [];
   try {
     const raw = JSON.parse(storage.getItem(recentKey()) || '[]');
@@ -47,7 +40,7 @@ export function loadRecent() {
 export function rememberRecent(handle) {
   if (!handle) return loadRecent();
   const next = [handle, ...loadRecent().filter((entry) => entry !== handle)].slice(0, RECENT_MAX);
-  const storage = store();
+  const storage = browserStorage();
   if (storage) {
     try {
       storage.setItem(recentKey(), JSON.stringify(next));
@@ -78,9 +71,15 @@ function resolveRecent(items, handles) {
   return out;
 }
 
-function listHeader(label, count) {
+// Label (and an optional "showing first N" note) on the left, the count on the
+// right. Grouping the label and note keeps the count pinned right when the note
+// is present, instead of centring it as a third flex child.
+function listHeader(label, count, note) {
   const head = el('div', 'list-header');
-  head.appendChild(el('span', 'list-header-label', label));
+  const left = el('div', 'list-header-left');
+  left.appendChild(el('span', 'list-header-label', label));
+  if (note) left.appendChild(el('span', 'list-header-note muted', note));
+  head.appendChild(left);
   if (count !== null && count !== undefined) {
     head.appendChild(el('span', 'list-header-count', String(count)));
   }
@@ -130,11 +129,8 @@ export function renderList(container, payload, filters, options = {}) {
     container.appendChild(recentList);
   }
 
-  const head = listHeader(narrowed ? 'Matching' : 'All items', payload.total);
-  if (payload.total > payload.items.length) {
-    head.appendChild(el('span', 'list-header-note muted', `showing first ${payload.items.length}`));
-  }
-  container.appendChild(head);
+  const note = payload.total > payload.items.length ? `showing first ${payload.items.length}` : null;
+  container.appendChild(listHeader(narrowed ? 'Matching' : 'All items', payload.total, note));
 
   const list = el('ul', 'item-list all-items');
   for (const item of payload.items) list.appendChild(row(item, activeFilters, selected, true));
