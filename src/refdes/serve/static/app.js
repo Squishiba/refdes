@@ -5,15 +5,22 @@
 
 import { api } from './api.js';
 import { parseFilters, filterQuery, treeQuery, renderSidebar, updateBrowse } from './filters.js';
-import { renderList } from './list.js';
+import { renderList, loadRecent, rememberRecent } from './list.js';
 import { renderItem, destroyLiveCalc } from './item.js';
 import { createForm } from './create.js';
 import { mountNavisPanel } from './navis-panel.js';
+import { initRail } from './layout.js';
 
 const banner = document.getElementById('banner');
 const sidebar = document.getElementById('sidebar');
 const listPane = document.getElementById('list');
 const detailPane = document.getElementById('detail');
+const leftColumn = document.getElementById('leftcol');
+const railToggle = document.getElementById('rail-toggle');
+
+// The filters and the item list share one left column (design D1); ☰ collapses
+// it to a rail and the browser remembers the choice.
+initRail(leftColumn, railToggle);
 
 function parseRoute() {
   const hash = location.hash || '#/items';
@@ -75,7 +82,17 @@ async function renderRoute() {
   let browseBlock = renderSidebar(
     sidebar, payload, cached ? treeCache.groups : undefined, route.filters, setFilters,
   );
-  renderList(listPane, payload, route.filters);
+  // A visible item view is an "opened" item: add it to this browser's Recent
+  // list (keyed on the served project) before rendering, so it shows first.
+  const opened = route.handle
+    && payload.items.find((item) => item.handle === route.handle || item.id === route.handle);
+  const recent = route.handle
+    ? rememberRecent((opened && opened.handle) || route.handle)
+    : loadRecent();
+  renderList(listPane, payload, route.filters, {
+    selected: opened ? opened.handle : route.handle,
+    recent,
+  });
   if (!cached) {
     // A cache hit already rendered the real tree synchronously; only fill the
     // pending block once, when a freshly fetched tree resolves.

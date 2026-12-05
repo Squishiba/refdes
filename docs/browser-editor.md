@@ -17,9 +17,18 @@ the editor refuses to save.
 The launch URL from `refdes serve` opens the site; the editor lives at
 `/edit/` on the same port. The item view is one page — a form for the open
 item, with the body textarea, the formatting bar above it, and the Save /
-Discard controls below it. The item list, the filters, and the **New item**
-form (see [authoring](authoring.md) for what each field means) share the
-page.
+Discard controls below it. The filters and the item list share one left
+column: the filters on top, a scrolling list beneath them. Each list row is
+two lines — a status dot (red when the item's check is failing, amber when
+its stage is open, grey otherwise), the bold id, and the type (plus the board
+when no board filter is active), then the title clamped to two lines. **☰**
+at the top of the column collapses it to a 42 px rail and back, and the
+browser remembers the choice. With no filter or search active, up to three
+recently opened items appear under **Recent** above **All items**; the list
+is keyed on the served project. Recent shows only items present in the
+current list page, so in a project larger than the page an older entry can be
+off-page and is skipped. The **New item** form (see
+[authoring](authoring.md) for what each field means) shares the page.
 
 The create form has no formatting bar: the body there is a plain textarea.
 

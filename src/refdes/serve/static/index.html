@@ -6,6 +6,7 @@
 <meta name="refdes-token" content="__REFDES_TOKEN__">
 <title>refdes editor</title>
 <link rel="stylesheet" href="/edit/static/style.css">
+<link rel="stylesheet" href="/edit/static/layout.css">
 <link rel="stylesheet" href="/edit/static/icons.css">
 <script type="module" src="/edit/static/app.js"></script>
 </head>
@@ -21,8 +22,13 @@
 </header>
 <div id="banner" class="banner" role="status" hidden></div>
 <div class="editor">
-  <aside id="sidebar" class="sidebar"><p class="muted">Loading filters&hellip;</p></aside>
-  <section id="list" class="list"><p class="muted">Loading items&hellip;</p></section>
+  <div id="leftcol" class="leftcol">
+    <div class="leftcol-top">
+      <button id="rail-toggle" class="rail-toggle" type="button" title="Collapse the item list" aria-label="Collapse the item list" aria-expanded="true">&#9776;</button>
+    </div>
+    <aside id="sidebar" class="sidebar"><p class="muted">Loading filters&hellip;</p></aside>
+    <section id="list" class="list"><p class="muted">Loading items&hellip;</p></section>
+  </div>
   <section id="detail" class="detail"><p class="muted">Select an item.</p></section>
 </div>
 <noscript><p class="banner">The editor needs JavaScript. The rendered site at <a href="/preview/">/preview/</a> does not.</p></noscript>
