@@ -1,0 +1,38 @@
+/* W6 (design docs/design/editor-compact-layout.md, D10): the body box with
+   the live calc results in a column beside the text. The textarea, draft and
+   save path are unchanged; this only wraps them. Rules are one-per-line like
+   style.css. */
+.body-box { --livecalc-width: clamp(230px, 42%, 340px); display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: #fff; }
+.body-box-head { display: flex; align-items: stretch; flex: none; height: 30px; border-bottom: 1px solid var(--line); background: #fafbfc; }
+.body-box-tab { flex: 1; display: flex; align-items: center; min-width: 0; padding: 0 10px; font-size: 12px; color: var(--muted); }
+.live-calc-headline { flex: none; width: var(--livecalc-width); display: flex; align-items: center; gap: 7px; padding: 0 10px; background: #e6f0ff; border-left: 1px solid #c3d7f5; font: 600 13px system-ui, sans-serif; color: #123; }
+.live-calc-summary { margin-left: auto; font-weight: 400; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.live-calc-show { flex: none; padding: 0 6px; border: 1px solid #c3d7f5; border-radius: 4px; background: #fff; color: #123; font: 11px system-ui, sans-serif; cursor: pointer; }
+.body-box-cols { display: flex; align-items: stretch; min-height: 280px; }
+.body-box-source { flex: 1; min-width: 0; display: flex; }
+.body-box .body-edit { flex: 1; width: auto; min-width: 0; height: auto; margin: 0; border: 0; border-radius: 0; resize: none; }
+.body-box-split { flex: none; width: 6px; cursor: col-resize; background: #dfe8f4; border-left: 1px solid #c3d7f5; }
+.body-box-split:hover, .body-box-split.drag { background: #9fc0ec; }
+.body-box-calc { flex: none; width: var(--livecalc-width); display: flex; flex-direction: column; position: relative; overflow: hidden; background: #f4f8fe; border-left: 1px solid #c3d7f5; }
+.body-box.calc-hidden .body-box-calc, .body-box.calc-hidden .body-box-split { display: none; }
+.body-box.calc-hidden .live-calc-headline { width: auto; margin-left: auto; }
+.body-box.calc-hidden .live-calc-summary { margin-left: 8px; }
+.body-box .live-calc { flex: 1; min-height: 0; margin: 0; padding: 0; border: 0; font-size: 12px; display: flex; flex-direction: column; }
+.body-box .live-calc-head { flex: none; display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-top: 1px solid #e3e9f0; font-size: 11px; color: var(--muted); }
+.body-box .live-calc-rows { position: relative; flex: 1; min-height: 0; overflow: hidden; margin: 0; }
+.body-box .live-calc-row { position: absolute; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 8px 2px 7px; border: 0; border-left: 4px solid transparent; border-bottom: 0; font-family: var(--refdes-editor-font, monospace); font-size: var(--refdes-editor-size, 12px); line-height: 1.4; }
+.body-box .live-calc-row.live-calc-ok { color: var(--ok); background: #eef9f1; border-left-color: #4cae6a; }
+.body-box .live-calc-row.live-calc-stale { color: var(--warn); background: #fff6d6; border-left-color: #d9a400; }
+.body-box .live-calc-row.live-calc-new { color: #1c2630; background: #eaf1fb; border-left-color: #7d9cc4; }
+.body-box .live-calc-row.live-calc-error { color: var(--bad); background: #fdecea; border-left-color: #d64535; }
+.body-box .live-calc-name { font-family: monospace; }
+.body-box .live-calc-computed { font-weight: 700; }
+.body-box .live-calc-delta { color: var(--muted); font-size: 11px; }
+.body-box .live-calc-row .diag { flex-basis: 100%; margin: 0; font-size: 11px; }
+.body-box .live-calc-fill { flex: none; margin-left: auto; padding: 0 7px; border: 1px solid #c7a63a; border-radius: 4px; background: #fff; color: #7a5a00; font: 600 11px system-ui, sans-serif; line-height: 17px; cursor: pointer; }
+.body-box .live-calc-empty { padding: 12px 14px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+.body-box .live-calc-empty p { margin: 0 0 8px; }
+.body-box .live-calc-empty p:last-child { margin-bottom: 0; }
+.body-box .live-calc-empty code { padding: 0 4px; border-radius: 3px; background: #e6eef9; color: #123; font-size: 12px; }
+.body-box .live-calc-note { flex: none; margin: 4px 8px; }
+.live-calc-mirror { position: absolute; left: -9999px; top: 0; visibility: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; word-wrap: break-word; box-sizing: border-box; }

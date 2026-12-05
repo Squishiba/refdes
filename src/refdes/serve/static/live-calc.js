@@ -26,10 +26,52 @@ const AUTOFILL_KEY = 'refdes.live-calc.autofill';
 // dies with the tab: exactly the session §3.5 names. The formatting bar shares
 // this session truth (formatbar.js); one detection serves both consumers.
 const FALLBACK_KEY = 'refdes.live-calc.fallback';
+// D10's column show/hide toggle: the author's choice survives reloads, the
+// same per-browser posture as the autofill preference above.
+const COLUMN_KEY = 'refdes.live-calc.column';
 // Mirrors build.PREVIEW_SPAN_LIMIT (src/refdes/build.py); the static test
 // pins the two numbers against each other.
 const PREVIEW_SPAN_LIMIT = 200;
 
+// D10's four kinds from the server's three-status rows: "not stored yet" is
+// the missing-result parse error, everything else error-shaped is red.
+export function statusKind(span) {
+  if (span.status === 'ok' || span.status === 'stale') return span.status;
+  if (span.status === 'error' && /stored result missing/i.test(span.message || '')) return 'new';
+  return 'error';
+}
+// D10's summary ("4 results · 1 stale" / "none yet"); not-stored is a to-do.
+export function summaryText(rows) {
+  const count = rows.length;
+  if (!count) return 'none yet';
+  const stale = rows.filter((row) => statusKind(row) === 'stale').length;
+  const errors = rows.filter((row) => statusKind(row) === 'error').length;
+  let text = `${count} result${count === 1 ? '' : 's'}`;
+  if (stale) text += ` · ${stale} stale`;
+  if (errors) text += ` · ${errors} error${errors === 1 ? '' : 's'}`;
+  return text;
+}
+// D10 size: default clamp(230px, 42%, 340px); drag between 200px and 60%.
+export function defaultColumnWidth(boxWidth) {
+  return boxWidth > 0 ? Math.round(Math.max(230, Math.min(340, boxWidth * 0.42))) : 230;
+}
+export function clampColumnWidth(boxWidth, desired) {
+  return boxWidth > 0 ? Math.round(Math.max(200, Math.min(boxWidth * 0.6, desired))) : 200;
+}
+// Rows sit on the visual line where their span ends; overlapping rows stack.
+export function stackRowTops(desiredTops, heights, gap = 0) {
+  const tops = [];
+  let floor = -Infinity;
+  desiredTops.forEach((desired, i) => {
+    const top = Math.max(desired, floor);
+    tops.push(top);
+    floor = top + (heights[i] || 0) + gap;
+  });
+  return tops;
+}
+export function spanEndTop(rects) {
+  return rects && rects.length ? rects[rects.length - 1].top : 0;
+}
 function readAutofillPref() {
   try {
     return localStorage.getItem(AUTOFILL_KEY) !== 'off';
@@ -116,8 +158,19 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   const panel = el('section', 'live-calc');
   panel.hidden = true;
 
+  // D10's strip: "Live calc", the summary and the show/hide toggle. item.js
+  // mounts `head`; the autofill checkbox stays inside the panel below.
+  const head = el('div', 'live-calc-headline');
+  head.appendChild(el('span', 'live-calc-strip-title', 'Live calc'));
+  const summary = el('span', 'live-calc-summary', 'none yet');
+  head.appendChild(summary);
+  const columnToggle = el('button', 'live-calc-show', 'Hide');
+  columnToggle.type = 'button';
+  columnToggle.setAttribute('aria-pressed', 'true');
+  columnToggle.title = 'Show or hide the live calc column';
+  head.appendChild(columnToggle);
+
   const header = el('div', 'live-calc-head');
-  header.appendChild(el('span', 'live-calc-title', 'Live inline calc'));
   const toggle = el('input', 'live-calc-autofill');
   toggle.type = 'checkbox';
   // Session fallback (§3.5): read at construction, so every controller the
@@ -135,10 +188,24 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   toggleLabel.appendChild(toggle);
   toggleLabel.appendChild(el('span', null, 'update results while I type'));
   header.appendChild(toggleLabel);
-  panel.appendChild(header);
+
+  // D10's empty state; item.js mounts it in the results column.
+  const empty = el('div', 'live-calc-empty');
+  empty.appendChild(el('p', null, 'Calc results appear here, level with the line they belong to.'));
+  empty.appendChild(el('p', 'live-calc-hint', "Try writing `P_out := 3.3 V * 1.2 A | W = 3.96 W` in the text."));
+
+  // The draggable divider between the text and the results column.
+  const divider = el('div', 'body-box-split live-calc-split');
+  divider.setAttribute('role', 'separator');
+  divider.setAttribute('aria-orientation', 'vertical');
+  divider.title = 'Drag to resize the calc column';
 
   const rowsBox = el('div', 'live-calc-rows');
+  // The rows track starts at the very top of the column so a row's measured
+  // text-line offset is its offset in the column too (D10 alignment); the
+  // autofill control sits under the track as a footer.
   panel.appendChild(rowsBox);
+  panel.appendChild(header);
 
   const footer = el('p', 'live-calc-note muted');
   footer.hidden = true;
@@ -168,6 +235,186 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   let inflight = null;
   let rows = [];
   let snapshotText = null; // the textarea value the visible rows were computed from
+  let rowEls = []; // rendered row nodes, in `rows` order (D10 placement)
+  let layout = null; // { box, source, column, area, userWidth } once item.js mounts it
+  let mirror = null; // hidden text mirror for D10's wrapped-span measurement
+  let dragState = null;
+  function hasClass(node, cls) {
+    return !!node && (node.className || '').split(/\s+/).includes(cls);
+  }
+  // classList is the browser's; the node-test DOMs only expose className.
+  function setClass(node, cls, on) {
+    if (!node) return;
+    if (node.classList && node.classList.toggle) { node.classList.toggle(cls, on); return; }
+    const tokens = (node.className || '').split(/\s+/).filter((t) => t && t !== cls);
+    if (on) tokens.push(cls);
+    node.className = tokens.join(' ');
+  }
+  function readColumnPref() {
+    try { return localStorage.getItem(COLUMN_KEY) !== 'off'; } catch (_) { return true; }
+  }
+  function writeColumnPref(on) {
+    try { localStorage.setItem(COLUMN_KEY, on ? 'on' : 'off'); } catch (_) { /* no store */ }
+  }
+  function applyColumnVisibility(visible, persist) {
+    if (layout && layout.box) setClass(layout.box, 'calc-hidden', !visible);
+    columnToggle.textContent = visible ? 'Hide' : 'Show';
+    columnToggle.setAttribute('aria-pressed', visible ? 'true' : 'false');
+    if (persist) writeColumnPref(visible);
+  }
+  function boxWidth() {
+    const box = layout && layout.box;
+    if (!box) return 0;
+    return typeof box.getBoundingClientRect === 'function'
+      ? box.getBoundingClientRect().width || 0 : box.clientWidth || 0;
+  }
+  function applyWidth(width) {
+    if (layout && layout.box && width > 0) {
+      layout.box.style.setProperty('--livecalc-width', `${width}px`);
+    }
+  }
+  function fitDefaultWidth() {
+    const width = boxWidth();
+    if (width > 0) applyWidth(defaultColumnWidth(width));
+  }
+  // Same font, padding, clientWidth and wrapping as the textarea (D10).
+  function mirrorFor(areaNode) {
+    if (!mirror) {
+      mirror = el('div', 'live-calc-mirror');
+      mirror.setAttribute('aria-hidden', 'true');
+    }
+    const s = mirror.style;
+    Object.assign(s, {
+      position: 'absolute', left: '-9999px', top: '0', visibility: 'hidden',
+      pointerEvents: 'none', whiteSpace: 'pre-wrap', overflowWrap: 'break-word',
+      wordWrap: 'break-word', boxSizing: 'border-box', width: `${areaNode.clientWidth || 0}px`,
+    });
+    if (typeof getComputedStyle === 'function') {
+      const cs = getComputedStyle(areaNode);
+      Object.assign(s, {
+        font: cs.font, fontFamily: cs.fontFamily, fontSize: cs.fontSize,
+        lineHeight: cs.lineHeight, letterSpacing: cs.letterSpacing,
+        padding: cs.padding, tabSize: cs.tabSize,
+      });
+    } else {
+      s.padding = '8px';
+      s.fontFamily = 'monospace';
+    }
+    return mirror;
+  }
+
+  function recompute() {
+    if (!layout || !layout.area) return;
+    const areaNode = layout.area;
+    if (typeof areaNode.getBoundingClientRect !== 'function') return; // node harness: no layout
+    if (panel.hidden || !rows.length) { rowsBox.style.transform = ''; return; }
+    const doc = document;
+    if (!doc || !doc.body || typeof doc.createTextNode !== 'function') return;
+    const mir = mirrorFor(areaNode);
+    mir.textContent = '';
+    const byLine = new Map();
+    rows.forEach((row, index) => {
+      if (!byLine.has(row.line)) byLine.set(row.line, []);
+      byLine.get(row.line).push({ row, index });
+    });
+    const markers = new Map();
+    areaNode.value.split('\n').forEach((lineText, lineIndex) => {
+      const lineEl = el('div', 'live-calc-mline');
+      let pos = 0;
+      for (const entry of (byLine.get(lineIndex) || []).slice().sort((a, b) => a.row.start - b.row.start)) {
+        const start = cpToUnits(lineText, entry.row.start);
+        const end = cpToUnits(lineText, entry.row.end);
+        if (start > pos) lineEl.appendChild(doc.createTextNode(lineText.slice(pos, start)));
+        const marker = el('span', 'live-calc-mspan');
+        marker.textContent = lineText.slice(start, end);
+        marker.dataset.calcRow = String(entry.index);
+        markers.set(entry.index, marker);
+        lineEl.appendChild(marker);
+        pos = end;
+      }
+      if (pos < lineText.length) lineEl.appendChild(doc.createTextNode(lineText.slice(pos)));
+      if (!lineEl.firstChild) lineEl.appendChild(doc.createTextNode(' '));
+      mir.appendChild(lineEl);
+    });
+    if (!mir._attached) { doc.body.appendChild(mir); mir._attached = true; }
+    const origin = mir.getBoundingClientRect().top;
+    const lineHeight = parseFloat(mir.style.lineHeight) || 20;
+    const desired = rows.map((row, index) => {
+      const marker = markers.get(index);
+      if (!marker) return Math.max(0, row.line * lineHeight);
+      const rects = typeof marker.getClientRects === 'function' ? marker.getClientRects() : [];
+      if (rects && rects.length) return Math.max(0, spanEndTop(rects) - origin);
+      const r = typeof marker.getBoundingClientRect === 'function' ? marker.getBoundingClientRect() : null;
+      return r ? Math.max(0, r.top - origin) : Math.max(0, row.line * lineHeight);
+    });
+    const heights = rowEls.map((node) => node.offsetHeight || Math.round(lineHeight));
+    stackRowTops(desired, heights).forEach((top, i) => { rowEls[i].style.top = `${top}px`; });
+    scrollSync();
+  }
+  // Shift the track by -scrollTop so rows stay level with scrolling text.
+  function scrollSync() {
+    if (layout && layout.area) rowsBox.style.transform = `translateY(${-(layout.area.scrollTop || 0)}px)`;
+  }
+  function onDrag(event) {
+    if (!dragState) return;
+    const rect = dragState.box.getBoundingClientRect();
+    applyWidth(clampColumnWidth(rect.width, rect.right - event.clientX - 3));
+    layout.userWidth = true;
+    recompute();
+  }
+  function endDrag() {
+    dragState = null;
+    setClass(divider, 'drag', false);
+    if (typeof document.removeEventListener === 'function') {
+      document.removeEventListener('pointermove', onDrag);
+      document.removeEventListener('pointerup', endDrag);
+    }
+  }
+  function startDrag(event) {
+    if (!layout || typeof layout.box.getBoundingClientRect !== 'function') return;
+    if (!event || typeof event.preventDefault !== 'function') return;
+    if (typeof document.addEventListener !== 'function') return;
+    event.preventDefault();
+    dragState = { box: layout.box };
+    setClass(divider, 'drag', true);
+    document.addEventListener('pointermove', onDrag);
+    document.addEventListener('pointerup', endDrag);
+  }
+  function onResize() {
+    if (!layout) return;
+    const width = boxWidth();
+    if (width > 0) {
+      const current = parseFloat(layout.box.style.getPropertyValue('--livecalc-width')) || 0;
+      applyWidth(layout.userWidth && current ? clampColumnWidth(width, current) : defaultColumnWidth(width));
+    }
+    recompute();
+  }
+  // item.js hands the box pieces here; the controller owns placement/summary.
+  function bindLayout({ box, source, column, area: areaNode }) {
+    layout = { box, source, column, area: areaNode, userWidth: false, observer: null };
+    applyColumnVisibility(readColumnPref(), false);
+    columnToggle.addEventListener('click', () => {
+      applyColumnVisibility(hasClass(layout.box, 'calc-hidden'), true);
+      recompute();
+    });
+    divider.addEventListener('pointerdown', startDrag);
+    if (areaNode && typeof areaNode.addEventListener === 'function') {
+      areaNode.addEventListener('scroll', scrollSync);
+    }
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', onResize);
+    }
+    if (typeof ResizeObserver !== 'undefined' && box) {
+      try {
+        layout.observer = new ResizeObserver(() => onResize());
+        layout.observer.observe(box);
+      } catch (_) {
+        layout.observer = null;
+      }
+    }
+    fitDefaultWidth();
+    recompute();
+  }
 
   function autofillActive() {
     return toggle.checked && !sessionFallback;
@@ -175,15 +422,22 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
 
   function renderRows(truncated) {
     rowsBox.textContent = '';
+    rowEls = [];
     panel.hidden = rows.length === 0;
+    summary.textContent = summaryText(rows);
+    empty.hidden = rows.length !== 0;
     for (const span of rows) {
-      const line = el('div', `live-calc-row live-calc-${span.status}`);
-      line.appendChild(el('span', `calc-chip calc-chip-${span.status}`, span.status));
+      const kind = statusKind(span);
+      const line = el('div', `live-calc-row live-calc-${kind}`);
+      const chip = kind === 'ok' ? '✓' : kind === 'new' ? 'new' : kind === 'stale' ? 'stale' : 'error';
+      line.appendChild(el('span', `calc-chip calc-chip-${kind}`, chip));
       line.appendChild(el('span', 'live-calc-name', span.name));
       if (span.computed) line.appendChild(el('span', 'live-calc-computed', span.computed));
-      if (span.message) {
-        const kind = span.status === 'ok' ? 'info' : span.status === 'stale' ? 'warning' : 'error';
-        line.appendChild(el('span', `diag diag-${kind}`, span.message));
+      // D10: an amber row says why it is amber; blue is the not-stored to-do.
+      if (kind === 'stale') line.appendChild(el('span', 'live-calc-delta', '≠ stored'));
+      if (span.message && kind !== 'ok') {
+        const diagKind = kind === 'stale' ? 'warning' : kind === 'new' ? 'info' : 'error';
+        line.appendChild(el('span', `diag diag-${diagKind}`, span.message));
       }
       // Fill rides stale rows with a result slot only (§3.5): the checker's
       // own verdict makes that the safe scope; ok rows are display-only.
@@ -195,9 +449,11 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
         line.appendChild(fill);
       }
       rowsBox.appendChild(line);
+      rowEls.push(line);
     }
     footer.hidden = !truncated;
     if (truncated) footer.textContent = `showing the first ${PREVIEW_SPAN_LIMIT} spans`;
+    recompute();
   }
 
   function clearPanel() {
@@ -383,7 +639,12 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     return 'splice';
   }
 
-  const scheduleFromInput = () => schedule();
+  // Typing re-requests the verdict (debounced) and re-places the visible
+  // rows against the text as it now wraps (D10: recompute on input).
+  const scheduleFromInput = () => {
+    schedule();
+    recompute();
+  };
   // Blur flushes the pending schedule (§3.1): the verdict refreshes the panel,
   // arm the Fill rows — never apply text while unfocused (§3.5 focus rule).
   const flushOnBlur = () => {
@@ -395,6 +656,12 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
 
   const ctrl = {
     node: panel,
+    // D10 pieces item.js mounts in the body box: the strip's right side, the
+    // empty-state hint, and the draggable divider.
+    head,
+    empty,
+    divider,
+    bindLayout,
     // Bind once per textarea and re-arm on bodyControl (§3.8): a re-render
     // carries the node over, so a new editor instance takes it from the old
     // controller, whose listeners leave with it.
@@ -413,6 +680,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
       areaNode.removeEventListener('input', scheduleFromInput);
       areaNode.removeEventListener('blur', flushOnBlur);
       areaNode.removeEventListener('focus', focusFlush);
+      areaNode.removeEventListener('scroll', scrollSync);
       if (area === areaNode) {
         area = null;
         areaNode._refdesLiveCalc = null;
@@ -428,6 +696,14 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
         inflight.abort();
         inflight = null;
       }
+      if (layout && layout.observer) {
+        layout.observer.disconnect();
+        layout.observer = null;
+      }
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('resize', onResize);
+      }
+      if (mirror && typeof mirror.remove === 'function') mirror.remove();
       if (area) ctrl.detachFrom(area);
     },
     // A field edit is a calc input (design §3.2/§6.4, slice C): the same

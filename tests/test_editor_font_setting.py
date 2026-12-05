@@ -162,6 +162,19 @@ function find(root, cls) {
   return findAll(root, cls)[0] || null;
 }
 
+// DOM document order across the whole tree, not just one parent's children:
+// the body box (W6) nests the textarea under a column, so the font bar's
+// "above the textarea" claim is a document-order claim now, not a sibling one.
+function documentOrder(root) {
+  const out = [];
+  const walk = (node) => {
+    out.push(node);
+    for (const child of (node && node.children) || []) walk(child);
+  };
+  walk(root);
+  return out;
+}
+
 globalThis.document = {
   createElement: (tag) => new FakeNode(tag),
   createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
@@ -361,7 +374,6 @@ const results = {};
   await tick(30);
   const area = find(container, 'body-edit');
   const bar = find(container, 'font-setting');
-  const parent = area.parentNode;
   const initialVars = Object.assign({}, area.style._props);
   const focusBefore = (() => {
     area.focus();
@@ -371,7 +383,10 @@ const results = {};
   find(bar, 'font-size-increase').click();
   results.mounted = {
     hasBar: Boolean(bar),
-    barBeforeArea: parent.children.indexOf(bar) >= 0 && parent.children.indexOf(bar) < parent.children.indexOf(area),
+    barBeforeArea: (() => {
+      const order = documentOrder(container);
+      return order.indexOf(bar) >= 0 && order.indexOf(bar) < order.indexOf(area);
+    })(),
     initialVars: initialVars,
     vars: area.style._props,
     persisted: JSON.parse(globalThis.localStorage.getItem(STORAGE_KEY)),

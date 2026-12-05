@@ -9,7 +9,7 @@ watch-and-rebuild behaviour are in the [CLI
 reference](cli-reference.md#refdes-serve).
 
 This page is the guide to the editing surface: the formatting bar, the
-refdes insertion buttons, the live calc panel, the font setting, and what
+refdes insertion buttons, the live calc results column, the font setting, and what
 the editor refuses to save.
 
 ## Opening an item
@@ -121,17 +121,27 @@ for the span, with the offending line listed. The status stays `unsaved`,
 the file on disk keeps its old bytes, and filling in the name (and, for the
 span, a stored result `= <value>`) makes the save go through.
 
-## Live calc panel
+## Live calc results
 
-An item body containing inline calc spans gets a **Live inline calc** panel
-next to the textarea. As you type, the panel evaluates every span in the
-draft and shows one row per span with the computed result:
+The body is a box. Its header strip reads **markdown** on the left and
+**Live calc** with a one-line summary — *4 results · 1 stale*, or *none
+yet* — on the right. Under the strip the text sits on the left and a
+results column on the right, each row level with the visual line where its
+calc span ends (including a line the text has wrapped onto); rows that
+would overlap stack down. As you type, the draft is evaluated on a short
+(0.4 s) debounce and one row appears per span with the computed value:
 
-- a green **ok** chip when the span's stored result matches,
-- an **error** chip with the build message when the span can't be evaluated
-  (an unfilled skeleton shows `stored result missing; write '= <quantity>'`),
-- a **stale** chip — `stored result says 5 V, now computes 4 V` — when the
-  stored result has fallen behind the expression.
+- a green row with ✓ when the span's stored result matches,
+- a blue row when the span has no stored result yet,
+- an amber row, `≠ stored`, when the stored result has fallen behind the
+  expression (its message says `stored result says 5 V, now computes 4 V`),
+- a red row with the build message when the span can't be evaluated.
+
+The column defaults to about 42% of the body (between 230 and 340 px); drag
+the divider to resize it between 200 px and 60% of the body. An item with
+no calcs shows a hint with an example to type. The **Hide**/*Show* toggle
+beside **Live calc** hides and restores the column and is remembered per
+browser. The column scrolls in step with the text.
 
 The `update results while I type` checkbox is on by default: when a span
 becomes stale, the panel rewrites the stored result in the textarea for
