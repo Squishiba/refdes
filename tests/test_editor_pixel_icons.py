@@ -168,6 +168,11 @@ function iconChild(node) {
     (child) => child.tagName === 'SVG' && child.getAttribute('class') === 'ico'
   ) || null;
 }
+function iconCount(node) {
+  return ((node && node.children) || []).filter(
+    (child) => child.tagName === 'SVG' && child.getAttribute('class') === 'ico'
+  ).length;
+}
 // A stable fingerprint of an icon's pixels (DOM order is row-major for both
 // the real icons and a freshly built icon(name)).
 function signature(svg) {
@@ -304,13 +309,31 @@ const results = {};
 
 // ---- icon(): attributes, one rect per lit cell, fills
 {
+  // Measure the createElementNS calls caused by ONE icon build, not a global
+  // total: the delta must equal the svg plus one rect per lit cell.
+  const before = createElementNSCalls;
   const bold = icon('bold');
+  const nsDelta = createElementNSCalls - before;
   const lit = ICONS.bold.join('').split('').filter((c) => c !== '.').length;
   const oName = Object.keys(ICONS).find((n) => ICONS[n].join('').includes('o'));
   const withAccent = icon(oName);
   const fills = (svg) => svg.children.map((r) => r.getAttribute('fill'));
+  const rectSet = (svg) => svg.children
+    .map((r) => `${r.getAttribute('x')},${r.getAttribute('y')},${r.getAttribute('fill')}`)
+    .sort();
+  // The expected rect set straight from the centred grid: cell (c, r) draws a
+  // 2x2 rect at (2c, 2r); '#' is ink, 'o' is the accent.
+  const gridRects = (name) => {
+    const out = [];
+    center(ICONS[name]).forEach((row, r) => [...row].forEach((cell, c) => {
+      if (cell === '.') return;
+      const fill = cell === '#' ? 'currentColor' : 'var(--accent)';
+      out.push(`${2 * c},${2 * r},${fill}`);
+    }));
+    return out.sort();
+  };
   results.icon = {
-    nsCalls: createElementNSCalls,
+    nsDelta,
     bold: {
       tag: bold.tagName,
       cls: bold.getAttribute('class'),
@@ -327,9 +350,11 @@ const results = {};
         && Number(r.getAttribute('x')) >= 0 && Number(r.getAttribute('x')) < 24
         && Number(r.getAttribute('y')) >= 0 && Number(r.getAttribute('y')) < 24),
       fills: [...new Set(fills(bold))],
+      positionsMatch: JSON.stringify(rectSet(bold)) === JSON.stringify(gridRects('bold')),
     },
     accent: oName,
     accentFills: [...new Set(fills(withAccent))],
+    accentPositionsMatch: JSON.stringify(rectSet(withAccent)) === JSON.stringify(gridRects(oName)),
     unknown: icon('definitely-not-an-icon'),
   };
 }
@@ -356,6 +381,7 @@ const results = {};
     const svg = iconChild(b);
     byOp[op] = {
       hasIcon: Boolean(svg),
+      iconCount: iconCount(b),
       expected: EXPECTED[op] || null,
       identity: EXPECTED[op] ? signature(svg) === signature(icon(EXPECTED[op])) : null,
       aria: b.getAttribute('aria-label') || '',
@@ -366,6 +392,7 @@ const results = {};
   results.bar = byOp;
   const info = (node, iconName) => (node ? {
     hasIcon: Boolean(iconChild(node)),
+    iconCount: iconCount(node),
     identity: signature(iconChild(node)) === signature(icon(iconName)),
     title: node.getAttribute('title') || '',
     aria: node.getAttribute('aria-label') || '',
@@ -384,6 +411,7 @@ const results = {};
   const toggle = find(root, 'navis-toggle');
   results.navis = {
     hasIcon: Boolean(iconChild(toggle)),
+    iconCount: iconCount(toggle),
     identity: signature(iconChild(toggle)) === signature(icon('navis')),
     title: toggle.getAttribute('title') || '',
     aria: toggle.getAttribute('aria-label') || '',
@@ -449,17 +477,26 @@ def test_the_pixel_icon_module_builds_crisp_centred_icons():
     assert c["blockLit"] == [[5, 5], [6, 5], [5, 6], [6, 6]], c["blockLit"]
 
     ic = r["icon"]
-    assert ic["nsCalls"] > 0, "icons must be built with document.createElementNS"
+    assert ic["nsDelta"] > 0, "icons must be built with document.createElementNS"
     b = ic["bold"]
     assert b["tag"] == "SVG" and b["cls"] == "ico"
     assert b["viewBox"] == "0 0 24 24"
     assert b["width"] == "24" and b["height"] == "24"
     assert b["crisp"] == "crispEdges" and b["hidden"] == "true"
     assert b["rects"] == b["lit"], "one 2x2 rect per lit pixel"
+    assert ic["nsDelta"] == b["rects"] + 1, (
+        "one createElementNS for the svg plus one per rect: " + str(ic["nsDelta"])
+    )
     assert b["geometryOk"] is True, "every rect is 2x2 at an even 0..22 offset"
     assert b["fills"] == ["currentColor"], b["fills"]
+    assert b["positionsMatch"] is True, (
+        "a plain icon's rects do not sit at 2*c,2*r for the centre() grid cells"
+    )
     assert ic["accent"] is not None, "expected at least one grid with an accent pixel"
     assert set(ic["accentFills"]) == {"currentColor", "var(--accent)"}, ic["accentFills"]
+    assert ic["accentPositionsMatch"] is True, (
+        "an accent icon's rects/fills do not match 2*c,2*r from centre()"
+    )
     assert ic["unknown"] is None, "an unknown icon name must return null"
 
 
@@ -472,6 +509,7 @@ def test_the_editor_buttons_carry_their_icon_and_keep_their_name():
     for op, name in EXPECTED_MAP.items():
         assert op in bar, f"format bar lost its {op!r} button"
         assert bar[op]["hasIcon"], f"{op!r} button has no svg.ico"
+        assert bar[op]["iconCount"] == 1, f"{op!r} button has {bar[op]['iconCount']} svg.ico"
         assert bar[op]["expected"] == name, bar[op]
         assert bar[op]["identity"] is True, (
             f"{op!r} button does not draw the {name!r} icon: {bar[op]!r}"
@@ -484,20 +522,26 @@ def test_the_editor_buttons_carry_their_icon_and_keep_their_name():
     for op in text_ops:
         assert op in bar, f"format bar lost its {op!r} button"
         assert not bar[op]["hasIcon"], f"{op!r} has no matching icon and must keep its text"
+        assert bar[op]["iconCount"] == 0, f"{op!r} must not carry an svg.ico"
         assert bar[op]["text"], f"{op!r} button lost its visible text"
         assert bar[op]["aria"], f"{op!r} button lost its accessible name"
 
     save = r["save"]
     assert save is not None and save["hasIcon"], "Save has no icon"
+    assert save["iconCount"] == 1, save
     assert save["identity"] is True, "Save does not draw the save icon"
     assert "Save" in save["text"] and save["name"], save
+    assert save["title"], "Save lost its title tooltip"
     discard = r["discard"]
     assert discard is not None and discard["hasIcon"], "Discard has no icon"
+    assert discard["iconCount"] == 1, discard
     assert discard["identity"] is True, "Discard does not draw the discard icon"
     assert "Discard" in discard["text"] and discard["name"], discard
+    assert discard["title"], "Discard lost its title tooltip"
 
     navis = r["navis"]
     assert navis["hasIcon"] is True, "the Navis toggle has no icon"
+    assert navis["iconCount"] == 1, navis
     assert navis["identity"] is True, "the Navis toggle does not draw the navis icon"
     assert navis["text"] == "Navis (0)", navis["text"]
     assert navis["name"], navis

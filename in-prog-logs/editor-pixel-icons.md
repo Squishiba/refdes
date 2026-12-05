@@ -51,6 +51,10 @@ Status: implemented, tested, browser-checked; PR open.
   exact-pinned the 27-name set, added title/name checks for Save/Discard/Navis,
   null-guarded the icon appends in editor.js/navis-panel.js, and corrected the
   changelog/docs wording.
+- Review round 2: Save/Discard gained `title` (D13), the harness now checks
+  that icon() rects sit at 2*c,2*r from `center(grid)` (plain + accent), each
+  icon button has exactly one `svg.ico`, and createElementNS is counted as a
+  delta around one icon() build.
 
 ## Difficulty / notes
 
