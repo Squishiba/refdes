@@ -1,0 +1,26 @@
+/* W2b scope row, attention line and Filters disclosure (design D2/D4). The
+   #502 workspace -> board -> type tree is gone; these are its replacements. */
+.leftcol .search-box { padding: 0 8px 4px; }
+.leftcol .search-filter { padding: 5px 8px; border-radius: 5px; }
+.leftcol .scope-block { padding: 0 8px 4px; }
+.leftcol .scope { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
+.leftcol .scope-in { margin-right: 2px; }
+.leftcol .scope select { border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--fg); font: inherit; font-size: 12px; padding: 1px 2px; max-width: 118px; }
+.leftcol .scope select.set { border-color: var(--accent); background: #e3efff; }
+.leftcol .scope-clear { margin-left: 4px; font-size: 12px; }
+.leftcol .attention-line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 2px 8px 6px; font-size: 12px; }
+.leftcol .attention-chip { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; border: 1px solid var(--line); border-radius: 11px; background: #fff; color: inherit; font: inherit; cursor: pointer; }
+.leftcol .attention-chip:hover { border-color: var(--accent); }
+.leftcol .attention-chip.active { background: #e3efff; border-color: var(--accent); }
+.leftcol .attention-dot { line-height: 1; }
+.leftcol .attention-dot.bad { color: var(--bad); }
+.leftcol .attention-dot.warn { color: #d4a72c; }
+.leftcol .attention-empty { font-size: 12px; }
+.leftcol .attention-spacer { flex: 1; }
+.leftcol .filters-toggle { border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
+.leftcol .filters-panel { padding: 0 8px 6px; font-size: 12px; }
+.leftcol .filters-panel[hidden] { display: none; }
+.leftcol .filters-panel .facet { margin-bottom: 10px; }
+.leftcol .active-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 6px; }
+.leftcol .active-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--accent); border-radius: 11px; background: #e3efff; font-size: 12px; }
+.leftcol .active-chip-remove { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; font-size: 14px; line-height: 1; }

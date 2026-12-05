@@ -4,7 +4,7 @@
 // API; nothing here computes a project fact.
 
 import { api } from './api.js';
-import { parseFilters, filterQuery, treeQuery, renderSidebar, updateBrowse } from './filters.js';
+import { parseFilters, filterQuery, treeQuery, renderSidebar, updateScope } from './filters.js';
 import { renderList, loadRecent, rememberRecent } from './list.js';
 import { renderItem, destroyLiveCalc } from './item.js';
 import { createForm } from './create.js';
@@ -39,25 +39,26 @@ function parseRoute() {
 
 let requestSeq = 0;
 
-// The Browse tree is a second request over the non-grouping filters only, so
-// selecting a type/board/workspace does not shrink it. Its result is reused
-// while that non-grouping query is unchanged (a grouping click is one request,
-// not two); a free-text/tag/... change refetches it. A rebuild invalidates it.
-let treeCache = { key: null, groups: null };
+// The scope row's groups are a second request over the non-grouping filters
+// only, so selecting a type/board/workspace does not shrink the option counts.
+// Its result is reused while that non-grouping query is unchanged (a scope
+// change is one request, not two); a free-text/tag/... change refetches it. A
+// rebuild invalidates it.
+let groupsCache = { key: null, groups: null };
 
-function invalidateTree() {
-  treeCache = { key: null, groups: null };
+function invalidateGroups() {
+  groupsCache = { key: null, groups: null };
 }
 
 async function renderRoute() {
   const route = parseRoute();
   const seq = ++requestSeq;
-  const treeKey = treeQuery(route.filters);
-  const cached = treeCache.key === treeKey;
+  const groupsKey = treeQuery(route.filters);
+  const cached = groupsCache.key === groupsKey;
   const listPromise = api(`/api/items${filterQuery(route.filters)}`);
-  const treePromise = cached
-    ? Promise.resolve(treeCache.groups)
-    : api(`/api/items${treeKey}`).then((tree) => tree.groups || []).catch(() => null);
+  const groupsPromise = cached
+    ? Promise.resolve(groupsCache.groups)
+    : api(`/api/items${groupsKey}`).then((groups) => groups.groups || []).catch(() => null);
   let payload;
   try {
     payload = await listPromise;
@@ -73,14 +74,14 @@ async function renderRoute() {
     return;
   }
   if (seq !== requestSeq) return; // superseded by a newer navigation
-  // Render the list and every facet as soon as the list answers. The tree is
-  // filled in when its own (secondary) request resolves, so a slow or hung
-  // tree never delays or breaks the list.
+  // Render the list, attention line and filters as soon as the list answers.
+  // The scope row is filled in when its own (secondary) request resolves, so a
+  // slow or hung groups request never delays or breaks the list.
   const setFilters = (next) => {
     location.hash = `#/items${filterQuery(next)}`;
   };
-  let browseBlock = renderSidebar(
-    sidebar, payload, cached ? treeCache.groups : undefined, route.filters, setFilters,
+  let scopeBlock = renderSidebar(
+    sidebar, payload, cached ? groupsCache.groups : undefined, route.filters, setFilters,
   );
   // A visible item view is an "opened" item: add it to this browser's Recent
   // list (keyed on the served project) before rendering, so it shows first.
@@ -94,12 +95,12 @@ async function renderRoute() {
     recent,
   });
   if (!cached) {
-    // A cache hit already rendered the real tree synchronously; only fill the
-    // pending block once, when a freshly fetched tree resolves.
-    treePromise.then((groups) => {
+    // A cache hit already rendered the real scope synchronously; only fill the
+    // pending block once, when a freshly fetched groups payload resolves.
+    groupsPromise.then((groups) => {
       if (seq !== requestSeq) return; // a newer route owns the sidebar now
-      if (groups !== null) treeCache = { key: treeKey, groups };
-      browseBlock = updateBrowse(browseBlock, groups, route.filters, setFilters);
+      if (groups !== null) groupsCache = { key: groupsKey, groups };
+      scopeBlock = updateScope(scopeBlock, groups, route.filters, setFilters);
     });
   }
   if (route.name === 'create') {
@@ -170,7 +171,7 @@ export async function poll() {
 // A rebuild re-renders the view; an unsaved draft survives it because drafts
 // live in drafts.js, not in the DOM the re-render replaces.
 window.addEventListener('refdes:rebuilt', () => {
-  invalidateTree();
+  invalidateGroups();
   renderRoute();
 });
 
@@ -185,7 +186,7 @@ window.addEventListener('refdes:rebuilt', () => {
 // did not fix it, it will not. A genuinely new model revision fires again.
 window.addEventListener('refdes:stale-calc', () => {
   lastServed = null;
-  invalidateTree();
+  invalidateGroups();
   renderRoute();
 });
 
