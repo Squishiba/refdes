@@ -4,15 +4,16 @@
 // `filters` echo is the authority on what is active.
 
 import { el } from './dom.js';
+import { browserStorage } from './storage.js';
 
 export const FILTER_PARAMS = [
   'q', 'type', 'board', 'workspace', 'tag', 'file',
   'stage', 'check', 'blocked', 'links_to', 'linked_from', 'missing_verb',
 ];
 
-// Flat facets rendered in the sidebar, in order. Type / board / workspace are
-// not here: they are the Browse tree. The counts come from the server; the UI
-// never counts anything itself.
+// Facets in the Filters disclosure, in order. Type / board / workspace are not
+// here: they are the scope row. The counts come from the server; the UI never
+// counts anything itself.
 export const FACETS = [
   ['stage', 'Coverage stage'],
   ['check', 'Check state'],
@@ -21,10 +22,12 @@ export const FACETS = [
   ['file', 'Source file'],
 ];
 
-// The three dimensions the Browse tree groups by. They are exactly the filters
-// the tree request must drop: `groups` applies every active filter, including
-// these, so keeping them would make the tree collapse after a click.
+// The three dimensions the scope row groups by. They are exactly the filters
+// the groups request must drop: `groups` applies every active filter,
+// including these, so keeping them would make the counts collapse after a
+// select.
 const GROUPING_PARAMS = ['type', 'board', 'workspace'];
+const SCOPE_PARAMS = ['workspace', 'board', 'type'];
 
 export function parseFilters(hash) {
   const q = hash.indexOf('?');
@@ -47,10 +50,10 @@ export function filterQuery(filters) {
   return qs ? `?${qs}` : '';
 }
 
-// The Browse tree's own request: every non-grouping filter (so the counts
-// follow the free-text box, tags, stage, ...), but not type/board/workspace,
-// and `limit=1` because the groups are computed over every match, not the
-// page. It is a second request so clicking a row never shrinks the tree.
+// The scope row's own request: every non-grouping filter (so the counts follow
+// the free-text box, tags, stage, ...), but not type/board/workspace, and
+// `limit=1` because the groups are computed over every match, not the page. It
+// is a second request so selecting a scope never shrinks the option counts.
 export function treeQuery(filters) {
   const params = new URLSearchParams();
   for (const name of FILTER_PARAMS) {
@@ -108,243 +111,309 @@ function textFilter(name, label, placeholder, filters, onChange) {
   return block;
 }
 
-// --- the Browse tree -------------------------------------------------------
-// One workspace -> board -> type tree in place of the old flat type / board /
-// workspace facets. `groups` is the server's grouping payload; counts are
-// summed from its type rows. Native <details>/<summary> carries the collapse
-// state, so the module holds none.
+// --- the scope row (D2) ----------------------------------------------------
+// One native <select> per non-trivial level, fed by the same `groups` payload
+// the #502 tree used. Counts are summed from the group rows that match the
+// levels above, so picking a workspace narrows the board options and a board
+// narrows the types, exactly as the old tree did. Null workspace/board groups
+// have no filter value; they still show their honest count as a disabled
+// option (and remain visible in the list under "any").
 
-const sameValue = (a, b) => (a == null ? null : a) === (b == null ? null : b);
+const compareText = (a, b) => (a === b ? 0 : a < b ? -1 : 1);
 
-// An unset ancestor filter matches every value: a hand-typed or bookmarked
-// `?board=board-a` (no workspace) still highlights the board, and `?type=x`
-// still highlights the type under every workspace/board that has one.
-const filterMatches = (filterValue, actualValue) => filterValue == null || sameValue(filterValue, actualValue);
-
-// The one active-row predicate: the highlight and the click both use it, so a
-// row drawn active always clears (rather than narrowing) when clicked. `type`
-// is the row's type, or null for a board row, or null for a workspace row with
-// `board` null too.
-function rowIsActive(filters, workspace, board, type) {
-  if (type != null) {
-    return sameValue(filters.type, type)
-      && filterMatches(filters.board, board)
-      && filterMatches(filters.workspace, workspace);
+export function scopeLevels(groups) {
+  if (!Array.isArray(groups) || !groups.length) return [];
+  const levels = [];
+  if (new Set(groups.map((group) => group.workspace).filter((value) => value != null)).size > 1) {
+    levels.push('workspace');
   }
-  if (board != null) {
-    return sameValue(filters.board, board)
-      && filterMatches(filters.workspace, workspace);
+  if (new Set(groups.map((group) => group.board).filter((value) => value != null)).size > 1) {
+    levels.push('board');
   }
-  return workspace != null && sameValue(filters.workspace, workspace);
+  // The type level is always useful, even in a single-type project: it is the
+  // one level that can still narrow the list after workspace/board hide.
+  levels.push('type');
+  return levels;
 }
 
-function compareValues(a, b) {
-  if (a === b) return 0;
-  if (a === null) return -1;
-  if (b === null) return 1;
-  return a < b ? -1 : 1;
+function matchesUpper(group, upper) {
+  return Object.entries(upper).every(([name, value]) => value == null || group[name] === value);
 }
 
-function buildTree(groups) {
-  const tree = new Map();
-  let anyWorkspace = false;
-  for (const group of groups) {
-    const workspace = group.workspace == null ? null : group.workspace;
-    const board = group.board == null ? null : group.board;
-    if (workspace !== null) anyWorkspace = true;
-    if (!tree.has(workspace)) tree.set(workspace, new Map());
-    const boards = tree.get(workspace);
-    if (!boards.has(board)) boards.set(board, []);
-    boards.get(board).push(group);
+function levelOptions(groups, level, filters) {
+  const upper = {};
+  if (level === 'board') {
+    if (filters.workspace) upper.workspace = filters.workspace;
+  } else if (level === 'type') {
+    if (filters.workspace) upper.workspace = filters.workspace;
+    if (filters.board) upper.board = filters.board;
   }
-  return { tree, anyWorkspace };
-}
-
-function browseButton(kind, workspace, board, type, label, count, active, onClick) {
-  const button = el('button', 'facet-value');
-  button.type = 'button';
-  button.dataset.browse = kind;
-  button.dataset.workspace = workspace == null ? '' : workspace;
-  button.dataset.board = board == null ? '' : board;
-  button.dataset.type = type == null ? '' : type;
-  if (active) button.classList.add('active');
-  button.appendChild(el('span', 'facet-label', label));
-  button.appendChild(el('span', 'facet-count', String(count)));
-  button.addEventListener('click', (event) => {
-    // The filter button sits inside <summary>: filter without also toggling
-    // the disclosure, which the summary marker still does on its own.
-    if (event && event.preventDefault) event.preventDefault();
-    if (event && event.stopPropagation) event.stopPropagation();
-    onClick();
-  });
-  return button;
-}
-
-// "(no board)" / "(no workspace)" group null-valued items, but the API has no
-// null filter value. Draw those rows as muted text with the honest count and a
-// title, never as a button that looks selectable but cannot select anything.
-function staticRow(kind, label, count) {
-  const span = el('span', 'facet-value browse-static muted');
-  const what = kind === 'workspace' ? 'workspace' : 'board';
-  span.setAttribute('title', `items with no ${what}; the filter has no null value`);
-  span.appendChild(el('span', 'facet-label', label));
-  span.appendChild(el('span', 'facet-count', String(count)));
-  return span;
-}
-
-function browseBranch(kind, workspace, board, label, count, active, open, onClick, children, clickable) {
-  const details = el('details', `browse-node browse-${kind}`);
-  details.dataset.browse = kind;
-  details.open = open;
-  const summary = el('summary', 'browse-summary');
-  summary.appendChild(clickable
-    ? browseButton(kind, workspace, board, null, label, count, active, onClick)
-    : staticRow(kind, label, count));
-  details.appendChild(summary);
-  for (const child of children) details.appendChild(child);
-  return details;
-}
-
-function workspaceNext(filters, workspace) {
-  const next = { ...filters };
-  delete next.board;
-  delete next.type;
-  if (workspace == null || rowIsActive(filters, workspace, null, null)) delete next.workspace;
-  else next.workspace = workspace;
-  return next;
-}
-
-function boardNext(filters, workspace, board, hasWorkspace) {
-  const next = { ...filters };
-  delete next.type;
-  if (rowIsActive(filters, workspace, board, null)) {
-    delete next.board;
-  } else {
-    if (hasWorkspace) {
-      if (workspace === null) delete next.workspace;
-      else next.workspace = workspace;
+  const rows = groups.filter((group) => matchesUpper(group, upper));
+  if (level === 'type') {
+    const types = new Map();
+    for (const group of rows) {
+      const entry = types.get(group.type) || { count: 0, prefix: null };
+      entry.count += group.count;
+      if (entry.prefix == null && group.prefix) entry.prefix = group.prefix;
+      types.set(group.type, entry);
     }
-    if (board === null) delete next.board;
-    else next.board = board;
+    return {
+      nullCount: 0,
+      values: [...types.entries()]
+        .sort((a, b) => compareText(a[0], b[0]))
+        .map(([type, entry]) => ({
+          value: type,
+          label: entry.prefix ? `${entry.prefix} ${type}` : type,
+          count: entry.count,
+        })),
+    };
   }
-  return next;
+  const values = new Map();
+  let nullCount = 0;
+  for (const group of rows) {
+    const value = group[level];
+    if (value == null) {
+      nullCount += group.count;
+      continue;
+    }
+    values.set(value, (values.get(value) || 0) + group.count);
+  }
+  return {
+    nullCount,
+    values: [...values.entries()]
+      .sort((a, b) => compareText(a[0], b[0]))
+      .map(([value, count]) => ({ value, label: value, count })),
+  };
 }
 
-function typeNext(filters, workspace, board, type, hasWorkspace) {
+function option(value, text, disabled) {
+  const node = el('option');
+  node.value = value;
+  node.textContent = text;
+  if (disabled) node.disabled = true;
+  return node;
+}
+
+function scopeNext(groups, filters, level, value) {
   const next = { ...filters };
-  if (rowIsActive(filters, workspace, board, type)) {
-    delete next.type;
-    return next;
+  if (value && value !== '__null__') next[level] = value;
+  else delete next[level];
+  const here = SCOPE_PARAMS.indexOf(level);
+  for (const lower of SCOPE_PARAMS.slice(here + 1)) {
+    const wanted = next[lower];
+    if (wanted == null) continue;
+    const above = SCOPE_PARAMS.slice(0, SCOPE_PARAMS.indexOf(lower));
+    const exists = groups.some((group) => String(group[lower]) === String(wanted)
+      && above.every((name) => next[name] == null || String(group[name]) === String(next[name])));
+    if (!exists) delete next[lower];
   }
-  if (hasWorkspace) {
-    if (workspace === null) delete next.workspace;
-    else next.workspace = workspace;
-  }
-  if (board === null) delete next.board;
-  else next.board = board;
-  next.type = type;
   return next;
 }
 
-function typeLabel(group) {
-  return group.prefix ? `${group.prefix}  ${group.type}` : group.type;
-}
-
-export function renderBrowse(container, groups, filters, onChange) {
-  const block = el('div', 'facet browse');
-  block.appendChild(el('h3', null, 'Browse'));
+export function renderScope(container, groups, filters, onChange) {
+  const block = el('div', 'scope-block');
   if (groups === undefined) {
-    // The list already rendered; the tree request is still in flight.
-    block.appendChild(el('p', 'muted browse-note', 'Loading\u2026'));
+    // The list already rendered; the groups request is still in flight.
+    block.appendChild(el('p', 'muted scope-note', 'Loading scope\u2026'));
     container.appendChild(block);
     return block;
   }
   if (groups === null) {
-    // The tree request failed: say so once, draw no rows, and leave every
-    // other facet and the list alone.
-    block.appendChild(el('p', 'muted browse-note', 'Browse tree unavailable'));
+    // The groups request failed: say so once and leave every other facet and
+    // the list alone.
+    block.appendChild(el('p', 'muted scope-note', 'Scope unavailable'));
     container.appendChild(block);
     return block;
   }
   if (!groups.length) {
-    block.appendChild(el('p', 'muted', 'none'));
+    block.appendChild(el('p', 'muted scope-note', 'none'));
     container.appendChild(block);
     return block;
   }
 
-  const { tree, anyWorkspace } = buildTree(groups);
-  const openAll = groups.length <= 12;
-
-  for (const workspace of [...tree.keys()].sort(compareValues)) {
-    const boards = tree.get(workspace);
-    const boardNodes = [];
-    let workspaceCount = 0;
-    let workspaceHasActive = false;
-    for (const board of [...boards.keys()].sort(compareValues)) {
-      const rows = boards.get(board);
-      const boardCount = rows.reduce((sum, group) => sum + group.count, 0);
-      workspaceCount += boardCount;
-      const types = el('div', 'browse-types');
-      let boardHasActive = false;
-      for (const group of [...rows].sort((a, b) => compareValues(a.type, b.type))) {
-        const active = rowIsActive(filters, workspace, board, group.type);
-        if (active) boardHasActive = true;
-        types.appendChild(browseButton(
-          'type', workspace, board, group.type, typeLabel(group), group.count, active,
-          () => onChange(typeNext(filters, workspace, board, group.type, anyWorkspace)),
-        ));
-      }
-      const boardActive = board !== null && rowIsActive(filters, workspace, board, null);
-      if (boardActive || boardHasActive) workspaceHasActive = true;
-      boardNodes.push(browseBranch(
-        'board', workspace, board, board === null ? '(no board)' : board,
-        boardCount, boardActive, openAll || boardActive || boardHasActive,
-        () => onChange(boardNext(filters, workspace, board, anyWorkspace)),
-        [types], board !== null,
-      ));
+  const row = el('div', 'scope');
+  row.appendChild(el('span', 'scope-in', 'In'));
+  const levels = scopeLevels(groups);
+  for (const level of levels) {
+    if (row.children.length > 1) row.appendChild(el('span', 'scope-sep', '\u25b8'));
+    const select = el('select', 'scope-select');
+    select.dataset.level = level;
+    select.setAttribute('aria-label', `Scope by ${level}`);
+    select.appendChild(option('', `any ${level}`, false));
+    const options = levelOptions(groups, level, filters);
+    if (options.nullCount) {
+      select.appendChild(option('__null__', `(no ${level}) (${options.nullCount})`, true));
     }
-    if (anyWorkspace) {
-      const workspaceActive = rowIsActive(filters, workspace, null, null);
-      block.appendChild(browseBranch(
-        'workspace', workspace, null,
-        workspace === null ? '(no workspace)' : workspace,
-        workspaceCount, workspaceActive, openAll || workspaceActive || workspaceHasActive,
-        () => onChange(workspaceNext(filters, workspace)),
-        boardNodes, workspace !== null,
-      ));
-    } else {
-      for (const node of boardNodes) block.appendChild(node);
+    for (const entry of options.values) {
+      select.appendChild(option(entry.value, `${entry.label} (${entry.count})`, false));
     }
+    select.value = filters[level] || '';
+    if (filters[level]) select.classList.add('set');
+    select.addEventListener('change', () => onChange(scopeNext(groups, filters, level, select.value)));
+    row.appendChild(select);
   }
+  if (SCOPE_PARAMS.some((name) => filters[name])) {
+    const clear = el('a', 'scope-clear', 'clear');
+    clear.setAttribute('href', '#');
+    clear.addEventListener('click', (event) => {
+      if (event && event.preventDefault) event.preventDefault();
+      const next = { ...filters };
+      for (const name of SCOPE_PARAMS) delete next[name];
+      onChange(next);
+    });
+    row.appendChild(clear);
+  }
+  block.appendChild(row);
   container.appendChild(block);
   return block;
 }
 
-// Fill a Browse block that was rendered while the tree request was pending.
-// Only this block is replaced, so the list and the other facets are never
-// delayed by (or re-rendered for) the tree request.
-export function updateBrowse(block, groups, filters, onChange) {
+// Fill the scope block that was rendered while the groups request was
+// pending. Only this block is replaced, so the list and the other facets are
+// never delayed by (or re-rendered for) the second request.
+export function updateScope(block, groups, filters, onChange) {
   const parent = block.parentNode;
   if (!parent) return block;
-  const fresh = renderBrowse(el('div'), groups, filters, onChange);
+  const fresh = renderScope(el('div'), groups, filters, onChange);
   parent.replaceChild(fresh, block);
   return fresh;
 }
 
-export function renderSidebar(container, payload, groups, filters, onChange) {
-  container.textContent = '';
-  container.appendChild(textFilter('q', 'Free text', 'title or tags', filters, onChange));
-  const browse = renderBrowse(container, groups, filters, onChange);
-  for (const [name, label] of FACETS) {
-    container.appendChild(facetBlock(name, label, filters, payload.facets[name], onChange));
+// --- the attention line and the Filters disclosure (D4) --------------------
+
+const FILTERS_OPEN_KEY = 'refdes.editor.filtersopen';
+
+function filtersOpen(storage) {
+  try {
+    return Boolean(storage) && storage.getItem(FILTERS_OPEN_KEY) === '1';
+  } catch (_) {
+    return false;
   }
-  container.appendChild(textFilter('links_to', 'Links to', 'item id or key', filters, onChange));
-  container.appendChild(textFilter('linked_from', 'Linked from', 'item id or key', filters, onChange));
-  container.appendChild(textFilter('missing_verb', 'Missing link verb', 'e.g. satisfies', filters, onChange));
+}
+
+function writeFiltersOpen(open, storage) {
+  try {
+    if (storage) storage.setItem(FILTERS_OPEN_KEY, open ? '1' : '0');
+  } catch (_) {
+    // Private mode or a full quota: the disclosure still works this visit.
+  }
+}
+
+// The line under the scope row: failing/open quick filters, then the Filters
+// disclosure holding every facet that is not scope or search. The counts come
+// from the list payload's own facets -- already cross-filtered for the current
+// scope, search and other filters -- never from a client-side recount.
+export function renderAttention(container, payload, filters, onChange, panel, storage) {
+  container.textContent = '';
+  const facets = (payload && payload.facets) || {};
+  const fail = (facets.check && facets.check.fail) || 0;
+  const open = (facets.stage && facets.stage.open) || 0;
+
+  if (fail) container.appendChild(attentionChip('bad', `${fail} failing`, filters.check === 'fail',
+    () => onChange(withFacet(filters, 'check', 'fail'))));
+  if (open) container.appendChild(attentionChip('warn', `${open} open`, filters.stage === 'open',
+    () => onChange(withFacet(filters, 'stage', 'open'))));
+  if (!fail && !open) container.appendChild(el('span', 'muted attention-empty', 'nothing failing or open here'));
+
+  container.appendChild(el('span', 'attention-spacer'));
+  const toggle = el('button', 'filters-toggle');
+  toggle.type = 'button';
+  container.appendChild(toggle);
+
+  let openDisclosure = filtersOpen(storage);
+  const apply = () => {
+    panel.hidden = !openDisclosure;
+    toggle.textContent = `${openDisclosure ? '\u25be' : '\u25b8'} Filters`;
+    toggle.setAttribute('aria-expanded', openDisclosure ? 'true' : 'false');
+  };
+
+  panel.textContent = '';
+  panel.className = 'filters-panel';
+  for (const [name, label] of FACETS) {
+    panel.appendChild(facetBlock(name, label, filters, facets[name], onChange));
+  }
+  panel.appendChild(textFilter('links_to', 'Links to', 'item id or key', filters, onChange));
+  panel.appendChild(textFilter('linked_from', 'Linked from', 'item id or key', filters, onChange));
+  panel.appendChild(textFilter('missing_verb', 'Missing link verb', 'e.g. satisfies', filters, onChange));
   const clear = el('button', 'clear-filters');
   clear.type = 'button';
   clear.textContent = 'Clear all filters';
   clear.addEventListener('click', () => onChange({}));
-  container.appendChild(clear);
-  return browse;
+  panel.appendChild(clear);
+
+  apply();
+  toggle.addEventListener('click', () => {
+    openDisclosure = !openDisclosure;
+    writeFiltersOpen(openDisclosure, storage);
+    apply();
+  });
+  return toggle;
+}
+
+function attentionChip(kind, text, active, onClick) {
+  const chip = el('button', 'attention-chip');
+  chip.type = 'button';
+  const dot = el('span', `attention-dot ${kind}`, '\u25cf ');
+  dot.setAttribute('aria-hidden', 'true');
+  chip.appendChild(dot);
+  chip.appendChild(el('span', 'attention-label', text));
+  if (active) chip.classList.add('active');
+  chip.addEventListener('click', onClick);
+  return chip;
+}
+
+function searchBox(filters, onChange) {
+  const wrap = el('div', 'search-box');
+  const input = el('input', 'text-filter search-filter');
+  input.type = 'text';
+  input.placeholder = 'title or tags';
+  input.setAttribute('placeholder', 'title or tags');
+  input.setAttribute('aria-label', 'Search');
+  input.value = filters.q || '';
+  input.addEventListener('change', () => {
+    const next = { ...filters };
+    if (input.value.trim()) next.q = input.value.trim();
+    else delete next.q;
+    onChange(next);
+  });
+  wrap.appendChild(input);
+  return wrap;
+}
+
+// Active non-scope filters as removable chips above the list. The scope row
+// already shows workspace/board/type; repeating them here would be noise.
+function renderActiveChips(container, filters, onChange) {
+  const chips = el('div', 'active-filters');
+  for (const name of FILTER_PARAMS) {
+    if (SCOPE_PARAMS.includes(name)) continue;
+    const value = filters[name];
+    if (value === undefined || value === '') continue;
+    const chip = el('span', 'active-chip');
+    chip.appendChild(el('span', 'active-chip-label', `${name}: ${value}`));
+    const remove = el('button', 'active-chip-remove', '\u00d7');
+    remove.type = 'button';
+    remove.setAttribute('aria-label', `Remove ${name} filter`);
+    remove.addEventListener('click', () => {
+      const next = { ...filters };
+      delete next[name];
+      onChange(next);
+    });
+    chip.appendChild(remove);
+    chips.appendChild(chip);
+  }
+  if (chips.children.length) container.appendChild(chips);
+  return chips;
+}
+
+export function renderSidebar(container, payload, groups, filters, onChange) {
+  container.textContent = '';
+  container.appendChild(searchBox(filters, onChange));
+  const scope = renderScope(container, groups, filters, onChange);
+  const line = el('div', 'attention-line');
+  const panel = el('div', 'filters-panel');
+  renderAttention(line, payload, filters, onChange, panel, browserStorage());
+  container.appendChild(line);
+  container.appendChild(panel);
+  renderActiveChips(container, filters, onChange);
+  return scope;
 }

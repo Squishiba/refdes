@@ -23,9 +23,24 @@ two-column grid; fields whose value is only inherited are folded into one
 `Inherited: owner … · status … — override` line, and **override** turns them
 back into the same controls. The body textarea and its formatting bar follow,
 and one **Save** bar sticks to the bottom of the item pane while anything is
-unsaved. The filters and the item list share one left column: the filters on
-top, a scrolling list beneath them. Each list row is two lines — a status dot
-(red when the item's check is failing, amber when its stage is open, grey
+unsaved. The filters and the item list share one left column: a search box on
+top, then one scope row, then a scrolling list. The scope row reads `In [any
+workspace ▾] ▸ [any board ▾] ▸ [any type ▾]`. Each dropdown lists its values
+with counts; the workspace and board levels are hidden when the project has at
+most one non-null value for them (a project without workspaces starts at the
+board, a single-board project shows only the type). Changing a level clears
+lower levels that no longer exist under it, and **clear** resets all three;
+the choices are the same `workspace`, `board` and `type` URL filters as
+before. Items with no workspace or board have no filter value, so their count
+shows as a disabled option in that level and they remain under **any**.
+
+Under the scope row is a "needs attention" line: **● N failing** and **● N
+open** toggle the `check=fail` and `stage=open` filters, and a **Filters**
+disclosure holds every other facet and text filter (stage, check, blocked,
+tag, source file, links to, linked from, missing link verb). The disclosure
+remembers on this browser whether it is open, and active non-scope filters
+show as removable chips above the list. Each list row is two lines — a status
+dot (red when the item's check is failing, amber when its stage is open, grey
 otherwise), the bold id, and the type (plus the board when no board filter is
 active), then the title clamped to two lines. **☰** at the top of the column
 collapses it to a 42 px rail and back, and the browser remembers the choice.
