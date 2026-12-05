@@ -36,20 +36,22 @@ The create form has no formatting bar: the body there is a plain textarea.
 
 The bar sits directly above the body textarea. Twelve buttons cover the
 markdown every body uses (all syntax is in the [markdown
-reference](markdown.md)):
+reference](markdown.md)). Each button that has a matching 1-bit pixel icon
+shows the icon instead of a text label; hovering it shows its tooltip /
+accessible name. The table names each icon:
 
 | Button | With a selection | With the caret only |
 |---|---|---|
-| **B** / **I** / **S** / **code** | wraps the selection in `**` / `*` / `~~` / `` ` `` | inserts the markers around a placeholder (`bold text`, `italic text`, `text`, `code`) with the placeholder selected, so you can type over it |
-| **` ``` `** | wraps the selection in a fenced code block as its own paragraph, the text staying selected (a longer fence when the selection contains — or encloses whole — a ` ``` ` line); nothing happens when *either end* of the selection falls inside an existing fenced block | inserts an empty fenced block as its own paragraph, with the caret on the inside line so typing goes inside; with the caret inside an existing fence, the new block lands after that fence |
-| **H** | cycles the line's heading level: none → `#` → `##` → … → six → none | same, on the caret's line |
-| **•** / **1.** / **❝** | prefixes every line the selection touches with `- ` / `1. ` / `> `; pressing again removes it | same, on the caret's line |
-| **Link** | wraps: `[selection](url)` with `url` selected; if the selection is itself an `http(s)://` URL, it becomes the target and `link text` is selected | inserts `[link text](url)` with `url` selected |
-| **Table** | inserts a three-row skeleton (`| a | b |`, a separator row, an empty row) as its own block, with the first cell's `a` selected | same |
-| **HR** | inserts `---` as its own block | same |
+| **Bold** / **Italic** / **Strikethrough** / **Code** icons | wraps the selection in `**` / `*` / `~~` / `` ` `` | inserts the markers around a placeholder (`bold text`, `italic text`, `text`, `code`) with the placeholder selected, so you can type over it |
+| **Code block** icon | wraps the selection in a fenced code block as its own paragraph, the text staying selected (a longer fence when the selection contains — or encloses whole — a ` ``` ` line); nothing happens when *either end* of the selection falls inside an existing fenced block | inserts an empty fenced block as its own paragraph, with the caret on the inside line so typing goes inside; with the caret inside an existing fence, the new block lands after that fence |
+| **Heading** icon | cycles the line's heading level: none → `#` → `##` → … → six → none | same, on the caret's line |
+| **Bulleted list** / **Numbered list** / **Block quote** icons | prefixes every line the selection touches with `- ` / `1. ` / `> `; pressing again removes it | same, on the caret's line |
+| **Link** icon | wraps: `[selection](url)` with `url` selected; if the selection is itself an `http(s)://` URL, it becomes the target and `link text` is selected | inserts `[link text](url)` with `url` selected |
+| **Table** icon | inserts a three-row skeleton (`| a | b |`, a separator row, an empty row) as its own block, with the first cell's `a` selected | same |
+| **Horizontal rule** icon | inserts `---` as its own block | same |
 
 Wrapping is layer-aware: a selection (or caret pair) that already carries
-the marker removes one layer instead of adding a second, so **B** on
+the marker removes one layer instead of adding a second, so **Bold** on
 `**word**` unwraps to `word`.
 
 Inline buttons wrap the exact selection. Block inserts (the code fence,
@@ -84,7 +86,7 @@ project's own syntax (the full syntax is in [markdown](markdown.md) and
   cross-reference, as in [links](links.md).
 - **`[[fig:]]`** inserts a figure reference with the caret between the
   brackets, so you can type the image name.
-- **`calc`** inserts a calc fence skeleton as its own block:
+- **Calc** (calculator icon) inserts a calc fence skeleton as its own block:
 
   ````text
   ```calc
@@ -103,7 +105,7 @@ project's own syntax (the full syntax is in [markdown](markdown.md) and
   `--` or a newline is left untouched — a Navi is a one-line HTML comment
   and `--` inside one is not safe. The next writable command mints the
   marker's key ([markdown](markdown.md#navis-markers)).
-- **Image** and **Source** don't insert anything: they open and focus the
+- The **Image** and **Source** icons don't insert anything: they open and focus the
   images panel and the sources panel below the textarea — the image picker
   and uploader ([markdown](markdown.md#uploading-an-image-from-the-browser-editor))
   and the source-value composer

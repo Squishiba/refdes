@@ -1123,6 +1123,9 @@ const keepsBalance = (before, after) => (fenceLines(after) - fenceLines(before))
   results.fenceWiring = {
     coreOps,
     fenceLabel: fenceBtn.textContent,
+    fenceIcon: fenceBtn.children.some(
+      (c) => c.tagName === 'SVG' && c.getAttribute('class') === 'ico'
+    ),
     fenceAria: fenceBtn.getAttribute('aria-label'),
     total: findAll(ed.bar, 'fmt-btn').length,
     afterCode: coreOps.indexOf('fence') === coreOps.indexOf('code') + 1,
@@ -1559,7 +1562,8 @@ def test_the_format_bar_mutates_the_body_through_the_shared_case_a_b_contract(tm
     fw = results["fenceWiring"]
     assert fw["coreOps"] == ["bold", "italic", "strike", "code", "fence", "heading",
       "list", "numbered", "quote", "link", "table", "hr"], fw
-    assert fw["fenceLabel"] == "```", fw
+    assert fw["fenceLabel"] == "", "the fence button shows its code-block icon, not the ``` label"
+    assert fw["fenceIcon"] is True, "the fence button carries its svg.ico"
     assert fw["fenceAria"] == "Code block", fw
     assert fw["total"] == 20, "12 core + 8 refdes-row buttons"
     assert fw["afterCode"] is True, fw

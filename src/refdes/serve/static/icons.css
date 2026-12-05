@@ -1,0 +1,38 @@
+/* 1-bit pixel icons (design D13, slice W1): the .ico <svg> is 24 px with
+   integer 2 px pixels and crisp edges. Icons replace the visible label on the
+   formatting buttons that have one; the buttons that keep text (Save, Discard,
+   the Navis toggle) lay the icon and the label out in a small-gap flex row. */
+.ico {
+  display: block;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  shape-rendering: crispEdges;
+}
+
+/* The icon-only formatting buttons centre their 24 px glyph in the button. */
+.fmt-btn:has(.ico) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Save / Discard and the Navis toggle keep their text beside the icon. */
+.btn.save,
+.btn.discard,
+.navis-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-text,
+.navis-toggle-label {
+  white-space: nowrap;
+}
+
+/* The Navis toggle is a primary (solid accent) button: its ink is the button's
+   white text, and the accent pixels are white too so they stay visible. */
+.navis-toggle .ico {
+  --accent: #fff;
+}
