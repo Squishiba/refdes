@@ -22,6 +22,7 @@
 
 import { api as sharedApi } from './api.js';
 import { el } from './dom.js';
+import { icon } from './icons.js';
 
 const CHANGED_NOTE = 'marker text has changed since archived';
 const ORPHAN_TITLE = 'Marker not found -- hand-restore the marker, then it re-links by key';
@@ -126,6 +127,11 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
   const toggle = el('button', 'navis-toggle');
   toggle.type = 'button';
   toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('title', 'Navis panel');
+  const plane = icon('navis');
+  if (plane) toggle.appendChild(plane);
+  const toggleLabel = el('span', 'navis-toggle-label');
+  toggle.appendChild(toggleLabel);
   const panel = el('div', 'navis-panel');
   panel.hidden = true;
   let data = null; // the last good payload; a failed fetch keeps it
@@ -140,7 +146,7 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
   const wire = { act, mint, registry, locked: () => locked };
 
   function label() {
-    toggle.textContent = `Navis (${data ? data.counts.active : 0})`;
+    toggleLabel.textContent = `Navis (${data ? data.counts.active : 0})`;
   }
 
   function draw() {

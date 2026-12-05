@@ -11,6 +11,7 @@
 
 import { candidatesFor, displayId, matchesFilter, rowLabel } from './pickers.js';
 import { el } from './dom.js';
+import { icon } from './icons.js';
 
 const FALLBACK_KEY = 'refdes.live-calc.fallback';
 const FALLBACK_NOTE = 'Undo may need more than one step in this browser.';
@@ -821,6 +822,38 @@ const BUTTONS = [
   ['hr', 'HR', 'Horizontal rule'],
 ];
 
+// The op -> icon map for the buttons that have a matching pixel icon (D13).
+// The rest (reference, figure, span, value, navi) keep their text label.
+const ICON_OPS = {
+  bold: 'bold',
+  italic: 'italic',
+  strike: 'strike',
+  code: 'code',
+  fence: 'codeblock',
+  heading: 'heading',
+  list: 'bullets',
+  numbered: 'numbered',
+  quote: 'quote',
+  link: 'link',
+  table: 'table',
+  hr: 'hr',
+  calc: 'calc',
+  image: 'image',
+  source: 'source',
+};
+
+// An icon button shows the icon instead of its label but keeps its accessible
+// name (aria-label) and gains a title tooltip, as D13 requires.
+function makeButton(op, label, aria) {
+  const cls = `fmt-btn fmt-${op}`;
+  const svg = ICON_OPS[op] ? icon(ICON_OPS[op]) : null;
+  if (!svg) return el('button', cls, label);
+  const button = el('button', cls);
+  button.appendChild(svg);
+  button.setAttribute('title', aria);
+  return button;
+}
+
 export function createFormatBar({ isSaving = () => false, focusPanel = null } = {}) {
   const node = el('div', 'format-bar');
   const core = el('div', 'fmt-core');
@@ -863,7 +896,7 @@ export function createFormatBar({ isSaving = () => false, focusPanel = null } = 
   }
 
   for (const [op, label, aria] of BUTTONS) {
-    const button = el('button', `fmt-btn fmt-${op}`, label);
+    const button = makeButton(op, label, aria);
     button.type = 'button';
     button.setAttribute('aria-label', aria);
     button.addEventListener('mousedown', (event) => event.preventDefault());
@@ -877,7 +910,7 @@ export function createFormatBar({ isSaving = () => false, focusPanel = null } = 
   node.appendChild(reference.node);
   let referenceButton = null;
   for (const [op, label, aria] of REFDES_BUTTONS) {
-    const button = el('button', `fmt-btn fmt-${op}`, label);
+    const button = makeButton(op, label, aria);
     button.type = 'button';
     button.setAttribute('aria-label', aria);
     if (op === 'reference') {
