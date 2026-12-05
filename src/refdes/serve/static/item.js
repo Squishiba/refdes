@@ -201,10 +201,10 @@ export async function renderItem(container, handle) {
     const liveCalc = editor.liveCalcPanel ? editor.liveCalcPanel._refdesLiveCalc : null;
     if (editor.liveCalcPanel && liveCalc && liveCalc.bindLayout) {
       const box = el('div', 'body-box');
-      const head = el('div', 'body-box-head');
-      head.appendChild(el('span', 'body-box-tab', 'markdown'));
-      head.appendChild(liveCalc.head);
-      box.appendChild(head);
+      const boxHead = el('div', 'body-box-head');
+      boxHead.appendChild(el('span', 'body-box-tab', 'markdown'));
+      boxHead.appendChild(liveCalc.head);
+      box.appendChild(boxHead);
       const cols = el('div', 'body-box-cols');
       const source = el('div', 'body-box-source');
       source.appendChild(bodyArea);

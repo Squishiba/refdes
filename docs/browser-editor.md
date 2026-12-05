@@ -9,8 +9,8 @@ watch-and-rebuild behaviour are in the [CLI
 reference](cli-reference.md#refdes-serve).
 
 This page is the guide to the editing surface: the formatting bar, the
-refdes insertion buttons, the live calc results column, the font setting, and what
-the editor refuses to save.
+refdes insertion buttons, the live calc results column, the font setting,
+and what the editor refuses to save.
 
 ## Opening an item
 
@@ -145,9 +145,10 @@ browser. The column scrolls in step with the text.
 
 The `update results while I type` checkbox is on by default: when a span
 becomes stale, the panel rewrites the stored result in the textarea for
-you, after you pause typing (~0.4 s). Turn the checkbox off and each stale
-row grows a **Fill** button, which applies the same rewrite to that span
-alone. Rows are display and drafts only — nothing reaches the file until
+you, after you pause typing (~0.4 s). Every stale row with a result slot
+has a **Fill** button, which applies the same rewrite to that span alone;
+the checkbox only controls whether stale slots also fill themselves as you
+pause. Rows are display and drafts only — nothing reaches the file until
 you press **Save**.
 
 ## Navis panel

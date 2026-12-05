@@ -446,7 +446,7 @@ showing, defaulting to the standalone item page.
 
 The calc half of that paragraph has landed: `POST /api/item/<ref>/calc`
 evaluates the unsaved draft's inline-calc spans and the editor shows the rows
-in a panel under the body textarea (`in-prog-logs/inline-calc-live-editor-design-20261020.md`,
+in a column beside the body textarea (`in-prog-logs/inline-calc-live-editor-design-20261020.md`,
 PRs #386 and #388); the rendered-fragment half above is not implemented.
 
 Existing images resolve relative to the item's source file and are

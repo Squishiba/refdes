@@ -52,12 +52,10 @@ export function summaryText(rows) {
   return text;
 }
 // D10 size: default clamp(230px, 42%, 340px); drag between 200px and 60%.
-export function defaultColumnWidth(boxWidth) {
-  return boxWidth > 0 ? Math.round(Math.max(230, Math.min(340, boxWidth * 0.42))) : 230;
-}
-export function clampColumnWidth(boxWidth, desired) {
-  return boxWidth > 0 ? Math.round(Math.max(200, Math.min(boxWidth * 0.6, desired))) : 200;
-}
+export const defaultColumnWidth = (boxWidth) => (boxWidth > 0
+  ? Math.round(Math.max(230, Math.min(340, boxWidth * 0.42))) : 230);
+export const clampColumnWidth = (boxWidth, desired) => (boxWidth > 0
+  ? Math.round(Math.max(200, Math.min(boxWidth * 0.6, desired))) : 200);
 // Rows sit on the visual line where their span ends; overlapping rows stack.
 export function stackRowTops(desiredTops, heights, gap = 0) {
   const tops = [];
@@ -265,8 +263,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   function boxWidth() {
     const box = layout && layout.box;
     if (!box) return 0;
-    return typeof box.getBoundingClientRect === 'function'
-      ? box.getBoundingClientRect().width || 0 : box.clientWidth || 0;
+    return typeof box.getBoundingClientRect === 'function' ? box.getBoundingClientRect().width || 0 : box.clientWidth || 0;
   }
   function applyWidth(width) {
     if (layout && layout.box && width > 0) {
@@ -357,6 +354,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   }
   function onDrag(event) {
     if (!dragState) return;
+    if (event && event.buttons === 0) { endDrag(); return; }
     const rect = dragState.box.getBoundingClientRect();
     applyWidth(clampColumnWidth(rect.width, rect.right - event.clientX - 3));
     layout.userWidth = true;
@@ -368,6 +366,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     if (typeof document.removeEventListener === 'function') {
       document.removeEventListener('pointermove', onDrag);
       document.removeEventListener('pointerup', endDrag);
+      document.removeEventListener('pointercancel', endDrag);
     }
   }
   function startDrag(event) {
@@ -379,14 +378,13 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     setClass(divider, 'drag', true);
     document.addEventListener('pointermove', onDrag);
     document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', endDrag);
   }
   function onResize() {
     if (!layout) return;
     const width = boxWidth();
-    if (width > 0) {
-      const current = parseFloat(layout.box.style.getPropertyValue('--livecalc-width')) || 0;
-      applyWidth(layout.userWidth && current ? clampColumnWidth(width, current) : defaultColumnWidth(width));
-    }
+    const current = parseFloat(layout.box.style.getPropertyValue('--livecalc-width')) || 0;
+    if (width > 0) applyWidth(layout.userWidth && current ? clampColumnWidth(width, current) : defaultColumnWidth(width));
     recompute();
   }
   // item.js hands the box pieces here; the controller owns placement/summary.
@@ -398,19 +396,14 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
       recompute();
     });
     divider.addEventListener('pointerdown', startDrag);
-    if (areaNode && typeof areaNode.addEventListener === 'function') {
-      areaNode.addEventListener('scroll', scrollSync);
-    }
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
-      window.addEventListener('resize', onResize);
-    }
+    if (areaNode && typeof areaNode.addEventListener === 'function') areaNode.addEventListener('scroll', scrollSync);
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     if (typeof ResizeObserver !== 'undefined' && box) {
-      try {
-        layout.observer = new ResizeObserver(() => onResize());
-        layout.observer.observe(box);
-      } catch (_) {
-        layout.observer = null;
-      }
+      try { layout.observer = new ResizeObserver(() => onResize()); layout.observer.observe(box); } catch (_) { layout.observer = null; }
+    }
+    if (typeof MutationObserver === 'function') {
+      layout.styleObserver = new MutationObserver(() => recompute());
+      layout.styleObserver.observe(areaNode, { attributes: true, attributeFilter: ['style'] });
     }
     fitDefaultWidth();
     recompute();
@@ -699,6 +692,10 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
       if (layout && layout.observer) {
         layout.observer.disconnect();
         layout.observer = null;
+      }
+      if (layout && layout.styleObserver) {
+        layout.styleObserver.disconnect();
+        layout.styleObserver = null;
       }
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('resize', onResize);

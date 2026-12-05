@@ -142,6 +142,17 @@ globalThis.getComputedStyle = () => ({
 
 const flushMicro = async () => { for (let i = 0; i < 40; i += 1) await Promise.resolve(); };
 
+// A style mutation on the textarea is how fontsetting.js applies a font
+// change (it writes --refdes-editor-* inline): the controller observes it so
+// the rows re-place. The fake records the observer so the test can fire it.
+const observers = [];
+globalThis.MutationObserver = class {
+  constructor(cb) { this.cb = cb; this.disconnected = false; observers.push(this); }
+  observe(node, opts) { this.node = node; this.opts = opts; }
+  disconnect() { this.disconnected = true; }
+  fire() { this.cb([]); }
+};
+
 // ---------- fetch: /calc resolves with the fixture rows on demand
 let nextPayload = { revision: 'rev-0', spans: [] };
 globalThis.fetch = async (path, init) => {
@@ -264,12 +275,22 @@ const results = {};
   results.rows = {
     count: rowEls.length,
     tops: rowEls.map((r) => r.style.top),
+    heights: rowEls.map((r) => r.offsetHeight),
     kinds: rowEls.map((r) => r.className),
     summary: find(ctrl.head, 'live-calc-summary').textContent,
     emptyHidden: ctrl.empty.hidden === true,
     fills: findAll(ctrl.node, 'live-calc-fill').length,
     staleDelta: findAll(ctrl.node, 'live-calc-delta').length,
     defaultWidth: box.style.getPropertyValue('--livecalc-width'),
+  };
+  // A font change rewraps the text: the style mutation must re-place the rows.
+  const observer = observers.find((o) => o.node === area && !o.disconnected);
+  globalThis.__rowRects = { 0: [{ top: 0 }, { top: 20 }], 1: [{ top: 80 }], 2: [{ top: 100 }] };
+  if (observer) observer.fire();
+  results.fontChange = {
+    observed: Boolean(observer),
+    attributes: observer ? observer.opts.attributes === true : false,
+    tops: findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top),
   };
   globalThis.__rowRects = null;
   ctrl.destroy();
@@ -378,6 +399,19 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
     assert rows["tops"] == ["20px", "40px", "60px"], (
         "rows must sit level with the visual line their span ends on, and stack "
         f"when they would overlap: {rows['tops']}"
+    )
+    # D10: overlapping rows stack DOWN, so the second same-line row starts at
+    # least the first row's own rendered height below it.
+    assert int(rows["tops"][2][:-2]) >= int(rows["tops"][1][:-2]) + rows["heights"][1], (
+        f"same-line rows overlap instead of stacking by the row height: {rows}"
+    )
+    fc = results["fontChange"]
+    assert fc["observed"] is True and fc["attributes"] is True, (
+        f"a font change (an inline style mutation on the textarea) must re-place "
+        f"the rows: no style observer was wired ({fc})"
+    )
+    assert fc["tops"] != rows["tops"], (
+        "the style observer fired but the rows kept their old positions: " + repr(fc)
     )
     assert rows["summary"] == "3 results · 2 stale", rows
     assert rows["emptyHidden"] is True, "the empty hint stayed up while rows rendered"

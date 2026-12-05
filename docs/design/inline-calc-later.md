@@ -28,7 +28,7 @@ and #388 (panel, auto-fill and Fill in the browser editor), designed in
 `in-prog-logs/inline-calc-live-editor-design-20261020.md`. The owner
 decisions it landed with (§6 of that design): evaluation is keystroke-driven
 on a 400 ms debounce, with a flush on blur and on focus; the panel sits
-under the body textarea, beside the pickers; auto-fill fires on the
+beside the body textarea; auto-fill fires on the
 checker's `stale` verdict only (never on every computed/stored difference),
 default ON behind a per-browser `localStorage` toggle
 (`refdes.live-calc.autofill`); the manual Fill button stays as the fallback

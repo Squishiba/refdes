@@ -1,6 +1,7 @@
 # editor-live-calc-column (W6 / D10)
 
-Status: done, awaiting CI. Live calc results now sit in a column beside the
+Status: done; round-1 review fixes applied, awaiting CI. Live calc results
+now sit in a column beside the
 body text, Calcpad-style, built on the real `POST /api/item/<ref>/calc`
 payload and the real `live-calc.js` controller (no mockup evaluator/sample
 data was ported).
@@ -19,7 +20,8 @@ data was ported).
 - `livecalc.css` (new, linked after `style.css`): body box, strip, column,
   banded rows, empty state; compact one-rule-per-line like `style.css`.
 - Docs: `docs/browser-editor.md` "Live calc results" section and intro;
-  `docs/math.md`'s "panel under the textarea" line (grepped both trees).
+  `docs/math.md`'s "panel under the textarea" line; round 1 also caught the
+  two design docs that said "under the body textarea".
 - `changelog.d/editor-live-calc-column.changed.md`.
 - Tests: new `tests/test_editor_live_calc_column.py`; adapted
   `tests/test_editor_font_setting.py` `barBeforeArea` to document order
@@ -43,13 +45,23 @@ data was ported).
 - Full suite: `pytest -q -n 4 --dist worksteal` (run once on the final
   tree). Focused files iterated throughout.
 - Headless Chromium (puppeteer-core, scratch serve on port 8813,
-  `refdes --no-write serve`): at 1400 and 1366 px, rows for a wrapped calc
-  and a stale stored result are level with their text rows (measured y
-  delta 0,0,3,0 px on the clean fixture; the 3 px is the intended same-line
-  stacking). Fill rewrote the stale slot in the textarea, typing
+  `refdes --no-write serve`): at 1400 and 1366 px, wrapped and stale rows
+  are level with their text rows (deltas 0,0,3,0 px on the clean fixture;
+  the 3 px is the intended same-line stacking). Two calcs measured on one
+  visual line stack by the first row's full rendered height (desired equal,
+  gap 21 px = row height, no overlap). Fill rewrote the stale slot, typing
   recalculated (`1 result · 1 stale`), the divider grew the column
-  326 -> 390 px, and Hide persisted to localStorage and survived a new
-  page. Screenshots under `.scratch/pptr/`.
+  326 -> 390 px, Hide persisted across a new page, a 12-result summary
+  ellipsized with the toggle still visible at 230 and 200 px, and a
+  `--refdes-editor-size` change re-placed the rows. Screenshots under
+  `.scratch/pptr/`.
+
+## Review
+
+Round 1 kept the strip toggle (the orchestrator's call, now disclosed) and
+otherwise pinned same-line stacking by the rendered row height, added the
+font-change recompute, ellipsized the summary at minimum width, styled the
+new chip, hardened the drag end, and fixed the remaining stale docs.
 
 ## Difficulties / notes
 
@@ -57,7 +69,7 @@ data was ported).
   the autofill control was moved below the track as a footer so the first
   visual line is not offset by a header.
 - The PR-size gate counts every added `src/` line, including CSS; the
-  final total is 348 (budget 350), which drove the compact stylesheet and
+  final total is 344 (budget 350), which drove the compact stylesheet and
   helper style.
 - Existing node DOM stubs have no layout APIs, so `recompute()` skips when
   `getBoundingClientRect` is absent; the browser run exercises the real
