@@ -1,0 +1,92 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>refdes — 1-bit pixel icons, redrawn</title>
+<style>
+:root{--ink:#1c2630;--muted:#6b7683;--line:#d8dde3;--accent:#1f6feb}
+body{margin:0;font:14px/1.45 system-ui,sans-serif;color:var(--ink);background:#eef1f4}
+.wrap{max-width:1180px;margin:0 auto;padding:20px}
+h1{font-size:20px;margin:0 0 4px}p.lead{color:var(--muted);margin:0 0 16px}
+.card{background:#fff;border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin-bottom:18px}
+.card h2{margin:0 0 4px;font-size:16px}.card .why{color:var(--muted);font-size:13px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(8,1fr);gap:10px}
+.cell{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px 8px;border:1px solid #eef0f3;border-radius:6px}
+.cell .big svg{width:48px;height:48px}.cell .small svg{width:24px;height:24px}
+.cell span{font-size:12px;color:var(--ink);text-align:center}
+.pair{display:flex;align-items:center;gap:10px}.pair .old{opacity:.45}.pair .arrow{color:var(--muted)}
+.cmp{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.ctx{margin-top:12px;padding:8px 10px;background:#f6f8fa;border:1px solid var(--line);border-radius:6px;display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.ctx .lab{font-size:12px;color:var(--muted);margin-right:4px}
+.b{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;border-radius:5px;padding:3px 6px;font:inherit;font-size:13px;color:var(--ink);cursor:pointer;position:relative}
+.b svg{width:24px;height:24px}
+.b.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.b.primary svg{--accent:#fff}
+.b:hover::after{content:attr(data-tip);position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:5px;background:#1c2630;color:#fff;font-size:12px;padding:2px 7px;border-radius:4px;white-space:nowrap;z-index:5}
+.sep{width:1px;height:26px;background:var(--line);margin:0 3px}
+.dark{background:#1e232a;border-color:#1e232a;--accent:#58a6ff}.dark .b{background:#2b313a;border-color:#3a414b;color:#dfe5ec}
+.dark .b.primary{background:#1f6feb;border-color:#1f6feb;color:#fff}
+</style></head><body><div class="wrap">
+<h1>1-bit pixel icons, redrawn for clarity</h1>
+<p class="lead">Grid grown from 10×10 to 12×12 (still 2 px per pixel, so 24 px on screen) and every icon now uses the conventional picture for its job — floppy for Save, funnel for Filters, calculator for Live calc, a chain for Link. The blue lit bit is kept only where it helps the meaning. Hover a toolbar button to see its tooltip; the real buttons would have one too.</p>
+<div id="out"></div>
+</div>
+<script>
+const A='var(--accent)';
+const P={
+bold:['............','.#######....','.##...###...','.##....##...','.##...###...','.#######....','.##....###..','.##.....##..','.##....###..','.########...','............','............'],
+italic:['............','....######..','......##....','......##....','.....##.....','.....##.....','....##......','....##......','...##.......','.######.....','............','............'],
+strike:['............','...######...','..##....##..','..##........','...#####....','oooooooooooo','........##..','..##....##..','...######...','............','............','............'],
+code:['............','............','...#....#...','..##....##..','.##......##.','##........##','.##......##.','..##....##..','...#....#...','............','............','............'],
+codeblock:['............','..##....##..','.#........#.','.#.ooo..o.#.','.#.o.o.oo.#.','#..o.o..o..#','#..o.o..o..#','.#.o.o..o.#.','.#.ooo..o.#.','.#........#.','..##....##..','............'],
+heading:['............','##..##......','##..##......','##..##......','######...o..','######..oo..','##..##...o..','##..##...o..','##..##...o..','##..##..ooo.','............','............'],
+bullets:['............','##..########','##..........','............','............','##..########','##..........','............','............','##..########','##..........','............'],
+numbered:['.#..........','##..........','.#..########','.#..........','###.........','............','##..........','..#.........','.#..########','#...........','###.........','............'],
+quote:['............','............','.####..####.','.####..####.','.####..####.','...##....##.','..##....##..','.##....##...','............','............','............','............'],
+link:['............','............','............','.####..####.','#....##....#','#...#oo#...#','#...#oo#...#','#....##....#','.####..####.','............','............','............'],
+table:['############','############','#....#.....#','#....#.....#','############','#....#ooooo#','#....#ooooo#','############','#....#.....#','#....#.....#','############','............'],
+hr:['##########..','............','#######.....','............','.....oo.....','####oooo####','####oooo####','.....oo.....','............','##########..','............','######......'],
+image:['############','#..........#','#.......oo.#','#.......oo.#','#...#......#','#..###..#..#','#.#####.####','############','............','............','............','............'],
+source:['............','###......###','#..##..##..#','#....##....#','#.##.##.##.#','#....##....#','#.##.##.##.#','#....##....#','####.##.####','....####....','............','............'],
+calc:['.##########.','.#........#.','.#.oooooo.#.','.#.oooooo.#.','.#........#.','.#.##..##.#.','.#........#.','.#.##..##.#.','.#........#.','.#.##..##.#.','.#........#.','.##########.'],
+links:['.........###','.........#.#','........####','......##....','....##......','ooo#........','ooo.........','ooo#........','....##......','......##.###','........##.#','.........###'],
+navis:['..........##','........###.','......##.##.','....##..##..','..##..#oo#..','##...#oo#...','..###oo#....','....#oo#....','.....##.....','.....##.....','.....#......','............'],
+filter:['............','############','.##########.','..########..','...######...','....####....','.....##.....','.....##.....','.....##.....','.....oo.....','.....oo.....','............'],
+collapse:['############','#.......#oo#','#...#...#oo#','#....#..#oo#','#.....#.#oo#','#....#..#oo#','#...#...#oo#','#.......#oo#','############','............','............','............'],
+save:['##########..','#..###..#.#.','#..###..#..#','#..######..#','#..........#','#..........#','#.########.#','#.#......#.#','#.#.oooo.#.#','#.#......#.#','#.#......#.#','############'],
+discard:['............','...#........','..##........','.#########..','..##......#.','...#.......#','...........#','..........#.','....######..','............','............','............'],
+search:['..####......','.#....#.....','#......#....','#..oo..#....','#..oo..#....','#......#....','.#....##....','..####.##...','.......###..','........###.','.........###','..........##'],
+linkChain:['............','............','............','.#####......','#.....#.....','#.....#####.','#....##....#','.#####.....#','.....#.....#','......#####.','............','............'],
+linksTree:['....####....','....#oo#....','....####....','.....#......','..########..','..#......#..','..#......#..','####....####','#..#....#..#','#..#....#..#','####....####','............'],
+hrOld:['##########..','............','#######.....','............','oooooooooooo','oooooooooooo','............','##########..','............','######......','............','............'],
+hrPage:['#..........#','#..........#','############','............','............','oo.oo.oo.oo.','............','............','############','#..........#','#..........#','#..........#'],
+hrDash:['##########..','............','#######.....','............','............','ooo.ooo.ooo.','ooo.ooo.ooo.','............','............','##########..','............','######......'],
+add:['............','.....##.....','.....##.....','.....##.....','.....##.....','############','############','.....##.....','.....##.....','.....##.....','.....##.....','............'],
+};
+const OLD={bold:['.######...','.##...##..','.##...##..','.##..##...','.######...','.##...##..','.##...##..','.##...##o.','.######.o.','..........'],italic:['...#####..','.....##...','.....##...','....##....','....##....','...##.....','...##.....','..##....o.','.#####..o.','..........'],code:['##########','#........#','#.#......#','#..#.....#','#...#....#','#..#.....#','#.#..oooo#','#........#','##########','..........'],numbered:['..........','.o.#######','..........','..........','o..#######','..........','..........','oo.#######','..........','..........'],link:['..........','..........','.###..###.','#...##...#','#..#oo#..#','#...##...#','.###..###.','..........','..........','..........'],calc:['..........','######....','..........','######.o.#','..........','.......#.o','..........','######.oo.','..........','..........'],links:['........##','........oo','.......#..','......#...','##..##....','oo##......','##..##....','......#...','.......#..','........##'],save:['....##....','....##....','....##....','..######..','...####...','....##....','..........','o.#.o.o.#.','..........','##########'],collapse:['##########','#.....#oo#','#.#...#oo#','#..#..#oo#','#...#.#oo#','#..#..#oo#','#.#...#oo#','#.....#oo#','##########','..........'],navis:['....#.....','....##....','....#o#...','....#oo#..','....#ooo#.','....#.....','##########','.########.','..######..','..........']};
+function _center(g,n){const rows=g.map(r=>r.padEnd(n,'.').slice(0,n));let t=n,b=-1,l=n,rr=-1;
+ rows.forEach((row,y)=>[...row].forEach((c,x)=>{if(c!=='.'){t=Math.min(t,y);b=Math.max(b,y);l=Math.min(l,x);rr=Math.max(rr,x)}}));
+ if(b<0)return rows;const dy=Math.floor((n-(b-t+1))/2)-t,dx=Math.floor((n-(rr-l+1))/2)-l;
+ const out=Array.from({length:n},()=>Array(n).fill('.'));rows.forEach((row,y)=>[...row].forEach((c,x)=>{if(c!=='.')out[y+dy][x+dx]=c}));return out.map(r=>r.join(''))}
+function svg(g,n){g=_center(g,n);let r='';g.forEach((row,y)=>[...row.padEnd(n,'.').slice(0,n)].forEach((c,x)=>{if(c==='#')r+=`<rect x="${x*2}" y="${y*2}" width="2" height="2" fill="currentColor"/>`;if(c==='o')r+=`<rect x="${x*2}" y="${y*2}" width="2" height="2" fill="${A}"/>`}));return `<svg viewBox="0 0 ${n*2} ${n*2}" shape-rendering="crispEdges">${r}</svg>`}
+const px=k=>svg(P[k],12),old=k=>svg(OLD[k],10);
+const LBL={linkChain:'Link (chain, round 2)',linksTree:'Links panel (round 2)',hrOld:'Divider (round 2)',hrPage:'Divider: page-break style',hrDash:'Divider: markdown ---',bold:'Bold',italic:'Italic',strike:'Strikethrough',code:'Inline code',codeblock:'Code block',heading:'Heading',bullets:'Bulleted list',numbered:'Numbered list',quote:'Quote',link:'Link',table:'Table',hr:'Divider: —◆— ornament',image:'Image…',source:'Source…',calc:'Live calc',links:'Links panel',navis:'Navis (flying notes)',filter:'Filters',collapse:'Collapse panel',save:'Save',discard:'Discard',search:'Search',add:'Add link'};
+const NOTE={codeblock:'{01} — braces with a bit pair',heading:'H with a 1',calc:'a calculator',links:'one item linked to two',navis:'a paper plane — a flying note',save:'a floppy disk',discard:'an undo arrow',collapse:'hide the right-hand panel',numbered:'1 and 2',link:'two chain links'};
+const out=document.getElementById('out');
+const ALT=['linkChain','linksTree','hrOld','hrPage','hrDash'];
+const r3=(k,cap,pick)=>`<div class="cell" style="${pick?'border-color:#1f6feb;border-width:2px':''}"><div class="big">${px(k)}</div><div class="small">${px(k)}</div><span>${cap}</span></div>`;
+let h='<div class="card"><h2>Round 3: Link, Links panel, Divider</h2><div class="why">Blue outline = what the toolbars below now use. Round-2 versions shown beside them for comparison.</div>'
+ +'<div class="grid" style="grid-template-columns:repeat(4,1fr)">'
+ +r3('link','Link — your round-1 favourite, redrawn at 12×12',1)+r3('linkChain','Link — round-2 chain')
+ +r3('links','Links panel — direction C’s lit node linking two others',1)+r3('linksTree','Links panel — round-2 tree')
+ +'</div><div class="why" style="margin-top:12px">Divider: four candidates</div><div class="grid" style="grid-template-columns:repeat(4,1fr)">'
+ +r3('hr','—◆— ornament between text: the classic section-break mark',1)+r3('hrDash','--- the markdown source itself')+r3('hrPage','page-break style: two page edges, dashed gap')+r3('hrOld','round 2: a bold rule between text')
+ +'</div></div>';
+h+='<div class="card"><h2>The unclear ones from round 1, redrawn</h2><div class="why">Faded = round 1, solid = now.</div><div class="cmp">';
+for(const k of Object.keys(OLD)){const n=k==='code'?'codeblock':k;h+=`<div class="cell"><div class="pair"><span class="old big">${old(k)}</span><span class="arrow">→</span><span class="big">${px(n)}</span></div><span>${LBL[n]}</span><span style="color:var(--muted);font-size:11px">${NOTE[n]||''}</span></div>`}
+h+='</div></div><div class="card"><h2>Full set (23 icons, round-3 picks in place)</h2><div class="why">48 px (2×) above, real 24 px size below.</div><div class="grid">';
+for(const k of Object.keys(P).filter(k=>!ALT.includes(k)))h+=`<div class="cell"><div class="big">${px(k)}</div><div class="small">${px(k)}</div><span>${LBL[k]}</span></div>`;
+h+='</div>';
+const b=(k,l,c='')=>`<button class="b ${c}" data-tip="${LBL[k]}">${px(k)}${l?`<span>${l}</span>`:''}</button>`;
+const bar=lab=>`<span class="lab">${lab}</span>${b('bold')}${b('italic')}${b('strike')}${b('code')}${b('codeblock')}${b('heading')}${b('bullets')}${b('numbered')}${b('quote')}${b('link')}${b('table')}${b('hr')}${b('image')}${b('source')}${b('calc')}`;
+const head=`<span class="lab">Header / panels</span>${b('search')}${b('filter','Filters')}${b('links','Links 1')}${b('navis','Navis')}${b('collapse')}${b('add','add')}<span class="sep"></span>${b('discard','Discard')}${b('save','Save','primary')}`;
+h+=`<div class="ctx">${bar('Body toolbar')}</div><div class="ctx">${head}</div><div class="ctx dark">${bar('Dark')}</div><div class="ctx dark">${head.replace('Header / panels','Dark')}</div></div>`;
+out.innerHTML=h;
+</script></body></html>
