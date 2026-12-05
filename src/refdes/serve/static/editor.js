@@ -20,6 +20,7 @@ import { createFormatBar, applyEdit, blockInsertPlan } from './formatbar.js';
 import { createFontSetting } from './fontsetting.js';
 import { fieldControlNode, applyControl } from './controls.js';
 import { el } from './dom.js';
+import { icon } from './icons.js';
 
 function coerce(spec, raw) {
   if (!spec) return raw;
@@ -104,8 +105,12 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
 
   const bar = el('div', 'edit-bar');
   const status = el('span', 'edit-status muted', 'saved');
-  const save = el('button', 'btn save', 'Save');
-  const discard = el('button', 'btn discard', 'Discard draft');
+  const save = el('button', 'btn save');
+  save.appendChild(icon('save'));
+  save.appendChild(el('span', 'btn-text', 'Save'));
+  const discard = el('button', 'btn discard');
+  discard.appendChild(icon('discard'));
+  discard.appendChild(el('span', 'btn-text', 'Discard draft'));
   bar.appendChild(save);
   bar.appendChild(discard);
   bar.appendChild(status);
