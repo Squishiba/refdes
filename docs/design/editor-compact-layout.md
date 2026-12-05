@@ -99,9 +99,10 @@ active — override`. "Override" turns them into inputs.
 ### D7. One Save bar for every change
 A sticky bar at the bottom of the item pane appears only when something is
 unsaved. It lists what is unsaved (fields, body, link changes) and holds
-Discard and Save. Save is the only primary (blue) button. Switching items
-while something is unsaved is refused with a message; nothing is dropped
-silently.
+Discard and Save. Save is the only primary (blue) button in that bar. Drafts
+are kept per item, so switching items is allowed and the other item's draft
+is still there when you return; nothing is dropped silently. (A switch would
+only be refused if a future change made it lose edits.)
 
 ### D8. A docked side panel with tabs that collapses to a rail
 The panel is about 380 px wide, on the right. Its tabs are Links · Checks ·
@@ -188,7 +189,8 @@ through the textarea, as today.
   **Open** link, and the hint "Ctrl/⌘ + click to open". For an unknown id the
   card says "No item with this id in the project."
 - **Opening:** Ctrl/⌘+click opens the item. A plain click only places the
-  caret. Opening respects D7: unsaved changes block the switch.
+  caret. Opening another item keeps this item's draft (D7): nothing is lost,
+  and the draft is still there when you return.
 - **Web links:** a `[text](url)` card shows the address. Ctrl/⌘+click opens it
   in a new tab.
 - **Calcs, from the text:** hovering a calc span outlines it and its result

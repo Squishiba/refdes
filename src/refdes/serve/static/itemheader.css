@@ -1,0 +1,47 @@
+/* W3: the compact item header, the inherited-fields line and the one sticky
+   Save bar (docs/design/editor-compact-layout.md, D5-D7). item.js owns the
+   state; this only draws it. Loaded after style.css so it can fold the old
+   header/table rules into the compact shapes without editing them. */
+
+.item-header { margin-bottom: 12px; }
+.item-header-row { display: flex; align-items: flex-start; gap: 10px; }
+.item-header .item-heading { flex: 1; min-width: 0; margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+/* The Navis toggle is mounted on the body by app.js; item.js re-parents the
+   one node into this header. Undo style.css's fixed top-right placement only
+   here, so a page with no item still shows it where it always was. */
+.item-header-row .navis-toggle { position: static; top: auto; right: auto; flex: none; }
+
+.item-header .item-meta-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin-top: 2px; font-size: 12px; }
+.item-chip { padding: 1px 7px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; background: #fff; }
+.item-chip.board, .item-chip.workspace { background: #eef2f7; }
+.item-chip.muted-chip { color: var(--muted); }
+.item-chip.bad { border-color: #f0a8a0; color: var(--bad); }
+.item-chip.warn { color: var(--warn); }
+.item-meta-sep { color: var(--line); }
+.item-meta-text.bad { color: var(--bad); font-weight: 600; }
+.item-meta-text.ok { color: var(--ok); }
+.item-meta-text.warn, .item-meta-text.stage-open { color: var(--warn); }
+.item-source { color: var(--muted); font-family: monospace; }
+
+/* D6: set fields in a two-column grid, inherited scalars in one line. */
+.fields { display: block; margin-bottom: 12px; }
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; }
+.field-cell { min-width: 0; }
+.field-name { display: block; margin-bottom: 1px; font-size: 11px; color: var(--muted); }
+.field-value .field-edit { width: 100%; }
+.field-readonly { overflow-wrap: anywhere; }
+.inherited-line { padding-top: 4px; font-size: 12px; color: var(--muted); }
+.inherited-name { margin-left: 2px; }
+.inherited-value { font-weight: 500; color: #33404c; }
+.field-override { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+
+/* D7: one bar, stuck to the bottom of the scrolling item pane, only while
+   the draft is dirty, with Save as the only primary button. */
+/* The pane's 12 px padding is the gap under a sticky child; the negative
+   bottom inset and margin cancel it so the bar is flush with the pane floor
+   and its own edges line up with the pane's sides. */
+.savebar { position: sticky; bottom: -12px; z-index: 5; display: flex; align-items: center; gap: 10px; margin: 0 -12px -12px; padding: 8px 12px; border-top: 1px solid var(--line); background: #fff8dc; }
+.savebar[hidden] { display: none; }
+.savebar .edit-status { flex: 1; }
+.savebar .btn.primary:not(:disabled) { border-color: var(--accent); background: var(--accent); color: #fff; }
+.savebar .btn.primary:disabled { opacity: .6; }

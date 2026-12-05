@@ -16,14 +16,19 @@ and what the editor refuses to save.
 
 The launch URL from `refdes serve` opens the site; the editor lives at
 `/edit/` on the same port. The item view is one page — a form for the open
-item, with the body textarea, the formatting bar above it, and the Save /
-Discard controls below it. The filters and the item list share one left
-column: a search box on top, then one scope row, then a scrolling list. The
-scope row reads `In [any workspace ▾] ▸ [any board ▾] ▸ [any type ▾]`. Each
-dropdown lists its values with counts; the workspace and board levels are
-hidden when the project has at most one non-null value for them (a project
-without workspaces starts at the board, a single-board project shows only the
-type). Changing a level clears
+item. Its compact header is `ID — title` with the **Navis** button beside it,
+followed by one metadata line (type and board chips, stage, check,
+`file:line`, and the import/seal state). Fields set on the item are a
+two-column grid; fields whose value is only inherited are folded into one
+`Inherited: owner … · status … — override` line, and **override** turns them
+back into the same controls. The body textarea and its formatting bar follow,
+and one **Save** bar sticks to the bottom of the item pane while anything is
+unsaved. The filters and the item list share one left column: a search box on
+top, then one scope row, then a scrolling list. The scope row reads `In [any
+workspace ▾] ▸ [any board ▾] ▸ [any type ▾]`. Each dropdown lists its values
+with counts; the workspace and board levels are hidden when the project has at
+most one non-null value for them (a project without workspaces starts at the
+board, a single-board project shows only the type). Changing a level clears
 lower levels that no longer exist under it, and **clear** resets all three;
 the choices are the same `workspace`, `board` and `type` URL filters as
 before. Items with no workspace or board have no filter value, so their count
@@ -144,9 +149,10 @@ blocked: the edit would leave 1 error(s): inline calc name := 0 | V:
 stored result missing; write '= <quantity>'
 ```
 
-for the span, with the offending line listed. The status stays `unsaved`,
-the file on disk keeps its old bytes, and filling in the name (and, for the
-span, a stored result `= <value>`) makes the save go through.
+for the span, with the offending line listed. The Save bar stays visible
+with its `Unsaved: …` line, the file on disk keeps its old bytes, and filling
+in the name (and, for the span, a stored result `= <value>`) makes the save go
+through.
 
 ## Live calc results
 
@@ -180,9 +186,12 @@ you press **Save**.
 
 ## Navis panel
 
-The editor has a Navis panel: a fixed **Navis (N)** button at
-the top-right of the window (N = the number of active markers) opens a
-list of the active Navis — short key, the source item's id as a link to
+The editor has a Navis panel: a **Navis (N)** button in the item header,
+right-aligned beside the title (N = the number of active markers). With no
+item open — the **New item** form, the empty selection, or a failed item
+fetch — the button falls back to its old fixed top-right spot so the panel
+stays reachable. It opens a list of the active Navis — short key, the
+source item's id as a link to
 that item in the editor, and the marker text — plus a **Show all (N)**
 disclosure that also lists the archived ones. An archived row is tagged
 `[archived]` and shows the text as snapshotted when it was archived; a
@@ -243,15 +252,19 @@ corrupted stored value falls back to the defaults.
 
 ## Draft, save, discard
 
-The status beside Save reads `saved` or `unsaved`. Everything you type,
-click, or insert accumulates as a draft; **Save** writes it through the
-server (one save per item, per edit you made) and the status returns to
-`saved`. A draft survives a page reload — it is kept in the browser tab's
-session — and **Discard** restores the saved text. The moment the form
-becomes dirty it records the file revision it opened on, so a rebuild
-started by someone else meets a conflict screen on your next Save instead
-of overwriting their change; a form you have not touched follows the file
-and adopts each new revision.
+Everything you type, click, or insert accumulates as a draft. While the
+draft is clean the Save bar is hidden; the moment it is dirty one bar appears,
+stuck to the bottom of the item pane, listing what is unsaved — for example
+`Unsaved: 2 fields, body, 1 link change` — with **Discard** and **Save**
+(Save is the only primary button in that bar). **Save** writes it through the server
+(one save per item, per edit you made) and the bar disappears. A draft
+survives a page reload — it is kept in the browser tab's session — and
+**Discard** restores the saved text. Drafts are per item: switching to
+another item keeps this one's draft and shows the bar again when you return.
+The moment the form becomes dirty it records the file revision it opened on,
+so a rebuild started by someone else meets a conflict screen on your next
+Save instead of overwriting their change; a form you have not touched follows
+the file and adopts each new revision.
 
 Saves are refused, with the reason shown in the editor, when the project is
 [sealed or imported](design-log.md), when the file changed on disk
@@ -344,3 +357,11 @@ instance: the button set and shortcuts, insert/selection/placeholder
 behaviour and native-undo single-step insertions, the picker, the skeleton
 save gate, live-calc autofill and Fill, the font round-trip, and the
 read-only rendering of a sealed entry.
+
+The compact header, the inherited line with **override**, and the sticky Save
+bar (D5-D7) were checked on 2026-12-05 in headless Chromium against a live
+`refdes serve --no-write` at 1400 px: the header and metadata line, a field
+edit, a body edit and a link add each showing the right unsaved line, Save
+succeeding and the bar disappearing, and Discard restoring the saved text.
+Node tests (`tests/test_editor_compact_header.py`) cover the same states and
+the per-item draft across an item switch.
