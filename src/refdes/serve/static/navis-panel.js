@@ -29,9 +29,18 @@ import { icon } from './icons.js';
 // item.js calls navisToggle() to re-parent the one toggle into each header it
 // renders (a re-render clears the header, so the node is moved again).
 let mountedToggle = null;
+let mountedRoot = null;
 
 export function navisToggle() {
   return mountedToggle;
+}
+
+// Re-home the toggle to the body app.js mounted it on. The item header owns it
+// while an item is rendered; the create form, the empty selection and a failed
+// fetch have no header, so those paths call this and the old fixed top-right
+// placement (style.css `.navis-toggle`) takes over again.
+export function homeNavisToggle() {
+  if (mountedToggle && mountedRoot) mountedRoot.appendChild(mountedToggle);
 }
 
 const CHANGED_NOTE = 'marker text has changed since archived';
@@ -313,6 +322,7 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
   label();
   refresh();
   mountedToggle = toggle;
+  mountedRoot = root;
   root.appendChild(toggle);
   root.appendChild(panel);
 }

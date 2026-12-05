@@ -79,3 +79,18 @@ Grepped `docs/browser-editor.md` for header/Navis/Save claims; updated
 "Opening an item", the Navis button location, "Draft, save, discard", and
 "Where it is verified". Added
 `changelog.d/editor-compact-header.changed.md`.
+
+## Review round 1 fixes
+
+- D7 in the design doc now says drafts are kept per item and switching is
+  allowed; the refusal is only the future fallback.
+- Navis fallback: `navis-panel.js` keeps the mount root and exports
+  `homeNavisToggle()`; app.js calls it on the create and empty-selection
+  branches, item.js before every detail-pane clear (including the failed
+  fetch). The toggle returns to its fixed top-right spot, and the panel still
+  opens. Chromium: item → #/new → empty selection → failed fetch → item, all
+  reachable (7/7); harness covers the same plus an app.js wiring assertion.
+- "Save is the only primary button" scoped to the bar in docs and changelog.
+- Override now focuses the first revealed input, and `openOverrides`
+  (module-level, per handle) keeps an override open across a re-render before
+  any value is typed (harness covers both).

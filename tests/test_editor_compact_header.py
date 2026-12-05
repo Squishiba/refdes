@@ -279,8 +279,12 @@ const ITEM_B = item('REQ-002', {
 });
 
 let posts = [];
+let failHandle = null;
 globalThis.fetch = async (path, init) => {
   const p = String(path);
+  if (failHandle && p.includes(`/api/item/${failHandle}`)) {
+    return { ok: false, status: 500, statusText: 'boom', json: async () => ({ error: 'boom' }) };
+  }
   let payload = {};
   if (p.includes('/edit')) {
     posts.push(init && init.body ? JSON.parse(init.body) : null);
@@ -300,7 +304,7 @@ globalThis.fetch = async (path, init) => {
 };
 
 const { renderItem } = await import(url('item.js'));
-const { mountNavisPanel } = await import(url('navis-panel.js'));
+const { mountNavisPanel, homeNavisToggle } = await import(url('navis-panel.js'));
 const drafts = await import(url('drafts.js'));
 
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -353,6 +357,15 @@ results.override = {
   statusControl: Boolean(attrValue(container, 'data-edit-key', 'field:status')),
   ownerValue: attrValue(container, 'data-edit-key', 'field:owner').value,
   statusTag: attrValue(container, 'data-edit-key', 'field:status').tagName,
+  focus: document.activeElement ? document.activeElement.getAttribute('data-edit-key') : null,
+};
+
+// The override stays open across a re-render even before a value is typed.
+await renderItem(container, 'REQ-001');
+await tick(30);
+results.overrideRerender = {
+  lineGone: find(container, 'inherited-line') === null,
+  ownerControl: Boolean(attrValue(container, 'data-edit-key', 'field:owner')),
 };
 
 // Clean form: the bar exists but is hidden and Save is disabled.
@@ -435,6 +448,36 @@ results.switching = {
 };
 drafts.clearDraft('REQ-001');
 
+// No item header: the create/empty views and a failed fetch home the toggle to
+// the body, where style.css's fixed top-right rule applies again.
+const fallback = {};
+homeNavisToggle();
+container.textContent = '';
+fallback.toggleInBody = find(document.body, 'navis-toggle') !== null;
+fallback.toggleLeftPane = find(container, 'navis-toggle') === null;
+const bodyToggle = find(document.body, 'navis-toggle');
+const panel = find(document.body, 'navis-panel');
+bodyToggle.click();
+await tick(5);
+fallback.panelOpens = panel.hidden === false;
+bodyToggle.click();
+await tick(5);
+
+// Failed fetch after a same-handle rebuild: the header is cleared, so the
+// catch must home the toggle instead of dropping it.
+await renderItem(container, 'REQ-001');
+await tick(30);
+const inHeaderBeforeFailure = find(container, 'navis-toggle') !== null;
+failHandle = 'REQ-001';
+await renderItem(container, 'REQ-001');
+await tick(30);
+failHandle = null;
+fallback.inHeaderBeforeFailure = inHeaderBeforeFailure;
+fallback.bannerShown = find(container, 'banner') !== null;
+fallback.toggleInBodyAfterFailure = find(document.body, 'navis-toggle') !== null;
+fallback.toggleLeftPaneAfterFailure = find(container, 'navis-toggle') === null;
+results.navisFallback = fallback;
+
 console.log(JSON.stringify(results));
 """
 
@@ -489,6 +532,13 @@ def test_inherited_fields_collapse_and_override_reveals_the_same_controls():
     assert override["statusControl"] is True
     assert override["ownerValue"] == "J. Bin"
     assert override["statusTag"] == "SELECT"
+    assert override["focus"] == "field:owner", (
+        f"override did not focus the first revealed input: {override['focus']!r}"
+    )
+
+    after = r["overrideRerender"]
+    assert after["lineGone"] is True, "a re-render folded the overridden fields again"
+    assert after["ownerControl"] is True, "a re-render closed an open override before typing"
 
 
 @pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
@@ -529,6 +579,34 @@ def test_switching_items_keeps_the_other_items_draft_and_does_not_refuse():
     assert r["backOnA"] == "kept across the switch"
     assert r["barHiddenBack"] is False
     assert r["textBack"] == "Unsaved: body"
+
+
+@pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
+def test_navis_stays_reachable_without_an_item_header():
+    r = _run_harness()["navisFallback"]
+    # the create form / empty selection path: home() then clear the pane
+    assert r["toggleInBody"] is True
+    assert r["toggleLeftPane"] is True
+    assert r["panelOpens"] is True, "the homed toggle no longer opens the Navis panel"
+    # a failed fetch of the item already on screen
+    assert r["inHeaderBeforeFailure"] is True
+    assert r["bannerShown"] is True
+    assert r["toggleInBodyAfterFailure"] is True
+    assert r["toggleLeftPaneAfterFailure"] is True
+
+
+def test_app_homes_the_toggle_for_the_create_and_empty_routes():
+    with open(os.path.join(STATIC, "app.js"), encoding="utf-8") as fh:
+        app = fh.read()
+    assert "homeNavisToggle" in app
+    assert "from './navis-panel.js'" in app
+    assert app.count("homeNavisToggle()") == 2, (
+        "app.js must home the Navis toggle on both the create and empty-selection routes"
+    )
+    create_at = app.index("route.name === 'create'")
+    empty_at = app.index("Select an item.")
+    assert create_at < app.index("homeNavisToggle()") < empty_at
+    assert app.index("homeNavisToggle()", app.index("homeNavisToggle()") + 1) < empty_at
 
 
 def test_the_item_header_stylesheet_is_linked_after_style():

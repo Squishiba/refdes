@@ -6,4 +6,4 @@
   **override** turns them into the same controls.
 - One Save bar sticks to the bottom of the item pane and appears only while a
   field, the body, or a link change is unsaved, naming what is pending; Save is
-  the only primary button. Drafts stay per item when you switch items.
+  the only primary button in that bar. Drafts stay per item when you switch items.

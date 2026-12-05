@@ -9,11 +9,17 @@
 import { api } from './api.js';
 import { createEditor } from './editor.js';
 import { getDraft } from './drafts.js';
-import { navisToggle } from './navis-panel.js';
+import { navisToggle, homeNavisToggle } from './navis-panel.js';
 import { captureFocus, collectControls, restoreFocus } from './update.js';
 import { el } from './dom.js';
 
 const STAGES = ['open', 'addressed', 'claimed', 'satisfied', 'verified'];
+
+// Inherited fields the author has opened with "override" in this page session,
+// per item handle. It is deliberately not part of the draft (clicking override
+// writes nothing), so a rebuild or a switch that re-renders the fields keeps
+// the inputs open even before a value is typed.
+const openOverrides = new Map();
 
 function section(title) {
   const s = el('section', 'detail-block');
@@ -30,10 +36,12 @@ function section(title) {
 function fieldArea(item, handle, editor, controls) {
   const editInfo = (item.edit && item.edit.fields) || {};
   const inherited = new Set(item.inherited_fields || []);
-  // An inherited field the author has already typed into (or overridden in
-  // this view) stays an input: the draft is the record that it was overridden,
-  // so a revision-triggered re-render keeps the control visible.
-  const overridden = new Set(Object.keys(getDraft(handle).fields));
+  // An inherited field stays an input when the author has typed into it (the
+  // draft records that) or has opened it with "override" (openOverrides keeps
+  // that across re-renders, before any value is entered).
+  if (!openOverrides.has(handle)) openOverrides.set(handle, new Set());
+  const keptOpen = openOverrides.get(handle);
+  const overridden = new Set([...Object.keys(getDraft(handle).fields), ...keptOpen]);
 
   function cell(name, value) {
     const info = editInfo[name];
@@ -69,11 +77,25 @@ function fieldArea(item, handle, editor, controls) {
     override.type = 'button';
     override.setAttribute('title', 'Set these fields on the item instead of inheriting them');
     override.addEventListener('click', () => {
-      for (const [name] of names) overridden.add(name);
+      for (const [name] of names) {
+        overridden.add(name);
+        keptOpen.add(name);
+      }
       render();
+      focusField(names[0][0]);
     });
     line.appendChild(override);
     return line;
+  }
+
+  function focusField(name) {
+    const key = `field:${name}`;
+    for (const node of wrap.querySelectorAll('[data-edit-key]')) {
+      if (node.getAttribute('data-edit-key') === key) {
+        node.focus();
+        return;
+      }
+    }
   }
 
   function render() {
@@ -189,6 +211,7 @@ export async function renderItem(container, handle) {
   // different item, still shows the loading line.
   if (container.dataset.renderedHandle !== handle || !container.firstChild) {
     destroyLiveCalc(container);
+    homeNavisToggle(); // the old header is about to go: keep Navis reachable
     container.textContent = '';
     container.appendChild(el('p', 'muted', 'Loading item…'));
   }
@@ -197,6 +220,7 @@ export async function renderItem(container, handle) {
     item = await api(`/api/item/${encodeURIComponent(handle)}`);
   } catch (err) {
     destroyLiveCalc(container);
+    homeNavisToggle(); // the pane becomes a banner with no header
     container.textContent = '';
     container.dataset.renderedHandle = '';
     container.appendChild(el('p', 'banner bad', `Could not load the item: ${err.message}`));
@@ -205,6 +229,7 @@ export async function renderItem(container, handle) {
   const focus = captureFocus(container);
   const controls = collectControls(container);
   destroyLiveCalc(container);
+  homeNavisToggle(); // a same-item rebuild replaces the header it sits in
   container.textContent = '';
 
   // D5's compact header: the title, the Navis toggle beside it (right-aligned
