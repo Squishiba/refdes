@@ -27,19 +27,16 @@ const AUTOFILL_KEY = 'refdes.live-calc.autofill';
 // dies with the tab: exactly the session §3.5 names. The formatting bar shares
 // this session truth (formatbar.js); one detection serves both consumers.
 const FALLBACK_KEY = 'refdes.live-calc.fallback';
-// D10's column show/hide toggle (remembered per browser).
 const COLUMN_KEY = 'refdes.live-calc.column';
 // Mirrors build.PREVIEW_SPAN_LIMIT (src/refdes/build.py); the static test
 // pins the two numbers against each other.
 const PREVIEW_SPAN_LIMIT = 200;
 
-// D10's four kinds; "not stored yet" is the missing-result parse error.
 export function statusKind(span) {
   if (span.status === 'ok' || span.status === 'stale') return span.status;
   if (span.status === 'error' && /stored result missing/i.test(span.message || '')) return 'new';
   return 'error';
 }
-// D10's summary ("4 results · 1 stale" / "none yet"); not-stored is a to-do.
 export function summaryText(rows) {
   const count = rows.length;
   if (!count) return 'none yet';
@@ -50,12 +47,10 @@ export function summaryText(rows) {
   if (errors) text += ` · ${errors} error${errors === 1 ? '' : 's'}`;
   return text;
 }
-// D10 size: default clamp(230px, 42%, 340px); drag between 200px and 60%.
 export const defaultColumnWidth = (boxWidth) => (boxWidth > 0
   ? Math.round(Math.max(230, Math.min(340, boxWidth * 0.42))) : 230);
 export const clampColumnWidth = (boxWidth, desired) => (boxWidth > 0
   ? Math.round(Math.max(200, Math.min(boxWidth * 0.6, desired))) : 200);
-// Rows sit on the visual line where their span ends; overlapping rows stack.
 export function stackRowTops(desiredTops, heights, gap = 0) {
   const tops = [];
   let floor = -Infinity;
@@ -155,7 +150,6 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   const panel = el('section', 'live-calc');
   panel.hidden = true;
 
-  // D10's strip: title, summary, toggle; item.js mounts it in the box head.
   const head = el('div', 'live-calc-headline');
   const stripTitle = el('span', 'live-calc-strip-title');
   const glyph = typeof document.createElementNS === 'function' ? icon('calc') : null;
@@ -164,19 +158,11 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   head.appendChild(stripTitle);
   const summary = el('span', 'live-calc-summary', 'none yet');
   head.appendChild(summary);
-  const columnToggle = el('button', 'live-calc-show', 'Hide');
-  columnToggle.type = 'button';
-  columnToggle.setAttribute('aria-pressed', 'true');
-  columnToggle.title = 'Show or hide the live calc column';
-  head.appendChild(columnToggle);
-
-  const header = el('div', 'live-calc-head');
   const toggle = el('input', 'live-calc-autofill');
   toggle.type = 'checkbox';
   // Session fallback (§3.5): read at construction, so every controller the
   // shell rebuilds (save, poll, item switch) starts out stood down. The
-  // checkbox shows the EFFECTIVE state, not the stored preference: it never
-  // reads ON while the session stand-down is suppressing mutation.
+  // checkbox shows the EFFECTIVE state, not the stored preference.
   let sessionFallback = readFallbackFlag();
   toggle.checked = readAutofillPref() && !sessionFallback;
   toggle.addEventListener('change', () => {
@@ -186,8 +172,13 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   });
   const toggleLabel = el('label', 'live-calc-toggle');
   toggleLabel.appendChild(toggle);
-  toggleLabel.appendChild(el('span', null, 'update results while I type'));
-  header.appendChild(toggleLabel);
+  toggleLabel.appendChild(el('span', null, 'auto-fill'));
+  head.appendChild(toggleLabel);
+  const columnToggle = el('button', 'live-calc-show', 'Hide');
+  columnToggle.type = 'button';
+  columnToggle.setAttribute('aria-pressed', 'true');
+  columnToggle.title = 'Show or hide the live calc column';
+  head.appendChild(columnToggle);
 
   const empty = el('div', 'live-calc-empty');
   empty.appendChild(el('p', null, 'Calc results appear here, level with the line they belong to.'));
@@ -202,31 +193,25 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   divider.title = 'Drag to resize the calc column';
 
   const rowsBox = el('div', 'live-calc-rows');
-  // Rows start at the column top so measured offsets match (D10).
   panel.appendChild(rowsBox);
-  panel.appendChild(header);
 
+  const notes = el('div', 'live-calc-notes');
   const footer = el('p', 'live-calc-note muted');
   footer.hidden = true;
-  panel.appendChild(footer);
-
+  notes.appendChild(footer);
   // The Case B line (§3.5): insertText has proven to fail in this session,
   // so every fill is a .value splice and native undo may not cover it.
   const undoWarn = el('p', 'live-calc-note warn', 'native undo may not cover these fills');
   undoWarn.hidden = true;
-  panel.appendChild(undoWarn);
-
-  // The session stand-down line (§3.5): shown whenever auto-fill is off
-  // for the session, at construction too -- a rebuilt controller says so
-  // before its first response, because the state is the session's, not
-  // this panel's.
+  notes.appendChild(undoWarn);
+  // The session stand-down line (§3.5), shown whenever auto-fill is off.
   const sessionOff = el(
     'p',
     'live-calc-note warn',
     'auto-fill is off for this session (undo is unavailable here); Fill still works',
   );
   sessionOff.hidden = !sessionFallback;
-  panel.appendChild(sessionOff);
+  notes.appendChild(sessionOff);
 
   let area = null;
   let destroyed = false;
@@ -435,6 +420,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
       if (span.message && kind !== 'ok') {
         const diagKind = kind === 'stale' ? 'warning' : kind === 'new' ? 'info' : 'error';
         line.appendChild(el('span', `diag diag-${diagKind}`, span.message));
+        line.title = span.message;
       }
       // Fill rides stale rows with a result slot only (§3.5): the checker's
       // own verdict makes that the safe scope; ok rows are display-only.
@@ -636,8 +622,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     return 'splice';
   }
 
-  // Typing re-requests the verdict (debounced) and re-places the visible
-  // rows against the text as it now wraps (D10: recompute on input).
+  // Typing re-requests the verdict (debounced) and re-places the rows.
   const scheduleFromInput = () => {
     schedule();
     recompute();
@@ -658,6 +643,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     head,
     empty,
     divider,
+    notes,
     bindLayout,
     // Bind once per textarea and re-arm on bodyControl (§3.8): a re-render
     // carries the node over, so a new editor instance takes it from the old

@@ -305,6 +305,7 @@ export async function renderItem(container, handle) {
       cols.appendChild(column);
       box.appendChild(cols);
       body.appendChild(box);
+      if (liveCalc.notes) body.appendChild(liveCalc.notes);
       liveCalc.bindLayout({ box, source, column, area: bodyArea });
     } else {
       body.appendChild(bodyArea);

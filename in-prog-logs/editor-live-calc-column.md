@@ -1,8 +1,7 @@
 # editor-live-calc-column (W6 / D10)
 
-Status: done; round-1 review fixes applied, awaiting CI. Live calc results
-now sit in a column beside the
-body text, Calcpad-style, built on the real `POST /api/item/<ref>/calc`
+Status: done; review fixes applied, CI green. Live calc results now sit in a
+column beside the body text, Calcpad-style, built on the real `POST /api/item/<ref>/calc`
 payload and the real `live-calc.js` controller (no mockup evaluator/sample
 data was ported).
 
@@ -58,21 +57,18 @@ data was ported).
 
 ## Review
 
-Round 1 kept the strip toggle (the orchestrator's call, now disclosed) and
-otherwise pinned same-line stacking by the rendered row height, added the
-font-change recompute, ellipsized the summary at minimum width, styled the
-new chip, hardened the drag end, and fixed the remaining stale docs. Round 2
-re-asserted `[hidden]` after the column's `display:flex` (so the empty state
-hides the rows/footer), made the rows copy the textarea's computed font,
-added D10's calculator icon, kept the last placement (freeze) while the text
-differs from the snapshot the rows came from, built the empty hint's example as a `<code>`
-element, and restored main's stylesheet order with `livecalc.css` last.
+Round 1 moved the toggle into the strip per the orchestrator, pinned
+same-line stacking, and fixed the docs. Round 2 re-asserted `[hidden]`, made
+the rows follow the body font, added the calculator icon and the `<code>`
+example, and froze rows while stale. Round 3 moved the autofill control to
+the strip and the notes under the box so the rows track spans the full
+textarea.
 
 ## Difficulties / notes
 
-- Absolute row alignment needed the rows track to start at the column top;
-  the autofill control was moved below the track as a footer so the first
-  visual line is not offset by a header.
+- Absolute row alignment needs the rows track to start at the column top and
+  span the full textarea; the autofill control and notes live outside the
+  column (strip and under the box) so nothing shrinks the track.
 - The PR-size gate counts every added `src/` line, including CSS; the
   final total is 348 (budget 350), which drove the compact stylesheet and
   helper style.

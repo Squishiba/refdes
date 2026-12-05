@@ -481,3 +481,23 @@ def test_the_column_respects_the_hidden_attribute():
         "livecalc.css must re-assert [hidden] after its .body-box .live-calc "
         "display:flex rule"
     )
+
+
+def test_the_rows_track_owns_the_whole_column():
+    """The results track must span the textarea's full height: nothing
+    flex:none may share its column. The autofill control lives in the strip
+    and the notes under the body box, not appended to the panel."""
+    with open(os.path.join(STATIC, "live-calc.js"), encoding="utf-8") as fh:
+        js = fh.read()
+    assert js.count("panel.appendChild(") == 1, (
+        "only the rows track may be appended to the results panel"
+    )
+    assert "panel.appendChild(rowsBox)" in js
+    for stray in ("panel.appendChild(header)", "panel.appendChild(footer)",
+                  "panel.appendChild(undoWarn)", "panel.appendChild(sessionOff)"):
+        assert stray not in js, f"a fixed footer still shares the column: {stray}"
+    with open(os.path.join(STATIC, "item.js"), encoding="utf-8") as fh:
+        item = fh.read()
+    assert "body.appendChild(liveCalc.notes)" in item, (
+        "the notes must be mounted under the body box, not inside the column"
+    )
