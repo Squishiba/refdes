@@ -1,0 +1,18 @@
+/* W8a (design D12): the body hover cards. Fixed so a card can sit beside a
+   span the see-through textarea covers; hidden is the attribute, so no display
+   rule here may override it. */
+.hovercard { position: fixed; z-index: 30; width: 330px; box-sizing: border-box; background: #fff; border: 1px solid var(--line, #d7dde4); border-radius: 8px; box-shadow: 0 8px 24px #0003; padding: 10px 12px; font-size: 13px; }
+.hovercard-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.hovercard-id { font-weight: 700; font-size: 14px; }
+.hovercard-kind { font-size: 11px; color: var(--muted, #8a94a0); text-transform: uppercase; letter-spacing: 0.04em; }
+.hovercard-chip { font-size: 11px; border: 1px solid var(--line, #d7dde4); border-radius: 9px; padding: 0 7px; color: #33404c; }
+.hovercard-title { margin: 6px 0 8px; color: #33404c; line-height: 1.4; }
+.hovercard-address { margin: 6px 0; font-family: ui-monospace, monospace; font-size: 12.5px; color: #123b7a; white-space: pre-wrap; word-break: break-all; }
+.hovercard-meta { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted, #8a94a0); }
+.hovercard-dot { width: 7px; height: 7px; border-radius: 50%; background: #c4cbd3; flex: none; }
+.hovercard-dot.bad { background: var(--bad, #b3261e); }
+.hovercard-dot.warn { background: #d4a72c; }
+.hovercard-bad { color: var(--bad, #b3261e); font-weight: 600; margin-top: 6px; }
+.hovercard-foot { margin-top: 9px; padding-top: 8px; border-top: 1px solid #eef0f3; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted, #8a94a0); }
+.hovercard kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line, #d7dde4); border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; background: #f6f8fa; color: #1c2630; }
+.hovercard-open { color: #1f6feb; }

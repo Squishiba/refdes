@@ -89,6 +89,27 @@ textarea's, so the live calc rows keep their level. A read-only body (a
 sealed item) stays a plain `<pre>`. A body that ends in a newline shows that
 last empty line.
 
+## Hover cards
+
+The copy is inert — the see-through textarea receives every pointer event — so
+a hover is hit-tested against the token spans' own client rects, including each
+rect of a wrapped reference. Hovering a `[[ID]]` reference for a quarter of a
+second opens a card with the id, its type and board (when set), the full title,
+a status dot (red for a failing check, amber for an open item), the stage and
+check, an **Open** link, and the hint *Ctrl/⌘ + click to open*. The fields come
+from the rows the id list already fetched, never a request per hover. An id no
+item has says *No item with this id in the project.* only once that list has
+loaded complete; before it loads, or after a truncated answer, no unknown card
+is shown, and a `fig:`/`cite:` namespace is not an item and gets no card.
+
+Hovering a `[text](url)` link shows the address. **Ctrl/⌘ + click** on a
+reference opens that item as a hash link — a plain click only places the caret,
+and a drag still selects text — while on a link it opens a new tab with
+`noopener`, but only for `http`, `https` and `mailto`; any other address
+(`javascript:`, `data:`, a bare path) is shown with no open action. Cards close
+on scroll, on **Escape**, on typing, and when the pointer leaves both the span
+and the card; a card does not survive the item view being replaced.
+
 ## Formatting buttons
 
 The bar sits directly above the body textarea. Twelve buttons cover the
@@ -456,3 +477,17 @@ text surviving a revision-triggered re-render, and a saved add and a saved
 removal in the item file. Node tests
 (`tests/test_editor_link_editor.py`) cover the same states plus the
 eight-result cap, the handle-not-composite rule and the truncated-page notice.
+
+The reference and web-link hover cards (D12, first half of W8) were checked on
+2026-12-07 in headless Chromium against `refdes serve --no-write` on a scratch
+project at 1400 px: a reference card after the quarter-second delay, the same
+card for a reference wrapped over seven client rects, an unknown id's card, and
+web-link cards for `http(s)`/`mailto` (address plus hint) and `javascript:` (no
+open action). Ctrl+click opened the item as a hash change and Cmd+click did the
+same; a plain click only placed the caret; dragging across a reference selected
+text and did not navigate. The card closed on Escape, on a textarea scroll and
+on typing. Node tests (`tests/test_editor_hover_cards.py`) cover the same
+states plus the close-on-leave timers, the destroy-on-replace path, and no
+request per hover. The mockup's link cards show the click hint even for an
+unopenable address and fake the open with a toast; this build shows no hint
+there and really opens a tab.

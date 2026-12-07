@@ -11,7 +11,11 @@ case so each starts with no ids loaded:
   unknown;
 - a rebuild refetches, keeping the old set until the new one lands;
 - a stale response that resolves after a newer request is ignored;
-- a malformed or failed response is retried on the next mount, not latched.
+- a malformed or failed response is retried on the next mount, not latched;
+- a failed *forced* refetch on rebuild is retried on the next mount even
+  though the old set is still loaded (review of #516);
+- `REF_RE` accepts only what the server's `EXPLICIT_REF_RE` accepts, plus the
+  composite `ID@key` extension (review of #516).
 """
 
 from __future__ import annotations
@@ -338,6 +342,43 @@ await (async () => {
   results.failedRetry = badTexts(innerOf(second));
 })();
 
+// -- server grammar: a shape the server rejects must not paint as a reference.
+//    The one deliberate extension is a composite ID@key (docs/design/keys.md).
+await (async () => {
+  const { mod } = await fresh();
+  const refsOf = (line) => mod.tokenize(line)
+    .filter((t) => t.cls.split(' ').includes('hl-ref'))
+    .map((t) => t.text);
+  results.refGrammar = {
+    bracketLabel: refsOf('[[A-1|a]b]]'),        // ']' in a label: server rejects
+    leadingAt: refsOf('[[@K]]'),                // no display half
+    trailingAt: refsOf('[[A-1@]]'),             // no key half
+    doubleAt: refsOf('[[A@@K]]'),
+    composite: refsOf('[[A-1@k1]]'),            // the kept extension
+    plain: refsOf('[[A-1]]'),
+  };
+})();
+
+// -- a failed forced refetch on rebuild is retried on the next mount even
+//    though the old set is still loaded (red-first against the short-circuit)
+await (async () => {
+  const { mod, win } = await fresh();
+  itemsQueue = [{ items: [{ id: 'NEW-1' }], total: 1 }];
+  const first = areaWith('[[NEW-1]]');
+  mod.mountHighlight(first);
+  await flush();
+  itemsQueue = ['THROW'];
+  win.dispatchEvent({ type: 'refdes:rebuilt' });   // forced refetch fails
+  await flush();
+  first._refdesHighlight.detach();
+  itemsQueue = [{ items: [{ id: 'NEW-1' }, { id: 'NEW-2' }], total: 2 }];
+  const second = areaWith('[[NEW-1]] [[NEW-2]]');
+  mod.mountHighlight(second);
+  results.forcedRetryBefore = badTexts(innerOf(second)); // old set: NEW-2 red
+  await flush();
+  results.forcedRetryAfter = badTexts(innerOf(second));  // retried: NEW-2 blue
+})();
+
 results.itemCalls = itemCalls;
 console.log(JSON.stringify(results));
 """
@@ -418,6 +459,27 @@ def test_the_id_set_fetch_lifecycle(tmp_path):
     assert results["failedRetry"] == ["NOPE-1"], (
         "a failed request must be retried, not latched: " + repr(results["failedRetry"])
     )
-    assert results["itemCalls"] >= 7, (
+
+    grammar = results["refGrammar"]
+    assert grammar["bracketLabel"] == [], (
+        "a label containing ']' is not a reference the server accepts: "
+        + repr(grammar["bracketLabel"])
+    )
+    assert grammar["leadingAt"] == [] and grammar["trailingAt"] == [] and grammar["doubleAt"] == [], (
+        "only a composite DISPLAY-ID@key is a reference; a bare/broken @ is not: "
+        + repr(grammar)
+    )
+    assert grammar["composite"] == ["A-1@k1"], (
+        "the composite @ extension is kept: " + repr(grammar["composite"])
+    )
+    assert grammar["plain"] == ["A-1"], grammar["plain"]
+
+    assert results["forcedRetryBefore"] == ["NEW-2"], results["forcedRetryBefore"]
+    assert results["forcedRetryAfter"] == [], (
+        "a failed forced refetch must be retried on the next mount even when "
+        "the old set is still loaded: " + repr(results["forcedRetryAfter"])
+    )
+
+    assert results["itemCalls"] >= 8, (
         "each mount/rebuild must actually hit /api/items: " + repr(results["itemCalls"])
     )
