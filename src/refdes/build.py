@@ -493,7 +493,7 @@ def validate_items(project: Project) -> None:
                 hint = f" Did you mean {close[0]!r}?" if close else ""
                 _field_error(
                     project, item, fname,
-                    f"{fname}: {value!r} is not one of "
+                    f"{fname}: {dates.describe_value(value)} is not one of "
                     f"{', '.join(fspec.choices)}.{hint}",
                 )
             elif fspec.type == "date":
@@ -504,7 +504,8 @@ def validate_items(project: Project) -> None:
                         project,
                         item,
                         fname,
-                        f"{fname}: {value!r} is not a valid date; expected {project.date_format}",
+                        f"{fname}: {dates.describe_value(value)} is not a valid "
+                        f"date; expected {project.date_format}",
                     )
             elif fspec.type == "limit":
                 try:
@@ -531,7 +532,7 @@ def validate_items(project: Project) -> None:
                         continue
                     _field_error(
                         project, item, fname,
-                        f"{fname}[{index}]: {entry!r} is not an option -- an "
+                        f"{fname}[{index}]: {dates.describe_value(entry)} is not an option -- an "
                         f"option is a mapping with a 'name' and, optionally, "
                         f"a 'verdict' and a 'because', as in "
                         f"{fname}: [{{name: LDO, verdict: rejected, because: "
@@ -557,7 +558,7 @@ def validate_items(project: Project) -> None:
                     if not isinstance(entry, dict):
                         _field_error(
                             project, item, fname,
-                            f"{fname}[{index}]: {entry!r} is not a task -- a "
+                            f"{fname}[{index}]: {dates.describe_value(entry)} is not a task -- a "
                             f"task is a mapping with an 'id', a 'text', and a "
                             f"'state' of open, done or dropped, as in "
                             f"{fname}: [{{id: T-thermal-model, text: Model "
@@ -586,7 +587,7 @@ def validate_items(project: Project) -> None:
                         )
                         _field_error(
                             project, item, fname,
-                            f"{fname}[{index}].state: {state!r} is not one "
+                            f"{fname}[{index}].state: {dates.describe_value(state)} is not one "
                             f"of {', '.join(TASK_STATES)}.{hint}",
                         )
             elif fspec.type == "citations":
@@ -701,7 +702,7 @@ def validate_items(project: Project) -> None:
                             ) or citations_mod.page_number(str(page)) is None:
                                 _field_error(
                                     project, item, fname,
-                                    f"{fname}[{index}]: page: {page!r} is not a "
+                                    f"{fname}[{index}]: page: {dates.describe_value(page)} is not a "
                                     f"page number -- page: must be a positive "
                                     f"integer, counted from 1."
                                     f"{_page_remedy(page)}"
@@ -779,7 +780,7 @@ def validate_items(project: Project) -> None:
                         continue
                     _field_error(
                         project, item, fname,
-                        f"{fname}[{index}]: {entry!r} is not a string -- a "
+                        f"{fname}[{index}]: {dates.describe_value(entry)} is not a string -- a "
                         f"{fname} entry is a plain string, one per line, as "
                         f"in {fname}: [first, second]",
                     )

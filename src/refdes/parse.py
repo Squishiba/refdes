@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import yaml
 
+from . import dates as dates_mod
 from . import docs_url as docs_url_mod
 from .model import (
     NON_SCALAR_FIELD_TYPES,
@@ -544,7 +545,7 @@ def _link_targets(
             continue
         preview = _strip_lines(target) if isinstance(target, (dict, list)) else target
         project.error(
-            f"{key}[{index}]: {preview!r} is not a string -- a link target is "
+            f"{key}[{index}]: {dates_mod.describe_value(preview)} is not a string -- a link target is "
             f"one item id per entry, as in {key}: [ID-001, ID-002]",
             file=rel,
             line=line,
@@ -883,7 +884,7 @@ def _apply_section(
     item_type = merged.get("type")
     if item_type is not None and item_type != section_type:
         project.error(
-            f"item declares type {item_type!r} but sits inside a "
+            f"item declares type {dates_mod.describe_value(item_type)} but sits inside a "
             f"'section: {section_type}' block (opened at line {section_line}) "
             f"-- a section asserts its items' type; this one disagrees. Move "
             f"the item out of the section, or fix whichever of the two is "
@@ -997,7 +998,7 @@ def _reject_scalar_collection(
         return
     if fspec.type not in NON_SCALAR_FIELD_TYPES:
         return
-    preview = repr(value)
+    preview = dates_mod.describe_value(value)
     if len(preview) > 60:
         preview = preview[:57] + "..."
     # Say the comma part only when there is one: for `tags: power` a substring
@@ -1097,7 +1098,7 @@ def _apply_change_override(
             authored["mode"] = ON_CHANGE_LOG_OLD
         elif "mode" in override and override["mode"] not in ON_CHANGE_MODES:
             project.error(
-                f"on_change mode: {override['mode']!r} must be one of {', '.join(ON_CHANGE_MODES)}",
+                f"on_change mode: {dates_mod.describe_value(override['mode'])} must be one of {', '.join(ON_CHANGE_MODES)}",
                 file=rel,
                 line=line,
                 item_id=item.id,
@@ -1146,7 +1147,7 @@ def _apply_change_override(
                     authored.setdefault("fields", {})[fname] = ON_CHANGE_LOG_OLD
                 elif fmode not in ON_CHANGE_MODES:
                     project.error(
-                        f"on_change fields.{fname}: {fmode!r} must be one of {', '.join(ON_CHANGE_MODES)}",
+                        f"on_change fields.{fname}: {dates_mod.describe_value(fmode)} must be one of {', '.join(ON_CHANGE_MODES)}",
                         file=rel,
                         line=line,
                         item_id=item.id,
@@ -1234,7 +1235,7 @@ def _build_item(
                     )
                 else:
                     project.error(
-                        f"unknown type {type_name!r}.{_suggest(str(type_name), list(project.types))}",
+                        f"unknown type {dates_mod.describe_value(type_name)}.{_suggest(str(type_name), list(project.types))}",
                         file=rel,
                         line=line,
                     )

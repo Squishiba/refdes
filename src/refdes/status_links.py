@@ -42,6 +42,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from . import dates as dates_mod
 from .model import Item, Project
 
 
@@ -93,7 +94,7 @@ def _warn_link_without_status(
             target = stale[0]
             project.warn(
                 f"{pair.verb} {target.id or target.key}, but that item's status "
-                f"is {target.fields.get('status')!r}, not {pair.status!r} -- the "
+                f"is {dates_mod.describe_value(target.fields.get('status'))}, not {pair.status!r} -- the "
                 f"link does not move a status on its own. Set "
                 f"{target.id or target.key}'s status to {pair.status!r}, or "
                 f"remove the {pair.verb} link if it is not true.",
@@ -103,7 +104,7 @@ def _warn_link_without_status(
             )
         else:
             listed = ", ".join(
-                f"{t.id or t.key} ({t.fields.get('status')!r})" for t in stale
+                f"{t.id or t.key} ({dates_mod.describe_value(t.fields.get('status'))})" for t in stale
             )
             project.warn(
                 f"{pair.verb} {len(stale)} items whose status is not "
