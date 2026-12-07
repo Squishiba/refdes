@@ -19,6 +19,8 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -942,14 +944,20 @@ def _run_harness():
     if _NODE_RESULT is not None:
         return _NODE_RESULT
     script = HARNESS.replace("__STATIC__", json.dumps(STATIC.replace(os.sep, "/")))
-    proc = subprocess.run(
-        [NODE, "--input-type=module", "-e", script],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=NODE_TIMEOUT_S,
-        check=False,
-    )
+    # A -e command line crosses the 32k CreateProcess limit on Windows once
+    # the scenarios grow; a file on disk has no such limit (the live-calc
+    # harness already runs this way).
+    with tempfile.TemporaryDirectory() as td:
+        harness = Path(td) / "harness.mjs"
+        harness.write_text(script, encoding="utf-8")
+        proc = subprocess.run(
+            [NODE, str(harness)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=NODE_TIMEOUT_S,
+            check=False,
+        )
     assert proc.returncode == 0, f"node harness failed:\n{proc.stderr}"
     _NODE_RESULT = json.loads(proc.stdout.strip().splitlines()[-1])
     return _NODE_RESULT

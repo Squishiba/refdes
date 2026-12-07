@@ -124,3 +124,7 @@ rebuild mid-scroll) — node test only. Full JSON: `.scratch/pptr/run-w4b.json`.
   whose item.handle is `REQ-007@k9`). `.link-sum-none` uses `var(--muted)`
   like its sibling classes; a read-only item's own verbs with nothing on
   them join the `none` group (docs/changelog wording matched).
+- CI note: a Windows-only run failure on the harness (`WinError 206`,
+  CreateProcess ~32k command-line limit) — the scenarios outgrew
+  `node -e`; the harness now writes a temp `.mjs` and runs the file, as
+  the live-calc harness already does.
