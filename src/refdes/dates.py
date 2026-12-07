@@ -46,6 +46,22 @@ def _value_pattern(date_format: str) -> re.Pattern[str]:
     )
 
 
+def describe_value(value: object) -> str:
+    """Render a YAML-sourced field value for a diagnostic message.
+
+    YAML resolves an unquoted ISO date (`2026-01-05`, and a timestamp) to a
+    `date`/`datetime` in *every* field, not only a `date`-typed one, so any
+    message that formatted the value with `!r` told the author
+    `datetime.date(2026, 1, 5) is not a valid date` -- a Python constructor
+    call, not the text they typed. A date/datetime renders here as its plain
+    ISO text; everything else keeps `repr`, so a string stays quoted exactly
+    as it reads today.
+    """
+    if isinstance(value, date):  # datetime is a date subclass
+        return value.isoformat()
+    return repr(value)
+
+
 def format_date(value: date, date_format: str) -> str:
     """Render one calendar date in the project's configured format -- the
     write-side counterpart of `parse_date`, so a date the tool creates (a new
