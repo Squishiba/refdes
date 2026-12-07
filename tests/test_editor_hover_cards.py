@@ -227,7 +227,10 @@ await (async () => {
   const callsBefore = itemCalls;
   move(area, 120, 60);
   results.beforeDelay = cardOf().hidden;
-  await sleep(300);
+  await sleep(150);
+  results.beforeQuarter = cardOf().hidden; // still down before 250 ms
+  await sleep(170);                        // ~320 ms total
+  results.afterQuarter = !cardOf().hidden;
   const card = cardOf();
   results.refCard = {
     shown: !card.hidden,
@@ -238,6 +241,23 @@ await (async () => {
     fetchedOnHover: itemCalls - callsBefore,
     inBody: globalThis.document.body.children.includes(card),
   };
+})();
+
+// -- an open item with no failing check paints the amber (warn) dot
+await (async () => {
+  const { mod } = await fresh();
+  itemsQueue = [{
+    items: [{ id: 'OPEN-1', handle: 'h-open', type: 'requirement', title: 'Open item', stage: 'open', check: 'none' }],
+    total: 1,
+  }];
+  const area = areaWith('[[OPEN-1]]');
+  mod.mountHighlight(area);
+  await flush();
+  const sp = spanFor(innerOf(area), 'ref');
+  sp.rects = [R(10, 10, 80, 28)];
+  move(area, 20, 20);
+  await sleep(300);
+  results.warnDot = byClass(cardOf(), 'hovercard-dot').map((n) => n.className);
 })();
 
 // -- unknown ids: a full answer says "no item"; unloaded or truncated stays
@@ -372,6 +392,24 @@ await (async () => {
   results.unknownCtrl = { hash: globalThis.location.hash, prevented: ev.defaultPrevented };
 })();
 
+// -- placement with real card dimensions: a span at the right/bottom edge is
+//    clamped horizontally and the card flips above it
+await (async () => {
+  const { mod } = await fresh();
+  itemsQueue = [{ items: [ROW], total: 1 }];
+  const area = areaWith('[[REQ-1]]');
+  mod.mountHighlight(area);
+  await flush();
+  const card = cardOf();
+  card.offsetWidth = 330;
+  card.offsetHeight = 140;
+  const sp = spanFor(innerOf(area), 'ref');
+  sp.rects = [R(1300, 820, 1380, 838)];
+  move(area, 1340, 830);
+  await sleep(300);
+  results.placement = { left: card.style.left, top: card.style.top, shown: !card.hidden };
+})();
+
 // -- a wrapped reference is hit on every one of its client rects
 await (async () => {
   const { mod } = await fresh();
@@ -395,36 +433,41 @@ await (async () => {
   await flush();
   const sp = spanFor(innerOf(area), 'ref');
   sp.rects = [R(10, 10, 80, 28)];
-  const show = async () => { move(area, 20, 20); await sleep(300); };
+  // hide() does not clear `last`, so a later move within the same span is a
+  // deliberate no-op. To arm the next rule, leave the span, wait out the hide
+  // grace, come back, and wait out the show delay -- then prove it is up.
+  const show = async () => { move(area, 200, 200); await sleep(260); move(area, 20, 20); await sleep(300); };
+  const up = () => (cardOf() ? !cardOf().hidden : false);
+  const down = () => (cardOf() ? cardOf().hidden : true);
 
-  await show();
+  await show(); results.escapeShown = up();
   win.dispatchEvent({ type: 'keydown', key: 'Escape' });
-  results.closeEscape = cardOf().hidden;
+  results.closeEscape = down();
 
-  await show();
+  await show(); results.scrollShown = up();
   area.dispatch('scroll');
-  results.closeScroll = cardOf().hidden;
+  results.closeScroll = down();
 
-  await show();
+  await show(); results.inputShown = up();
   area.dispatch('input');
-  results.closeInput = cardOf().hidden;
+  results.closeInput = down();
 
-  await show();
+  await show(); results.leaveShown = up();
   area.dispatch('mouseleave');
   await sleep(260);
-  results.closeLeave = cardOf().hidden;
+  results.closeLeave = down();
 
   // leaving the span but entering the card keeps it; leaving the card closes
-  await show();
+  await show(); results.heldShown = up();
   area.dispatch('mouseleave');
   cardOf().dispatch('mouseenter');
   await sleep(260);
-  results.heldOverCard = !cardOf().hidden;
+  results.heldOverCard = up();
   cardOf().dispatch('mouseleave');
   await sleep(260);
-  results.closedAfterCardLeave = cardOf().hidden;
+  results.closedAfterCardLeave = down();
 
-  await show();
+  await show(); results.destroyShown = up();
   area._refdesHighlight.detach();
   results.destroyed = cardOf() === null;
 })();
@@ -554,8 +597,10 @@ def run_harness(tmp_path):
         timeout=NODE_TIMEOUT_S,
         check=False,
     )
+    out = proc.stdout.strip()
     assert proc.returncode == 0, f"node harness failed:\n{proc.stderr}"
-    return json.loads(proc.stdout.strip().splitlines()[-1])
+    assert out, f"node harness produced no output:\n{proc.stderr}"
+    return json.loads(out.splitlines()[-1])
 
 
 @pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
@@ -563,12 +608,20 @@ def test_reference_and_link_hover_cards(tmp_path):
     results = run_harness(tmp_path)
 
     assert results["beforeDelay"] is True, "no card until the quarter-second delay"
+    assert results["beforeQuarter"] is True, "the card is still down at ~150 ms (delay is ~250 ms)"
+    assert results["afterQuarter"] is True, "the card is up once the quarter second passes"
     card = results["refCard"]
     assert card["shown"] is True, "hovering a reference shows its card"
     for part in ("REQ-1", "requirement", "power-board", "The full title", "stage: open", "check: fail"):
         assert part in card["text"], f"the reference card shows {part!r}: {card['text']!r}"
+    assert "Ctrl/" in card["text"] and "+ click to open" in card["text"], (
+        "the footer keeps D12's Ctrl/⌘ + click to open wording: " + repr(card["text"])
+    )
     assert any(cls.split()[-1] == "bad" for cls in card["dot"]), (
         "a failing check paints the status dot red: " + repr(card["dot"])
+    )
+    assert any(cls.split()[-1] == "warn" for cls in results["warnDot"]), (
+        "an open item with no failing check paints the dot amber: " + repr(results["warnDot"])
     )
     assert any("h-req" in href for href in card["hrefs"]), card["hrefs"]
     assert card["kbds"] == ["Ctrl", "\u2318"], card["kbds"]
@@ -600,6 +653,12 @@ def test_reference_and_link_hover_cards(tmp_path):
         ["mailto:a@b.test", "_blank", "noopener"],
     ], opens["calls"]
     assert opens["prevented"] == [True, True, False, False], opens["prevented"]
+    assert opens["hiddenAfter"] is True, "an open action hides the card"
+
+    assert results["placement"] == {"left": "1062px", "top": "674px", "shown": True}, (
+        "the card is clamped inside the viewport and flips above an edge span: "
+        + repr(results["placement"])
+    )
 
     assert results["plainClick"]["hash"] == "#/items/OLD", "a plain click only places the caret"
     assert results["plainClick"]["prevented"] is False
@@ -612,6 +671,10 @@ def test_reference_and_link_hover_cards(tmp_path):
     assert results["wrapped"]["shown"] is True, "a wrapped span is hit on its later rects"
     assert "REQ-1" in results["wrapped"]["text"]
 
+    for key in (
+        "escapeShown", "scrollShown", "inputShown", "leaveShown", "heldShown", "destroyShown",
+    ):
+        assert results[key] is True, f"{key} must be visibly up before its close trigger"
     for key in ("closeEscape", "closeScroll", "closeInput", "closeLeave", "closedAfterCardLeave"):
         assert results[key] is True, f"{key} must hide the card"
     assert results["heldOverCard"] is True, "the card stays while the pointer is over it"
@@ -640,7 +703,9 @@ def test_reference_and_link_hover_cards(tmp_path):
     assert results["drag"] == {"hash": "#/items/OLD", "downPrevented": False, "movePrevented": False}, (
         "a plain drag across a reference never navigates and is never prevented"
     )
-    assert results["itemCalls"] >= 7, results["itemCalls"]
+    assert results["itemCalls"] == 16, (
+        "one id-list request per mounted body, no more: " + repr(results["itemCalls"])
+    )
 
 
 def test_the_card_is_dom_built_and_wired():
@@ -658,7 +723,7 @@ def test_the_card_is_dom_built_and_wired():
         highlight = fh.read()
     assert "from './hovercard.js'" in highlight
     assert "createHoverCard({ area, anchorAt: tokenAt, render: fillHoverCard })" in highlight
-    assert "card.destroy(); // never leave a card behind when the item view goes" in highlight
+    assert "card.destroy();" in highlight
     assert "innerHTML" not in highlight
 
     with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as fh:

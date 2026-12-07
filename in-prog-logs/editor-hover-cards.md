@@ -60,6 +60,20 @@ Status: finished; checked in headless Chromium on a scratch project.
   (and hides any old card), so W8b can clear a hover highlight.
 - The two "Fixed" bullets moved to `changelog.d/editor-hover-cards.fixed.md`.
 
+## Review round 2 (chunk 2, tests only)
+
+- The close-rule steps now re-arm between rules (miss, wait out the grace, back
+  to the span, wait out the show delay) and assert the card is visibly up
+  before each trigger. Disabling the scroll/input/leave handlers now fails the
+  test; before, the later steps were silent no-ops because `hide()` keeps
+  `last`.
+- The delay is pinned: hidden at ~150 ms and up at ~300 ms; `SHOW_MS = 1` now
+  fails.
+- Added the amber (warn) dot case, a real-dimension placement case that checks
+  the horizontal clamp and the flip above a bottom-edge span, an exact id-list
+  request count, the D12 "+ click to open" wording, and a clear "no output"
+  diagnostic; the dead `hiddenAfter` value is now asserted.
+
 ## Deliberate differences from the mockup
 
 - The mockup shows the click hint on every link and fakes the open with a
