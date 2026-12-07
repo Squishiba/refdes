@@ -7,9 +7,11 @@ modules under node with a small DOM stub. Two layers are covered:
   the real three-status server rows map onto, the one-line summary, the D10
   width clamp, and the stacked row tops (a wrapped span ends on its last
   visual line; two spans on one line stack);
-- the controller mounted the way ``item.js`` mounts it: the empty-state hint
-  and summary, the show/hide toggle's localStorage persistence, and the
-  default column width the body box gets.
+- the controller mounted with the box pieces ``item.js`` supplies (the
+  harness re-creates that small DOM and calls ``bindLayout``; item.js's own
+  appendChild wiring is asserted in ``test_serve_static.py``): the
+  empty-state hint and summary, the show/hide toggle's localStorage
+  persistence, and the default column width the body box gets.
 
 Row *pixel* positions are measured in a real browser (the wrap mirror needs
 layout); this harness pins the algorithm they ride on.
@@ -251,7 +253,7 @@ const results = {};
 {
   const area = areaWith(TEXT);
   const ctrl = controller();
-  const { box } = mount(ctrl, area);
+  mount(ctrl, area);
   ctrl.attach(area);
   const l0 = TEXT.split('\n')[0];
   const l1 = TEXT.split('\n')[1];
@@ -286,7 +288,6 @@ const results = {};
     emptyHidden: ctrl.empty.hidden === true,
     fills: findAll(ctrl.node, 'live-calc-fill').length,
     staleDelta: findAll(ctrl.node, 'live-calc-delta').length,
-    defaultWidth: box.style.getPropertyValue('--livecalc-width'),
   };
   // A font change rewraps the text: the style mutation must re-place the rows.
   const observer = observers.find((o) => o.node === area && !o.disconnected);
@@ -330,7 +331,6 @@ const results = {};
   button.click();
   const after = button.textContent;
   const stored = globalThis.localStorage.getItem('refdes.live-calc.column');
-  const box1 = document.body; // not used; the box is the mount's
   ctrl.destroy();
   // a fresh controller (a reload/item switch) reads the stored choice
   const area2 = areaWith('nothing');
@@ -477,7 +477,7 @@ def test_the_column_respects_the_hidden_attribute():
     rule, leaking the rows track and autofill footer into the empty state."""
     with open(os.path.join(STATIC, "livecalc.css"), encoding="utf-8") as fh:
         css = fh.read()
-    assert ".body-box .live-calc[hidden]" in css and "display: none" in css, (
+    assert ".body-box .live-calc[hidden] { display: none; }" in css, (
         "livecalc.css must re-assert [hidden] after its .body-box .live-calc "
         "display:flex rule"
     )

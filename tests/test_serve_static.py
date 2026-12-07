@@ -721,7 +721,12 @@ def test_the_live_calc_panel_is_wired_into_the_body():
     assert "liveCalc.attach(area)" in editor
     assert "liveCalcPanel: liveCalc.node" in editor
     assert "editor.liveCalcPanel" in item
-    # under the textarea, beside the pickers (the image/source placement rule)
+    # item.js wires the controller's pieces into the body box: the strip's
+    # right side into the header, the divider between the columns, and the
+    # empty hint into the results column.
+    assert "boxHead.appendChild(liveCalc.head)" in item
+    assert "cols.appendChild(liveCalc.divider)" in item
+    assert "column.appendChild(liveCalc.empty)" in item
     body_at = item.index("const bodyArea = editor.bodyControl(")
     assert body_at < item.index("editor.liveCalcPanel")
     assert body_at < item.index("editor.imagePicker")
