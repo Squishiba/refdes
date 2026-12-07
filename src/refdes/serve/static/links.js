@@ -23,6 +23,20 @@ import { icon } from './icons.js';
 
 const MAX_RESULTS = 8;
 const popupState = new Map(); // `${handle}::${verb}` -> { open, query }
+// Incoming titles come from one full-page /api/items fetch. It is shared
+// across items (the page is the whole project), keyed by the item revision
+// the titles were fetched for, so opening several items in one revision
+// fetches once. `reveal()` asks for it only when the Links tab is shown.
+let titlesCache = null; // Map<displayId, title>
+let titlesCacheKey = null;
+// A rebuild changes other items' titles too, not just the open item's, so the
+// cached page is dropped app-wide when the model rebuilds (app.js fires this).
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('refdes:rebuilt', () => {
+    titlesCache = null;
+    titlesCacheKey = null;
+  });
+}
 
 // The id shown for a raw target: a kept/removed target is display text
 // already, and an added target is the handle we sent -- resolve it back to
@@ -60,13 +74,27 @@ function incomingRows(item) {
   }
   // The item view carries incoming ids, not titles. The same list API that
   // feeds the pickers gives the titles in one more full page; a row past the
-  // page keeps its id alone rather than inventing a title.
-  candidatesFor([])
-    .then((found) => {
-      const titles = new Map((found.items || []).map((row) => [displayId(row), row.title || '']));
-      for (const [id, node] of titleNodes) node.textContent = titles.get(id) || '';
-    })
-    .catch(() => {});
+  // page keeps its id alone rather than inventing a title. The fetch is lazy
+  // (reveal() runs only when the Links tab is shown) and its page is cached
+  // per revision, so navigating between items in one revision fetches once.
+  function paintTitles(titles) {
+    for (const [id, node] of titleNodes) node.textContent = titles.get(id) || '';
+  }
+  function reveal() {
+    const key = item.revision;
+    if (titlesCache && titlesCacheKey === key) {
+      paintTitles(titlesCache);
+      return;
+    }
+    candidatesFor([])
+      .then((found) => {
+        titlesCache = new Map((found.items || []).map((row) => [displayId(row), row.title || '']));
+        titlesCacheKey = key;
+        paintTitles(titlesCache);
+      })
+      .catch(() => {});
+  }
+  wrap.revealIncoming = reveal;
   return wrap;
 }
 
@@ -228,7 +256,10 @@ function verbRow(item, handle, verb, spec, closers, onChange, onDraftChange) {
         option.className = tokens.join(' ');
         continue;
       }
-      if (at === active) tokens.push('active');
+      if (at === active) {
+        tokens.push('active');
+        if (option.scrollIntoView) option.scrollIntoView({ block: 'nearest' });
+      }
       option.className = tokens.join(' ');
       at += 1;
     }
@@ -353,6 +384,14 @@ function verbRow(item, handle, verb, spec, closers, onChange, onDraftChange) {
 }
 
 export function createLinksSection(item, handle, onChange, onDraftChange) {
+  // Popup state survives a revision re-render of the SAME item (the author's
+  // search stays in front of them) and nothing more: opening a different item
+  // drops every other item's open popup/query, so navigating away and back
+  // starts the add popups closed and empty.
+  const prefix = `${handle}::`;
+  for (const key of popupState.keys()) {
+    if (!key.startsWith(prefix)) popupState.delete(key);
+  }
   const verbs = Object.entries((item.edit && item.edit.links) || {});
   const section = el('div', 'links-edit');
   section.appendChild(el('h3', null, 'Links'));
@@ -364,6 +403,12 @@ export function createLinksSection(item, handle, onChange, onDraftChange) {
     }
   }
   section.appendChild(el('h4', 'link-group-head', 'Incoming'));
-  section.appendChild(incomingRows(item));
+  const incoming = incomingRows(item);
+  section.appendChild(incoming);
+  // sidepanel.js calls this when the Links pane is shown, so the incoming
+  // titles fetch never runs for an item whose Links tab is never opened.
+  section.revealLinks = () => {
+    if (incoming.revealIncoming) incoming.revealIncoming();
+  };
   return section;
 }
