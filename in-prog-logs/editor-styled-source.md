@@ -86,3 +86,21 @@ content (inside the backticks), not the backtick markers, because those are
 the offsets the route hands over. The body textarea has no placeholder, so
 the "placeholder still readable" rule is defensive only (the CSS keeps one
 readable if a future caller sets it).
+
+## After #511 (side panel) and #512 (unsaved marker) merged
+
+Plain `git merge origin/main`; conflicts only in index.html (kept both
+`highlight.css` and `sidepanel.css` after style.css) and browser-editor.md
+(kept the styled-source and side-panel paragraphs). Read the merged item.js:
+the side panel's below-body rewrite keeps `source.appendChild(bodyArea.
+_refdesLayer || bodyArea)` and the else-branch twin exactly once, and
+`destroyLiveCalc` still detaches `.hl-layer` on every clear path.
+
+Re-ran Chromium at 1400 and 1366 with the panel **open and collapsed** (body
+width 390->672 and 370->638): a plain-text Range mirror vs the copy glyph
+agrees to max |dx| 0.016 px, |dy| 0 px in both states and back, and after a
+204 px scroll. (A one-character `<span>` caret mirror first reported a false
+one-word wrap: the inline boundary moved the break; the Range mirror matched
+the copy and the screenshot.) W6 rows stay level/stacked: open row0
+221=221, row1 245 (row0 +24); collapsed row0 167=167, row1 191. Fill, typing,
+undo and the format bar still work; only the favicon 404 in the console.
