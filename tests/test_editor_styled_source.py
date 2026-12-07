@@ -1,4 +1,4 @@
-"""Styled source behind the body textarea (design D11, slice W7a).
+"""Styled source behind the body textarea (design D11, slices W7a and W7b).
 
 Same posture as the other served-editor harnesses: the REAL modules under
 node with a small DOM stub, no browser. Three layers are covered:
@@ -167,7 +167,7 @@ globalThis.fetch = async (path) => ({
 const flush = async () => { for (let i = 0; i < 60; i += 1) await Promise.resolve(); };
 
 const highlight = await import(url('highlight.js'));
-const { tokenize, mountHighlight } = highlight;
+const { tokenize, mountHighlight, setKnownIds } = highlight;
 const live = await import(url('live-calc.js'));
 const { createLiveCalc } = live;
 
@@ -222,6 +222,23 @@ const results = {};
   const stale = tokenize(text, { text: text + 'x', ranges: [{ start, end }] });
   results.bandStale = stale.some((t) => t.cls.split(' ').includes('hl-calc'));
   results.bandRoundTrip = join(whole) === text && join(part) === text;
+  // Overlapping/unsorted ranges must merge, not repeat a slice (the byte
+  // invariant: every character exactly once).
+  const over = 'x `abc` y';
+  const ov = tokenize(over, { text: over, ranges: [{ start: 4, end: 6 }, { start: 3, end: 5 }] });
+  const ovBands = ov.filter((t) => t.cls.split(' ').includes('hl-calc'));
+  results.bandOverlap = {
+    text: join(ovBands),
+    matches: join(ovBands) === 'abc',
+    roundTrip: join(ov) === over,
+  };
+  // A calc inside a heading keeps the heading's classes on the same span.
+  const headed = '# a `V := 1 V` b';
+  const hstart = headed.indexOf('V :=');
+  const hend = hstart + 'V := 1 V'.length;
+  const hcalc = tokenize(headed, { text: headed, ranges: [{ start: hstart, end: hend }] })
+    .filter((t) => t.cls.split(' ').includes('hl-calc'));
+  results.bandHeading = hcalc.map((t) => t.cls);
 }
 
 // -- the mount: layer, cache, and a rebuild on every value change
@@ -256,6 +273,17 @@ const results = {};
   results.discard = marker(area) !== afterFill && innerOf(area).textContent === area.value;
   results.carriedLayer = area._refdesLayer === area.parentNode;
   ctrl.detach();
+}
+
+// -- a width change rebuilds (the copy's padding/wrap depend on it)
+{
+  const area = areaWith('wrap me');
+  mountHighlight(area);
+  const first = marker(area);
+  area.clientWidth = 260;
+  area.offsetWidth = 260;
+  area._refdesHighlight.render(false);
+  results.widthRebuild = marker(area) !== first;
 }
 
 // -- the live-calc hook: a response's offsets become bands; a moved text clears them
@@ -326,6 +354,48 @@ const results = {};
   };
 }
 
+// -- W7b: refs, links, Navi markers, fences, dividers, list/quote markers
+{
+  const text = '## Title\n'
+    + '- a list *item*\n'
+    + '1. numbered\n'
+    + '> quoted **strong**\n'
+    + '---\n'
+    + 'See [[REQ-1]] and [[GONE-9]] and [[CMP-1@k1]] and [[fig:curve]].\n'
+    + 'A [link](https://example.test/x) here.\n'
+    + '<!--navi: remember the cap--> and `<!--navi: not live-->` code.\n'
+    + '```js\n'
+    + 'const x = [[NOPE-1]]; **not bold**\n'
+    + '```\n'
+    + '~~~\n'
+    + 'must not be *italic*\n'
+    + '~~~\n';
+  const known = new Set(['REQ-1', 'CMP-1', 'k1']);
+  const list = tokenize(text, null, known);
+  results.w7bRoundTrip = join(list) === text;
+  results.w7b = list.map((t) => ({ text: t.text, cls: t.cls }));
+  results.w7bClasses = classes(list);
+  // Before the id set loads, nothing is unknown.
+  results.w7bUnloaded = tokenize('[[X-1]]').some((t) => t.cls.split(' ').includes('hl-ref-bad'));
+}
+
+// -- W7b: a loaded id set redraws, and a new id clears the warning
+{
+  const area = areaWith('[[REQ-1]] [[GONE-1]]');
+  mountHighlight(area);
+  const before = marker(area);
+  const hadBad = () => innerOf(area).children
+    .some((n) => (n.className || '').split(/\s+/).includes('hl-ref-bad'));
+  results.idSetBefore = hadBad();
+  setKnownIds(['REQ-1']);
+  results.idSetRedraw = marker(area) !== before;
+  const byText = (want) => innerOf(area).children.find((n) => n.textContent === want);
+  results.idSet = {
+    knownRef: byText('REQ-1') ? byText('REQ-1').className : null,
+    unknownRef: byText('GONE-1') ? byText('GONE-1').className : null,
+  };
+}
+
 console.log(JSON.stringify(results));
 """
 
@@ -382,10 +452,26 @@ def test_styled_source_tokeniser_and_layer(tmp_path):
         "a response for different text must draw no calc bands"
     )
     assert results["bandRoundTrip"] is True
+    assert results["bandOverlap"]["matches"] is True, (
+        "overlapping or unsorted calc ranges must merge, not repeat a slice: "
+        + repr(results["bandOverlap"])
+    )
+    assert results["bandOverlap"]["roundTrip"] is True, results["bandOverlap"]
+    assert results["bandHeading"] and all(
+        "hl-head" in cls.split() and "hl-calc" in cls.split()
+        for cls in results["bandHeading"]
+    ), (
+        "a calc band inside a heading must keep the heading's classes: "
+        + repr(results["bandHeading"])
+    )
 
     mount = results["mount"]
     assert mount["wrapped"] is True and mount["text"] == "one **two**", mount
+    assert mount["copyAria"] == "true", (
+        "the highlighted copy is decorative and must be aria-hidden: " + repr(mount)
+    )
     assert results["cacheSame"] is True, "the same text and width must not rebuild the copy"
+    assert results["widthRebuild"] is True, "a width change must rebuild the copy"
     assert results["typing"] is True, "typing must rebuild the copy"
     assert results["formatbar"] is True, "a format-bar splice (one input event) must rebuild"
     assert results["fill"] is True, "a Fill must rebuild (the calc hook redraws)"
@@ -404,6 +490,70 @@ def test_styled_source_tokeniser_and_layer(tmp_path):
     assert results["hookStale"] is False, (
         "once the text moves past the response's snapshot, no bands are drawn"
     )
+
+    # W7b: every remaining D11 token class, over one fixture, byte-identical.
+    assert results["w7bRoundTrip"] is True, "the W7b fixture must round-trip"
+    for cls in (
+        "hl-ref", "hl-ref-bad", "hl-link", "hl-navi", "hl-fence",
+        "hl-codeblk", "hl-hr", "hl-li", "hl-qmk", "hl-quote",
+    ):
+        assert cls in results["w7bClasses"], f"missing W7b token class {cls}: {results['w7bClasses']}"
+
+    def tok(text):
+        return [t for t in results["w7b"] if t["text"] == text]
+
+    req = tok("REQ-1")
+    assert req and "hl-ref" in req[0]["cls"].split() and "hl-ref-bad" not in req[0]["cls"].split(), (
+        "a known [[REF]] is blue, not red: " + repr(req)
+    )
+    gone = tok("GONE-9")
+    assert gone and "hl-ref-bad" in gone[0]["cls"].split(), (
+        "an unknown [[REF]] carries the red wavy class: " + repr(gone)
+    )
+    composite = tok("CMP-1@k1")
+    assert composite and "hl-ref-bad" not in composite[0]["cls"].split(), (
+        "a composite DISPLAY-ID@key target resolves by its key half: " + repr(composite)
+    )
+    fig = tok("fig:curve")
+    assert fig and "hl-ref-bad" not in fig[0]["cls"].split(), (
+        "a namespace reference (fig:) is not an item id and is never red: " + repr(fig)
+    )
+    link = tok("link")
+    assert link and "hl-link" in link[0]["cls"].split(), "(text) is a link: " + repr(link)
+    navi = tok("<!--navi: remember the cap-->")
+    assert navi and "hl-navi" in navi[0]["cls"].split(), (
+        "a Navi marker sits in an amber band: " + repr(navi)
+    )
+    code_navi = tok("<!--navi: not live-->")
+    assert code_navi and code_navi[0]["cls"] == "hl-code", (
+        "a Navi marker inside a code span stays code: " + repr(code_navi)
+    )
+    assert tok("---") and "hl-hr" in tok("---")[0]["cls"].split(), "--- is a divider"
+    assert tok("- ") and "hl-li" in tok("- ")[0]["cls"].split(), "a list marker is blue"
+    assert tok("1. ") and "hl-li" in tok("1. ")[0]["cls"].split(), "a numbered marker is blue"
+    assert tok("> ") and "hl-qmk" in tok("> ")[0]["cls"].split(), "a quote marker is blue"
+    strong = tok("strong")
+    assert strong and "hl-bold" in strong[0]["cls"].split() and "hl-quote" in strong[0]["cls"].split(), (
+        "quote text carries the quote class and keeps inline styling: " + repr(strong)
+    )
+    fenced = tok("const x = [[NOPE-1]]; **not bold**")
+    assert fenced and fenced[0]["cls"] == "hl-codeblk", (
+        "fenced code is one band with no inline styling inside: " + repr(fenced)
+    )
+    tilde = tok("must not be *italic*")
+    assert tilde and tilde[0]["cls"] == "hl-codeblk", (
+        "~~~ fences work like ``` fences: " + repr(tilde)
+    )
+    assert results["w7bUnloaded"] is False, (
+        "until the id list has loaded, no reference is marked unknown"
+    )
+
+    # The id set is a redraw trigger, and it decides the ref colour.
+    assert results["idSetBefore"] is False, "no id set yet: nothing is red"
+    assert results["idSetRedraw"] is True, "a loaded id set must redraw the copy"
+    id_set = results["idSet"]
+    assert id_set["knownRef"] and "hl-ref-bad" not in id_set["knownRef"].split(), id_set
+    assert id_set["unknownRef"] and "hl-ref-bad" in id_set["unknownRef"].split(), id_set
 
     read_only = results["readOnly"]
     assert read_only["bodyControlIsNull"] is True, (
@@ -430,19 +580,29 @@ def test_the_styled_source_is_wired_into_the_body_only():
 
     with open(os.path.join(STATIC, "item.js"), encoding="utf-8") as fh:
         item = fh.read()
-    assert "bodyArea._refdesLayer || bodyArea" in item
+    # BOTH body mounts must place the layer wrapper: the D10 calc-column
+    # branch (source.appendChild) and the plain fallback (body.appendChild).
+    # A single substring check left the default branch unpinned.
+    assert item.count("bodyArea._refdesLayer || bodyArea") == 2
+    assert "source.appendChild(bodyArea._refdesLayer || bodyArea);" in item
+    assert "body.appendChild(bodyArea._refdesLayer || bodyArea);" in item
     assert "el('pre', 'body-text'" in item
 
     with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as fh:
         html = fh.read()
     assert 'href="/edit/static/style.css"' in html
     assert html.index('href="/edit/static/highlight.css"') > html.index('href="/edit/static/style.css"')
+    assert 'href="/edit/static/refs.css"' in html
+    assert html.index('href="/edit/static/refs.css"') > html.index('href="/edit/static/style.css"')
+    assert html.index('href="/edit/static/refs.css"') > html.index('href="/edit/static/highlight.css"'), (
+        "refs.css paints the W7b classes and must load after highlight.css"
+    )
 
     with open(os.path.join(STATIC, "live-calc.js"), encoding="utf-8") as fh:
         calc = fh.read()
     assert "function spanDocOffsets(" in calc
     assert "_refdesHighlight" in calc
     assert "setCalcMarks(" in calc
-    assert calc.count("pushCalcMarks()") >= 3, (
-        "bands must be pushed on a response, on a fill, and cleared with the panel"
+    assert calc.count("pushCalcMarks()") >= 4, (
+        "the definition plus bands pushed on a response, on a fill, and a Case-B splice"
     )

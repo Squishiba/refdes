@@ -1,0 +1,10 @@
+/* W7b (design D11): the rest of the styled source. Only painting -- no token
+   gets padding, margin or a border, so no glyph advance moves. */
+.hl-ref { color: #1f6feb; text-decoration: underline; text-decoration-color: #9fc0ec; text-underline-offset: 2px; }
+.hl-ref-bad { color: #b3261e; text-decoration: underline wavy #e5867b; }
+.hl-link { color: #1f6feb; text-decoration: underline; }
+.hl-navi { color: #7a5a00; background: #fff1c2; font-style: italic; border-radius: 3px; }
+.hl-fence { color: #aab3bd; }
+.hl-codeblk { color: #7a3e9d; background: #f3f4f6; }
+.hl-hr, .hl-li, .hl-qmk { color: #1f6feb; font-weight: 700; }
+.hl-quote { color: #4d5b69; font-style: italic; }
