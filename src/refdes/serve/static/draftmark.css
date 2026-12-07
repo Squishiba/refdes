@@ -1,0 +1,20 @@
+/* The unsaved-changes marker on a list row (design D7: drafts are per item
+   and survive an item switch, so the list must show WHICH items are dirty).
+   The marker is a real span (list.js) carrying a title and an accessible
+   name; it is shown only while the row carries .has-draft, which list.js
+   toggles in place as drafts change -- never by rebuilding the list.
+
+   Scoped to .leftcol like every list-row rule: this file loads after
+   style.css, and an unscoped rule would reach the detail pane. */
+
+.leftcol .item-draft { display: none; }
+
+.leftcol .item-row.has-draft .item-draft {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d4a72c;
+  box-shadow: 0 0 0 1px rgba(212, 167, 44, 0.35);
+  flex: none;
+}

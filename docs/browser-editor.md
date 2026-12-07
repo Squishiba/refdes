@@ -261,6 +261,12 @@ stuck to the bottom of the item pane, listing what is unsaved — for example
 survives a page reload — it is kept in the browser tab's session — and
 **Discard** restores the saved text. Drafts are per item: switching to
 another item keeps this one's draft and shows the bar again when you return.
+In the item list, a row for an item with unsaved changes carries a small
+marker (tooltip and accessible name `unsaved changes`), so you can see which
+items are still dirty while you are on a different one. It appears on the
+first edit and clears on Save, Discard, or when the last pending change is
+undone — including for a draft a page reload restored from the browser tab,
+before you have opened that item again.
 The moment the form becomes dirty it records the file revision it opened on,
 so a rebuild started by someone else meets a conflict screen on your next
 Save instead of overwriting their change; a form you have not touched follows
