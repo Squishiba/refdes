@@ -1,6 +1,5 @@
-/* W8b (D12): calc hover cards + outline pairing. Linked right after style.css, so
-   before highlight.css/hovercard.css; the two colliding rules out-specify those
-   sheets instead of relying on order. box-shadow keeps outlines off layout. */
+/* W8b (D12): calc hover cards + outline pairing. Linked before highlight.css and
+   hovercard.css, so colliding rules out-specify them; box-shadow spares layout. */
 .hl-inner .hl-calc-hot { background: #c2d9ff; border-radius: 3px; box-shadow: 0 0 0 1.5px #1f6feb; }
 .body-box .live-calc-row.live-calc-hot { box-shadow: inset 0 0 0 2px #1f6feb; z-index: 2; }
 .hovercard-calc-value { margin: 7px 0 4px; font-size: 21px; font-weight: 700; line-height: 1.2; color: #1c2630; }

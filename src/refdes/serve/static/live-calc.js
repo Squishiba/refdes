@@ -37,14 +37,12 @@ export function statusKind(span) {
   if (span.status === 'error' && /stored result missing/i.test(span.message || '')) return 'new';
   return 'error';
 }
-// The one Fill gate (§3.5): a stale row with a full result pair. renderRows and
-// the hover card read it here, so the button and the action cannot disagree.
+// The one Fill gate (§3.5): a stale row with a full result pair.
 export function fillable(span) {
   return !!span && span.status === 'stale'
     && span.result_start !== undefined && span.result_end !== undefined;
 }
-// The identity a row and its span share (W8b); line+name survives a re-render
-// and does not move when an earlier result slot grows or shrinks under a Fill.
+// The row/span identity (W8b): line+name survives a re-render and a Fill.
 function calcRowId(span) {
   return `${span.line}:${span.name}`;
 }
@@ -259,16 +257,14 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     if (on) tokens.push(cls);
     node.className = tokens.join(' ');
   }
-  // W8b: outline the row whose id matches (null clears all); highlight.js calls
-  // this after re-applying the band half, and the row hover calls it directly.
+  // W8b: outline the row whose id matches (null clears all).
   function paintCalcHot(id) {
     for (const line of rowEls) {
       const on = id != null && line.dataset && String(line.dataset.calcId) === String(id);
       setClass(line, 'live-calc-hot', on);
     }
   }
-  // Force-close (Escape/scroll/typing): clear the row outline and pointer state
-  // a re-render can leave stale when it replaced the hovered node.
+  // Force-close (Escape/scroll/typing): clear the row outline and pointer state.
   function resetCalcHot() {
     pointerInsideRows = false;
     rowHotId = null;

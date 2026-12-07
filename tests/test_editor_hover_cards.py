@@ -217,14 +217,14 @@ const hasHotBand = (area, id) => hotBands(area).some((n) => n.dataset.calcId ===
 // Mount the W8a layer and a real live-calc controller on the same textarea.
 // `fresh()` resets window/document and imports this case's highlight module;
 // attach() flushes, so the caller queues `calcQueue` before calling this.
-async function setupCalc(value) {
+async function setupCalc(value, extra) {
   const { mod, win } = await fresh();
   const lcMod = await import(url('live-calc.js'));
   const area = areaWith(value);
   mod.mountHighlight(area);
-  const lc = lcMod.createLiveCalc('H-STUB', {
+  const lc = lcMod.createLiveCalc('H-STUB', Object.assign({
     getRevision: () => 'r1', isSaving: () => false, getFields: () => ({}),
-  });
+  }, extra || {}));
   lc.attach(area);
   await flush();
   return { area, lc, win };
@@ -873,7 +873,7 @@ await (async () => {
   spanP.result_end = rs + 3;
   calcQueue = [{ revision: 'r1', spans: [spanP] }];
   itemsQueue = [];
-  const { area } = await setupCalc(text);
+  const { area, lc } = await setupCalc(text);
   const band = bandById(area, '0:P');
   band.rects = [R(10, 10, 160, 28)];
   move(area, 30, 18);
@@ -887,6 +887,91 @@ await (async () => {
     cardHidden: cardOf() ? cardOf().hidden : true,
     hotBands: hotBands(area).length,
     hotRows: hotRows(area._refdesLiveCalc).length,
+  };
+  lc.destroy(); // a Case B splice schedules a 400 ms recalculation; do not let it
+                // steal a later scenario's queued /calc payload
+})();
+
+// -- a field edit changes a row's status/computed with the text (and offsets)
+//    unchanged: the open card must show the NEW row, and Fill must write the NEW
+//    computed value, not the old one
+await (async () => {
+  const text = '`P := 1 | V = 5 V`';
+  const mk = (status, computed, message) => {
+    const s = calcSpan(text, 'P := 1 | V = 5 V', { name: 'P', status, computed, message });
+    s.result_start = text.indexOf('5 V', s.start);
+    s.result_end = s.result_start + 3;
+    return s;
+  };
+  calcQueue = [
+    { revision: 'r1', spans: [mk('stale', '1 V', 'inline calc P: stored result says 5 V, now computes 1 V')] },
+    { revision: 'r1', spans: [mk('ok', '1 V', '')] },
+    { revision: 'r1', spans: [mk('stale', '4 V', 'inline calc P: stored result says 5 V, now computes 4 V')] },
+  ];
+  itemsQueue = [];
+  const { area, lc } = await setupCalc(text);
+  const band = bandById(area, '0:P');
+  band.rects = [R(10, 10, 170, 28)];
+  move(area, 30, 18);
+  await sleep(340); // card open on the first (stale 1 V) row
+  const snap = () => ({
+    text: cardOf() ? cardOf().textContent : '',
+    status: cardOf() ? byClass(cardOf(), 'hovercard-status').map((n) => n.textContent) : [],
+    fill: cardOf() ? byClass(cardOf(), 'hovercard-fill').length : 0,
+  });
+  results.fieldEditBefore = snap();
+  lc.fieldsChanged();
+  await sleep(520); // payload 2: ok
+  results.fieldEditOk = snap();
+  lc.fieldsChanged();
+  await sleep(520); // payload 3: stale 4 V
+  results.fieldEditAfter = snap();
+  const button = cardOf() ? byClass(cardOf(), 'hovercard-fill')[0] : null;
+  const rs = text.indexOf('5 V');
+  if (button) button.dispatch('click');
+  results.fieldEditFill = {
+    value: area.value,
+    expected: `${text.slice(0, rs)}4 V${text.slice(rs + 3)}`,
+    cardHidden: cardOf() ? cardOf().hidden : true,
+  };
+  lc.destroy(); // the fill's Case B splice schedules a recalculation; end it here
+})();
+
+// -- the compact unspaced result separator `=4 V` still splits expr and unit
+await (async () => {
+  const text = '`Vcompact := 1*4|V=4 V`';
+  const span = calcSpan(text, 'Vcompact := 1*4|V=4 V', { name: 'Vcompact', status: 'ok', computed: '4 V' });
+  calcQueue = [{ revision: 'r1', spans: [span] }];
+  itemsQueue = [];
+  const { area } = await setupCalc(text);
+  const band = bandById(area, '0:Vcompact');
+  band.rects = [R(10, 10, 200, 28)];
+  move(area, 30, 18);
+  await sleep(340);
+  results.compactExpr = { text: cardOf() ? cardOf().textContent : '' };
+})();
+
+// -- a 'new' row (valid expression, missing stored result) with a computed value
+//    shows the value in the large slot and the "add a stored result" note
+await (async () => {
+  const text = '`Vnew := 2*2|V=4 V`';
+  const span = calcSpan(text, 'Vnew := 2*2|V=4 V', {
+    name: 'Vnew', status: 'error', computed: '4 V',
+    message: "inline calc Vnew: stored result missing; write '= <quantity>'",
+  });
+  calcQueue = [{ revision: 'r1', spans: [span] }];
+  itemsQueue = [];
+  const { area } = await setupCalc(text);
+  const band = bandById(area, '0:Vnew');
+  band.rects = [R(10, 10, 200, 28)];
+  move(area, 30, 18);
+  await sleep(340);
+  const card = cardOf();
+  results.newRow = {
+    status: card ? byClass(card, 'hovercard-status').map((n) => n.textContent) : [],
+    value: card ? (byClass(card, 'hovercard-calc-value')[0] || {}).textContent : '',
+    note: card ? (byClass(card, 'hovercard-calc-note')[0] || {}).textContent : '',
+    fill: card ? byClass(card, 'hovercard-fill').length : 0,
   };
 })();
 
@@ -1013,7 +1098,7 @@ def test_reference_and_link_hover_cards(tmp_path):
     assert results["drag"] == {"hash": "#/items/OLD", "downPrevented": False, "movePrevented": False}, (
         "a plain drag across a reference never navigates and is never prevented"
     )
-    assert results["itemCalls"] == 25, (
+    assert results["itemCalls"] == 28, (
         "one id-list request per mounted body, no more: " + repr(results["itemCalls"])
     )
 
@@ -1036,12 +1121,13 @@ def test_the_card_is_dom_built_and_wired():
     assert "anchorAt: tokenAt" in highlight
     assert "const card = createHoverCard(cardOptions);" in highlight
     assert "cardOptions.onShow = showCalcHot" in highlight
-    assert "cardOptions.onHide = hideCalcHot" in highlight
+    assert "cardOptions.onHide = handleCardHide" in highlight
     # The calc/ref branch and the W8a fallback are pinned exactly, so a later
     # edit cannot silently route a calc span through the reference card (or
     # drop the fallback) while the looser contains-checks still pass.
-    assert ("if (d && d.calcId !== undefined) return fillCalcCard(node, span, "
-            "{ area, hide: () => card.hide() });") in highlight
+    assert "if (d && d.calcId !== undefined) {" in highlight
+    assert "openCalcId = String(d.calcId);" in highlight
+    assert "return fillCalcCard(node, span, { area, hide: () => card.hide() });" in highlight
     assert "return fillHoverCard(node, span);" in highlight
     assert "card.destroy();" in highlight
     assert "innerHTML" not in highlight
@@ -1172,3 +1258,36 @@ def test_calc_hover_cards_and_cross_highlighting(tmp_path):
     assert fill["hotBands"] == 0 and fill["hotRows"] == 0, (
         "Fill clears the outline on both sides: " + repr(fill)
     )
+
+    # High: a field edit with unchanged span offsets must refresh the open card
+    # and make Fill write the new computed value, not the old one.
+    before = results["fieldEditBefore"]
+    assert before["status"] == ["stale"] and "= 1 V" in before["text"] and before["fill"] == 1, (
+        "the card opens on the first stale row: " + repr(before)
+    )
+    ok = results["fieldEditOk"]
+    assert ok["status"] == ["up to date"], "the open card takes the new ok status: " + repr(ok)
+    assert "= 1 V" in ok["text"] and ok["fill"] == 0, (
+        "an ok row updates the value and drops Fill: " + repr(ok)
+    )
+    after = results["fieldEditAfter"]
+    assert after["status"] == ["stale"] and "= 4 V" in after["text"] and after["fill"] == 1, (
+        "the open card takes the new stale computed value: " + repr(after)
+    )
+    fefill = results["fieldEditFill"]
+    assert fefill["value"] == fefill["expected"], (
+        "Fill after a field edit writes the NEW value, not the old one: " + repr(fefill)
+    )
+
+    compact = results["compactExpr"]["text"]
+    assert "1*4" in compact and "| V" in compact and "V=4 V" not in compact, (
+        "the compact `=4 V` separator still splits expression and unit: " + repr(compact)
+    )
+
+    new = results["newRow"]
+    assert new["status"] == ["no stored result"], new
+    assert new["value"] == "= 4 V", "a 'new' row with a computed value shows it: " + repr(new)
+    assert "Add a stored result" in new["note"], (
+        "the 'new' note asks for a stored result, not an expression fix: " + repr(new)
+    )
+    assert new["fill"] == 0, "a 'new' row is not fillable"

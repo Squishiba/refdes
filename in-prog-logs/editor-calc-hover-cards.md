@@ -70,6 +70,19 @@ card-name assertion, and exact call-site static checks; (7) the name/value
 detail fixes (CSS margin instead of collapsed spaces, greedy stored regex,
 ` = ` separator split).
 
+## Review round 2
+
+Chunk 2 approved; chunk 1 flagged a real high bug. Fixed: the render cache key
+now includes each row's status/computed/message/result offsets, so a field edit
+that changes a row without moving its span rebuilds the band and an open card is
+re-rendered from the fresh row (`refreshOpenCalcCard`), so the card and Fill use
+the new value. Also: the span hover is rAF-throttled with a `!calc` early return;
+`calcExprUnit` handles the compact `=4 V` separator and ignores comparison `=`;
+a `new` row shows its computed value and an "add a stored result" note; and the
+duplicate-name same-line id collision was checked and left (diagnostic-only
+edge, server flags duplicates; not worth the lines). Red-first: removing the
+refresh call makes the field-edit card test fail on the old status.
+
 ## Result
 
-Done. src/ added lines ~300 (under the 350 gate).
+Done. src/ added lines ~349 (under the 350 gate).

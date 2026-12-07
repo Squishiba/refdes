@@ -103,67 +103,64 @@ function openableUrl(url) {
 
 // ------------------------------------------------------------- calc cards (W8b)
 
-const CALC_STATUS = {
-  ok: 'up to date', stale: 'stale', new: 'no stored result', error: 'error',
-};
-// The /calc row carries name/status/computed/message only, so "text says ..."
-// is read from the server's stale message (greedy: a stored literal may hold a
-// comma); the expression/unit are split from the span text for display only.
+const CALC_STATUS = { ok: 'up to date', stale: 'stale', new: 'no stored result', error: 'error' };
+// "text says ..." comes from the server's stale message (greedy: a stored
+// literal may hold a comma); expr/unit split the span text for display only.
 function calcStored(row) {
   const m = /stored result says (.*), now computes /.exec((row && row.message) || '');
   return m ? m[1] : '';
+}
+// The last top-level `=` that is not a comparison; the server allows both
+// `= 4 V` and the compact `=4 V`.
+function lastResultEq(b) {
+  for (let i = b.length - 1; i >= 0; i -= 1) {
+    if (b[i] !== '=') continue;
+    const p = b[i - 1] || ' ', n = b[i + 1] || ' ';
+    if (!'=!<>'.includes(p) && !'=<>'.includes(n)) return i;
+  }
+  return -1;
 }
 function calcExprUnit(text) {
   let body = String(text == null ? '' : text);
   const colon = body.indexOf(':=');
   if (colon >= 0) body = body.slice(colon + 2);
-  const eq = body.lastIndexOf(' = '); // the server's result separator, not `==`
+  const eq = lastResultEq(body);
   if (eq >= 0) body = body.slice(0, eq);
   const bar = body.indexOf('|');
   const expr = (bar >= 0 ? body.slice(0, bar) : body).trim();
-  const unit = bar >= 0 ? body.slice(bar + 1).trim() : '';
-  return { expr, unit };
+  return { expr, unit: bar >= 0 ? body.slice(bar + 1).trim() : '' };
 }
-// The row rides the band span as `_calcRow` from the same response that drew it;
-// `ctx.area` reaches live-calc and `ctx.hide` closes the card on Fill.
+// The row rides the band span as `_calcRow`; ctx.area reaches live-calc and
+// ctx.hide closes the card on Fill.
 function fillCalcCard(cardNode, span, ctx) {
   const row = span && span._calcRow;
   if (!row) return false;
   const kind = statusKind(row);
   const head = el('div', 'hovercard-head');
   head.appendChild(el('span', 'hovercard-id', row.name || 'calc'));
-  head.appendChild(el('span', `hovercard-chip hovercard-status hovercard-status-${kind}`,
-    CALC_STATUS[kind] || kind));
+  head.appendChild(el('span', `hovercard-chip hovercard-status hovercard-status-${kind}`, CALC_STATUS[kind] || kind));
   cardNode.appendChild(head);
   const value = el('div', 'hovercard-calc-value');
-  if (kind === 'error' || kind === 'new') {
-    value.textContent = row.message || 'error';
-  } else {
-    value.appendChild(document.createTextNode(`= ${row.computed}`));
-    if (kind === 'stale') {
-      const stored = calcStored(row);
-      // Margin, not leading spaces: white-space collapses in the value line.
-      if (stored) value.appendChild(el('span', 'hovercard-calc-stored', `text says ${stored}`));
-    }
+  if (row.computed) value.appendChild(document.createTextNode(`= ${row.computed}`));
+  else value.textContent = row.message || 'error';
+  if (kind === 'stale') {
+    const stored = calcStored(row);
+    if (stored) value.appendChild(el('span', 'hovercard-calc-stored', `text says ${stored}`));
   }
   cardNode.appendChild(value);
   const { expr, unit } = calcExprUnit(span.textContent);
-  if (expr || unit) {
-    cardNode.appendChild(el('div', 'hovercard-calc-expr', unit ? `${expr}  | ${unit}` : expr));
-  }
+  if (expr || unit) cardNode.appendChild(el('div', 'hovercard-calc-expr', unit ? `${expr}  | ${unit}` : expr));
+  const note = kind === 'ok' ? 'The stored result matches.'
+    : kind === 'new' ? 'Add a stored result: `= <value>`.'
+      : kind === 'error' ? 'Fix the expression to get a result.'
+        : 'Fill writes the computed value into the text.';
   const foot = el('div', 'hovercard-foot');
-  foot.appendChild(el('span', 'hovercard-calc-note',
-    kind === 'ok' ? 'The stored result matches.'
-      : kind === 'error' || kind === 'new' ? 'Fix the expression to get a result.'
-        : 'Fill writes the computed value into the text.'));
+  foot.appendChild(el('span', 'hovercard-calc-note', note));
   const live = ctx && ctx.area && ctx.area._refdesLiveCalc;
   if (live && typeof live.canFill === 'function' && live.canFill(row)) {
     const button = el('button', 'btn hovercard-fill', 'Fill');
     button.type = 'button';
-    button.addEventListener('click', () => {
-      if (ctx && typeof ctx.hide === 'function') ctx.hide();
-      live.fillSpan(row);
-    });
+    button.addEventListener('click', () => { if (ctx && typeof ctx.hide === 'function') ctx.hide(); live.fillSpan(row); });
     foot.appendChild(button);
   }
   cardNode.appendChild(foot);
@@ -464,13 +461,9 @@ function line(text, out, known = knownIds) {
   for (const tok of inline(text, known)) tokens(out, tok.text, tok.cls, tok.data);
 }
 
-// The offsets are normalized first: sort, drop empties, and merge *only
-// consecutive ranges that carry the same id*. W8b threads each live-calc row's
-// id through so a band and its result row can be found from either direction;
-// two different spans that sit back to back with no separator text must stay
-// two bands (a same-id merge still collapses the slices of one span, which is
-// what keeps the byte-identical invariant the W7a review found). Each band
-// keeps the token's own classes, so a calc inside a heading stays a heading.
+// Sort, drop empties, and merge only consecutive ranges with the SAME id: two
+// different spans that touch stay two bands; a same-id merge still collapses
+// one span's slices (the byte-identical invariant the W7a review found).
 function normalizeRanges(ranges) {
   const clean = ranges
     .map((r) => ({
@@ -490,12 +483,9 @@ function normalizeRanges(ranges) {
   return out;
 }
 
-// A calc band is drawn exactly where a range live-calc.js handed over falls
-// inside an inline-code token; the ranges arrive only for their own text. The
-// range's id rides the band span (data-calc-id) so the hover card and the
-// result row can pair up. Different-id ranges never overlap in practice (each
-// is a distinct backtick span), but clipping against the cursor keeps the
-// no-duplicated-glyph invariant even if one did.
+// Draw a calc band where a handed-over range falls inside an inline-code token;
+// the id rides the band as data-calc-id. Clipping against the cursor keeps the
+// no-duplicated-glyph invariant even if two different-id ranges overlapped.
 function bands(list, ranges) {
   if (!ranges || !ranges.length) return list;
   const merged = normalizeRanges(ranges);
@@ -566,10 +556,8 @@ function setClass(node, cls, on) {
   if (on) tokens.push(cls);
   node.className = tokens.join(' ');
 }
-const calcIdOf = (span) => {
-  const d = span && span.dataset;
-  return d && d.calcId !== undefined ? String(d.calcId) : null;
-};
+const calcIdOf = (span) => (span && span.dataset && span.dataset.calcId !== undefined
+  ? String(span.dataset.calcId) : null);
 
 function createLayer(area, layer, inner) {
   let calc = null;
@@ -577,6 +565,7 @@ function createLayer(area, layer, inner) {
   let resize = null;
   let styleWatch = null;
   let hotCalcId = null; // the paired calc span/row id currently outlined
+  let openCalcId = null; // the calc span whose card is open (for content refresh)
   let hoverClearTimer = null; // grace after the pointer leaves a calc span
 
   // Copy the textarea's font/padding/border; the right pad absorbs the border
@@ -605,8 +594,8 @@ function createLayer(area, layer, inner) {
     inner.style.transform = `translate(-${area.scrollLeft || 0}px, -${area.scrollTop || 0}px)`;
   }
 
-  // W8b cross-highlight: one id is "hot"; both the band and live-calc's result
-  // row are painted from it, so it survives a rebuild of either side (D12).
+  // W8b cross-highlight: one id is "hot"; band and row are painted from it so it
+  // survives a rebuild of either side (D12). paintCalcHot re-applies after one.
   function paintBandsHot() {
     let found = false;
     for (const span of inner.children || []) {
@@ -621,11 +610,11 @@ function createLayer(area, layer, inner) {
     const live = area._refdesLiveCalc;
     if (live && typeof live.paintCalcHot === 'function') live.paintCalcHot(id);
   }
-  function paintCalcHot() { // re-apply after a rebuild; clear if the span vanished
+  function dropHot() { hotCalcId = null; paintBandsHot(); paintHotRows(null); }
+  function paintCalcHot() { // after a rebuild; clear if the span vanished
     if (hotCalcId === null) return;
     if (paintBandsHot()) { paintHotRows(hotCalcId); return; }
-    hotCalcId = null;
-    paintHotRows(null);
+    dropHot();
     if (card && typeof card.hide === 'function') card.hide();
   }
   const calcHotId = () => hotCalcId;
@@ -633,18 +622,16 @@ function createLayer(area, layer, inner) {
     if (hoverClearTimer !== null) { clearTimeout(hoverClearTimer); hoverClearTimer = null; }
   }
   // The outline is its own pointer state (D12: outline on hover, card after the
-  // delay). A miss keeps it for the card's short grace so the pointer can reach
-  // the card or the row; entering either cancels it.
+  // delay); a miss uses the card's grace, cancelled by entering card or row.
   function scheduleHoverClear() {
     cancelHoverClear();
-    hoverClearTimer = setTimeout(() => { hoverClearTimer = null; clearHoverOutline(); }, 200);
+    hoverClearTimer = setTimeout(() => { hoverClearTimer = null; clearCalcHot(); }, 200);
   }
-  function clearHoverOutline() { // force both sides down and reset row pointer state
-    hotCalcId = null;
-    paintBandsHot();
+  function clearCalcHot() { // force both sides down, reset stale row pointer state
+    cancelHoverClear();
+    dropHot();
     const live = area._refdesLiveCalc;
     if (live && typeof live.resetCalcHot === 'function') live.resetCalcHot();
-    else paintHotRows(null);
   }
   function setCalcHot(id) { // row hover; rows paint only if a band exists
     cancelHoverClear();
@@ -652,12 +639,6 @@ function createLayer(area, layer, inner) {
     const found = paintBandsHot();
     if (!found) hotCalcId = null;
     return found;
-  }
-  function clearCalcHot() {
-    cancelHoverClear();
-    hotCalcId = null;
-    paintBandsHot();
-    paintHotRows(null);
   }
   function showCalcHot(span) {
     const id = calcIdOf(span);
@@ -672,17 +653,30 @@ function createLayer(area, layer, inner) {
     const live = area._refdesLiveCalc;
     if (live && typeof live.pointerInRows === 'function' && live.pointerInRows()) return;
     cancelHoverClear();
-    hotCalcId = null;
-    paintBandsHot();
-    paintHotRows(null);
+    dropHot();
+  }
+  function handleCardHide(span) { openCalcId = null; hideCalcHot(span); }
+  // After a rebuild, re-render an open card from the fresh row: a field edit can
+  // change status/computed without moving the span.
+  function refreshOpenCalcCard() {
+    if (openCalcId === null) return;
+    for (const span of inner.children || []) {
+      if (!span.dataset || String(span.dataset.calcId) !== openCalcId) continue;
+      card.node.textContent = '';
+      fillCalcCard(card.node, span, { area, hide: () => card.hide() });
+      return;
+    }
   }
 
   function render(force) {
     paint();
     const text = area.value == null ? '' : String(area.value);
     const width = area.clientWidth || 0;
+    // Include each row's content, not just offsets: a field edit can change
+    // status/computed without moving the span, and a stale key would keep the
+    // old row (and its Fill value) on the span forever.
     const calcKey = calc && calc.text === text && Array.isArray(calc.ranges)
-      ? calc.ranges.map((r) => `${r.start}:${r.end}:${r.id === undefined ? '' : r.id}`).join(',')
+      ? calc.ranges.map((r) => `${r.start}:${r.end}:${r.id}:${r.row ? `${r.row.status}:${r.row.computed}:${r.row.message}:${r.row.result_start}:${r.row.result_end}` : ''}`).join(',')
       : '';
     const key = `${text}\u0000${width}\u0000${calcKey}`;
     if (!force && key === lastKey) { sync(); return; }
@@ -708,43 +702,37 @@ function createLayer(area, layer, inner) {
     sync();
   }
 
-  // The copy is inert (the textarea covers it), so a hover has to be hit-tested
-  // against the token spans' own client rects; a wrapped span has several.
-  function tokenAt(x, y) {
+  // The copy is inert (the textarea covers it), so hit-test the token spans' own
+  // client rects; a wrapped span has several.
+  function spanAt(x, y, match) {
     for (const span of inner.children || []) {
-      const cls = (span.className || '').split(/\s+/);
-      if (!cls.includes('hl-ref') && !cls.includes('hl-ref-bad') && !cls.includes('hl-link')
-          && !cls.includes('hl-calc')) continue;
+      if (!match((span.className || '').split(/\s+/))) continue;
       const rects = span.getClientRects ? span.getClientRects() : [];
       for (const r of rects) if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return span;
     }
     return null;
   }
-  // The immediate span-side outline hit-test (D12: the outline, like the row
-  // side's mouseenter, appears on hover; only the card waits for the delay).
-  function calcSpanAt(x, y) {
-    for (const span of inner.children || []) {
-      if (!(span.className || '').split(/\s+/).includes('hl-calc')) continue;
-      const rects = span.getClientRects ? span.getClientRects() : [];
-      for (const r of rects) if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return span;
-    }
-    return null;
-  }
-  // A calc span gets its own card (and cross-highlight); a reference or link
-  // keeps W8a's card unchanged. The callbacks are assigned after the literal so
-  // the static CSP lint's inline-handler pattern does not mistake the keys for
-  // `onclick=`-style handlers.
+  const tokenAt = (x, y) => spanAt(x, y, (c) => c.includes('hl-ref') || c.includes('hl-ref-bad')
+    || c.includes('hl-link') || c.includes('hl-calc'));
+  const calcSpanAt = (x, y) => spanAt(x, y, (c) => c.includes('hl-calc'));
+  // A calc span gets its own card and cross-highlight; a ref or link keeps
+  // W8a's card. Callbacks are assigned after the literal so the CSP lint's
+  // inline-handler pattern does not mistake the keys for `onclick=`.
   const cardOptions = {
     area,
     anchorAt: tokenAt,
     render: (node, span) => {
       const d = span && span.dataset;
-      if (d && d.calcId !== undefined) return fillCalcCard(node, span, { area, hide: () => card.hide() });
+      if (d && d.calcId !== undefined) {
+        openCalcId = String(d.calcId);
+        return fillCalcCard(node, span, { area, hide: () => card.hide() });
+      }
+      openCalcId = null;
       return fillHoverCard(node, span);
     },
   };
   cardOptions.onShow = showCalcHot;
-  cardOptions.onHide = hideCalcHot;
+  cardOptions.onHide = handleCardHide;
   const card = createHoverCard(cardOptions);
   // Ctrl/Cmd+click opens: a reference goes to its item the way every id link
   // does (a hash change; drafts survive per handle), a link opens a new tab
@@ -768,18 +756,27 @@ function createLayer(area, layer, inner) {
     if (typeof location !== 'undefined') location.hash = `#/items/${encodeURIComponent(row.handle || row.id)}`;
   };
 
-  // Immediate span-side hover outline (the card still waits for its delay); a
-  // miss uses the card's short grace, cancelled by entering the card or a row.
-  const handleCalcMove = (event) => {
-    const span = calcSpanAt(event.clientX, event.clientY);
+  // Immediate span-side outline (the card still waits); rAF-throttled like
+  // W8a's hit-test and skipped when there are no calc marks.
+  let calcFrame = null;
+  let calcPoint = null;
+  function pumpCalcHover(x, y) {
+    const span = calcSpanAt(x, y);
     if (!span) { if (hotCalcId !== null) scheduleHoverClear(); return; }
     if (calcIdOf(span) !== hotCalcId) showCalcHot(span); else cancelHoverClear();
+  }
+  const handleCalcMove = (event) => {
+    if (!calc) return;
+    calcPoint = { x: event.clientX, y: event.clientY };
+    if (typeof requestAnimationFrame !== 'function') { pumpCalcHover(calcPoint.x, calcPoint.y); return; }
+    if (calcFrame === null) {
+      calcFrame = requestAnimationFrame(() => { calcFrame = null; pumpCalcHover(calcPoint.x, calcPoint.y); });
+    }
   };
   const handleCalcLeave = scheduleHoverClear;
-  const handleCalcForceClose = () => { cancelHoverClear(); clearHoverOutline(); };
+  const handleCalcForceClose = clearCalcHot;
   const handleCalcEscape = (event) => { if (event && event.key === 'Escape') handleCalcForceClose(); };
-  // Typing and scrolling force the outline down too, through the listeners this
-  // layer already owns (no extra textarea listeners).
+  // Typing/scrolling force the outline down via the listeners this layer owns.
   const handleInput = () => { handleCalcForceClose(); render(false); };
   const handleScroll = () => { handleCalcForceClose(); sync(); };
   const handleResize = () => render(false);
@@ -791,6 +788,7 @@ function createLayer(area, layer, inner) {
     setCalcMarks(state) {
       calc = state && Array.isArray(state.ranges) ? state : null;
       render(false);
+      refreshOpenCalcCard();
     },
     // W8b's pairing hooks: live-calc drives the result-row hover through these,
     // and reads calcHotId() after its own re-render to re-apply its half.
@@ -800,6 +798,10 @@ function createLayer(area, layer, inner) {
     detach() {
       layers.delete(ctrl);
       cancelHoverClear();
+      if (calcFrame !== null && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(calcFrame);
+        calcFrame = null;
+      }
       card.destroy(); // never leave a card behind when the item view goes
       if (area.removeEventListener) {
         area.removeEventListener('input', handleInput);
