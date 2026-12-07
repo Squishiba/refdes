@@ -10,10 +10,40 @@
 import { filterQuery } from './filters.js';
 import { el } from './dom.js';
 import { browserStorage } from './storage.js';
+import { isHandleDirty, onDraftChange } from './drafts.js';
 
 const RECENT_KEY = 'refdes.editor.recent';
 const RECENT_MAX = 8;
 const RECENT_SHOWN = 3;
+
+// handle -> the <li> rows for that item (a handle appears in both the Recent
+// block and All items). Rebuilt on every renderList; read in place by
+// refreshDraftMarkers so a draft change marks rows without a list rebuild, a
+// scroll jump, or a focus change.
+let rowsByHandle = new Map();
+
+function registerRow(handle, li) {
+  if (!handle) return;
+  const rows = rowsByHandle.get(handle);
+  if (rows) rows.push(li);
+  else rowsByHandle.set(handle, [li]);
+}
+
+// The marker is a real element (a pseudo-element cannot carry a title or an
+// accessible name), present in every row and shown only while the li carries
+// `.has-draft` (draftmark.css). Dirtiness is read with isHandleDirty, which
+// never loads a draft, never populates drafts.js memory, and never reports a
+// corrupt mirror -- so this probe cannot double-report or persist anything.
+function applyMarker(li, dirty) {
+  li.classList.toggle('has-draft', dirty);
+}
+
+export function refreshDraftMarkers() {
+  for (const [handle, rows] of rowsByHandle) {
+    const dirty = isHandleDirty(handle);
+    for (const li of rows) applyMarker(li, dirty);
+  }
+}
 
 // A browser may serve several projects from different ports: key the Recent
 // list on the served origin (one project per server), so two projects never
@@ -103,6 +133,11 @@ function row(item, filters, selected, markCurrent) {
   else if (item.stage === 'open') dot.classList.add('warn');
   head.appendChild(dot);
   head.appendChild(el('span', 'item-id', item.id || item.handle));
+  const draftMark = el('span', 'item-draft');
+  draftMark.setAttribute('title', 'unsaved changes');
+  draftMark.setAttribute('role', 'img');
+  draftMark.setAttribute('aria-label', 'unsaved changes');
+  head.appendChild(draftMark);
   link.appendChild(head);
 
   const meta = el('div', 'item-meta');
@@ -112,11 +147,13 @@ function row(item, filters, selected, markCurrent) {
 
   link.appendChild(el('div', 'item-title', item.title));
   li.appendChild(link);
+  registerRow(item.handle, li);
   return li;
 }
 
 export function renderList(container, payload, filters, options = {}) {
   container.textContent = '';
+  rowsByHandle = new Map(); // the DOM is rebuilt: drop the previous row registry
   const activeFilters = filters || {};
   const narrowed = Object.keys(activeFilters).length > 0;
   const selected = options.selected || null;
@@ -136,4 +173,11 @@ export function renderList(container, payload, filters, options = {}) {
   for (const item of payload.items) list.appendChild(row(item, activeFilters, selected, true));
   container.appendChild(list);
   if (!payload.items.length) container.appendChild(el('p', 'muted list-empty', 'No items match these filters.'));
+  refreshDraftMarkers(); // initial state, incl. a mirror only sessionStorage holds (post-reload)
 }
+
+// The item list follows the drafts as they change, in place. Subscribing here
+// (not in app.js) keeps the wiring with the rows it owns: the callback only
+// toggles a class on rows already in the DOM, so the list is never rebuilt,
+// its scroll position never moves, and keyboard focus is untouched.
+onDraftChange(() => refreshDraftMarkers());

@@ -9,6 +9,7 @@ import { renderList, loadRecent, rememberRecent } from './list.js';
 import { renderItem, destroyLiveCalc } from './item.js';
 import { createForm } from './create.js';
 import { mountNavisPanel, homeNavisToggle } from './navis-panel.js';
+import { homeSidePanel } from './sidepanel.js';
 import { initRail } from './layout.js';
 
 const banner = document.getElementById('banner');
@@ -106,6 +107,7 @@ async function renderRoute() {
   if (route.name === 'create') {
     destroyLiveCalc(detailPane); // the pane may still hold the item view's live panel (§3.8)
     homeNavisToggle(); // no item header here: the toggle falls back to its fixed spot
+    homeSidePanel(detailPane); // no item panel: give the pane back its width
     detailPane.textContent = '';
     detailPane.appendChild(createForm({
       type: route.params.get('type'),
@@ -120,6 +122,7 @@ async function renderRoute() {
   } else {
     destroyLiveCalc(detailPane); // empty selection: same clear, same teardown (§3.8)
     homeNavisToggle(); // no item header here either
+    homeSidePanel(detailPane); // and no side panel
     detailPane.textContent = '';
     const p = document.createElement('p');
     p.className = 'muted';
