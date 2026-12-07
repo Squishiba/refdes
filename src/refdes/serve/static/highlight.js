@@ -12,6 +12,7 @@
 
 import { el } from './dom.js';
 import { api } from './api.js';
+import { createHoverCard } from './hovercard.js';
 
 // The known ids are a second `/api/items?limit=5000` request (the item list
 // itself asks for its default 500), cached here -- never a query per
@@ -24,6 +25,9 @@ let knownFetch = null;
 let knownSeq = 0;
 let knownStale = false; // a rebuild landed; the next mount must refetch
 const layers = new Set();
+// The rows behind the id set, keyed by id, handle and key: a hover card reads
+// its fields from here, never with a per-hover request (D12, slice W8a).
+const rowsById = new Map();
 
 // A reference is known when its id, its display half or its composite key is
 // in the project. A namespace form (`fig:`, `cite:`) names something other
@@ -44,6 +48,7 @@ export function setKnownIds(ids) {
   knownSeq += 1; // a response already in flight must not overwrite this
   knownStale = false;
   knownIds = new Set();
+  rowsById.clear();
   for (const id of ids || []) {
     const text = id == null ? '' : String(id).trim();
     if (text) knownIds.add(text);
@@ -59,18 +64,97 @@ function applyKnownIds(payload) {
   const total = Number(payload.total);
   if (Number.isFinite(total) && payload.items.length < total) {
     knownIds = null;
+    rowsById.clear();
     renderLayers();
     return;
   }
   const ids = new Set();
+  rowsById.clear();
   for (const row of payload.items) {
     for (const id of [row.id, row.handle, row.key]) {
       const text = id == null ? '' : String(id).trim();
-      if (text) ids.add(text);
+      if (text) { ids.add(text); rowsById.set(text, row); }
     }
   }
   knownIds = ids;
   renderLayers();
+}
+
+// The row a reference names, by its id or by either half of a composite
+// `DISPLAY-ID@key`. null means the id set is incomplete or the id is absent;
+// the caller decides whether that proves "unknown" (knownIds !== null).
+function refRow(id) {
+  if (!id) return null;
+  const direct = rowsById.get(id);
+  if (direct) return direct;
+  const at = id.lastIndexOf('@');
+  if (at > 0) return rowsById.get(id.slice(0, at)) || rowsById.get(id.slice(at + 1)) || null;
+  return null;
+}
+
+// D12's web-link rule: only http, https and mailto are openable. Anything else
+// (javascript:, data:, a relative path) is shown as text with no open action.
+function openableUrl(url) {
+  return /^(https?:|mailto:)/i.test(String(url == null ? '' : url).trim());
+}
+
+// The D12 footer: the keyboard hint, built from elements and text only.
+function hoverHint() {
+  const foot = el('div', 'hovercard-foot');
+  const line = el('span', 'hovercard-hint');
+  line.appendChild(el('kbd', null, 'Ctrl'));
+  line.appendChild(el('span', null, '/'));
+  line.appendChild(el('kbd', null, '\u2318'));
+  line.appendChild(el('span', null, ' + click to open'));
+  foot.appendChild(line);
+  return foot;
+}
+
+// Fill the card from the rows the id request already returned (never a request
+// per hover). Returning false keeps the card hidden: an id set that has not
+// loaded -- or a truncated one -- cannot prove an id is absent, so it shows no
+// "unknown" card.
+function fillHoverCard(cardNode, span) {
+  const data = span.dataset || {};
+  if (data.url !== undefined) {
+    cardNode.appendChild(el('div', 'hovercard-kind', 'Link'));
+    cardNode.appendChild(el('div', 'hovercard-address', data.url));
+    if (openableUrl(data.url)) cardNode.appendChild(hoverHint());
+    return true;
+  }
+  const id = data.ref || '';
+  const row = refRow(id);
+  if (row) {
+    const head = el('div', 'hovercard-head');
+    head.appendChild(el('span', 'hovercard-id', row.id || row.handle || id));
+    if (row.type) head.appendChild(el('span', 'hovercard-chip', row.type));
+    if (row.board) head.appendChild(el('span', 'hovercard-chip', row.board));
+    cardNode.appendChild(head);
+    if (row.title) cardNode.appendChild(el('div', 'hovercard-title', row.title));
+    const meta = el('div', 'hovercard-meta');
+    const dot = el('span', 'hovercard-dot');
+    if (row.check === 'fail') dot.className = 'hovercard-dot bad';
+    else if (row.stage === 'open') dot.className = 'hovercard-dot warn';
+    meta.appendChild(dot);
+    meta.appendChild(el('span', null,
+      `stage: ${row.stage || '\u2014'} \u00b7 check: ${row.check || '\u2014'}`));
+    cardNode.appendChild(meta);
+    const foot = hoverHint();
+    const open = el('a', 'hovercard-open', 'Open');
+    open.href = `#/items/${encodeURIComponent(row.handle || row.id)}`;
+    foot.appendChild(open);
+    cardNode.appendChild(foot);
+    return true;
+  }
+  // No row: show "unknown" only when the set proves the id absent. An id that
+  // setKnownIds() supplied without a row is known but has nothing to show, so
+  // no card (never a false "No item").
+  if (knownIds !== null && id && !refKnown(id)) {
+    cardNode.appendChild(el('div', 'hovercard-id', id));
+    cardNode.appendChild(el('div', 'hovercard-bad', 'No item with this id in the project.'));
+    return true;
+  }
+  return false;
 }
 
 // `force` is the rebuild path: fetch again even though a set is loaded. The
@@ -85,7 +169,10 @@ function loadKnownIds(force = false) {
   const seq = ++knownSeq;
   knownFetch = api(`/api/items?limit=${KNOWN_LIMIT}`)
     .then((payload) => { if (seq === knownSeq) applyKnownIds(payload); })
-    .catch(() => {}) // a failed attempt is retried on the next mount/rebuild
+    // A failed attempt is retried on the next mount/rebuild -- including a
+    // forced refetch, whose old set would otherwise short-circuit the retry
+    // (the review of #516): re-mark the set stale so the next mount refetches.
+    .catch(() => { if (seq === knownSeq) knownStale = true; })
     .finally(() => { if (seq === knownSeq) knownFetch = null; });
   return knownFetch;
 }
@@ -101,11 +188,13 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 }
 
 const MARK = 'hl-mark';
-const tokens = (out, text, cls) => {
+// `data` (a reference id or a link URL) rides the token so the render can put
+// it on the span for the hover cards; two data tokens never merge.
+const tokens = (out, text, cls, data) => {
   if (!text) return;
   const last = out[out.length - 1];
-  if (last && last.cls === (cls || '')) { last.text += text; return; }
-  out.push({ text, cls: cls || '' });
+  if (last && last.cls === (cls || '') && !data && !last.data) { last.text += text; return; }
+  out.push(data ? { text, cls: cls || '', data } : { text, cls: cls || '' });
 };
 
 // End of the backtick run at `i`, or -1 when it never closes (a run closes on
@@ -148,9 +237,12 @@ const NAVI_CLOSE = '-->';
 
 // The server's explicit reference (src/refdes/build.py EXPLICIT_REF_RE):
 // `[[ID]]`, `[[ID#field]]`, `[[ID|label]]`, with a `fig:`/`cite:` namespace.
-// The composite `DISPLAY-ID@key` is accepted here too (docs/ids.md); the key
-// half decides the target, so refKnown tests both halves.
-const REF_RE = /^\s*([A-Za-z0-9\-_:@]+)(?:#([A-Za-z0-9_\-]+(?::[A-Za-z0-9_\-]+)?))?\s*(?:\|\s*(.+?)\s*)?$/;
+// The one deliberate extension is a composite `DISPLAY-ID@key` (docs/ids.md),
+// so `@` is a single separator between two non-empty halves, not an id
+// character; the key half decides the target, so refKnown tests both. The
+// label excludes `]` as the server's does (`\x5d` here), so `[[ID|a]b]]` stays
+// plain text.
+const REF_RE = /^\s*([A-Za-z0-9\-_:]+(?:@[A-Za-z0-9\-_:]+)?)(?:#([A-Za-z0-9_\-]+(?::[A-Za-z0-9_\-]+)?))?\s*(?:\|\s*([^\x5d]+?)\s*)?$/;
 
 function refAt(text, i) {
   const end = text.indexOf(']]', i + 2);
@@ -198,7 +290,7 @@ function inline(text, known = knownIds) {
       if (ref) {
         flush();
         tokens(out, '[[', MARK);
-        tokens(out, text.slice(i + 2, ref.end - 2), refKnown(ref.id, known) ? 'hl-ref' : 'hl-ref hl-ref-bad');
+        tokens(out, text.slice(i + 2, ref.end - 2), refKnown(ref.id, known) ? 'hl-ref' : 'hl-ref hl-ref-bad', { ref: ref.id });
         tokens(out, ']]', MARK);
         i = ref.end;
         continue;
@@ -212,7 +304,7 @@ function inline(text, known = knownIds) {
       if (link) {
         flush();
         tokens(out, '[', MARK);
-        tokens(out, link.label, 'hl-link');
+        tokens(out, link.label, 'hl-link', { url: link.url });
         tokens(out, text.slice(link.close, link.end), MARK);
         i = link.end;
         continue;
@@ -241,7 +333,7 @@ function inline(text, known = knownIds) {
         flush();
         const cls = pair === '**' ? 'hl-bold' : 'hl-strike';
         tokens(out, pair, MARK);
-        for (const tok of inline(text.slice(i + 2, close), known)) tokens(out, tok.text, tok.cls ? `${cls} ${tok.cls}` : cls);
+        for (const tok of inline(text.slice(i + 2, close), known)) tokens(out, tok.text, tok.cls ? `${cls} ${tok.cls}` : cls, tok.data);
         tokens(out, pair, MARK);
         i = close + 2;
         continue;
@@ -252,7 +344,7 @@ function inline(text, known = knownIds) {
       if (close > i + 1) {
         flush();
         tokens(out, '*', MARK);
-        for (const tok of inline(text.slice(i + 1, close), known)) tokens(out, tok.text, tok.cls ? `hl-italic ${tok.cls}` : 'hl-italic');
+        for (const tok of inline(text.slice(i + 1, close), known)) tokens(out, tok.text, tok.cls ? `hl-italic ${tok.cls}` : 'hl-italic', tok.data);
         tokens(out, '*', MARK);
         i = close + 1;
         continue;
@@ -274,8 +366,8 @@ function line(text, out, known = knownIds) {
     tokens(out, head[0].slice(head[1].length), MARK);
     for (const tok of inline(text.slice(head[0].length), known)) {
       // A marker keeps its own colour; the heading styling lands on the words.
-      if (tok.cls.split(' ').includes(MARK)) tokens(out, tok.text, tok.cls);
-      else tokens(out, tok.text, tok.cls ? `hl-head ${tok.cls}` : 'hl-head');
+      if (tok.cls.split(' ').includes(MARK)) tokens(out, tok.text, tok.cls, tok.data);
+      else tokens(out, tok.text, tok.cls ? `hl-head ${tok.cls}` : 'hl-head', tok.data);
     }
     return;
   }
@@ -288,16 +380,16 @@ function line(text, out, known = knownIds) {
   const quote = /^(\s*>[ \t]?)(.*)$/.exec(text);
   if (quote) {
     tokens(out, quote[1], 'hl-qmk');
-    for (const tok of inline(quote[2], known)) tokens(out, tok.text, tok.cls ? `hl-quote ${tok.cls}` : 'hl-quote');
+    for (const tok of inline(quote[2], known)) tokens(out, tok.text, tok.cls ? `hl-quote ${tok.cls}` : 'hl-quote', tok.data);
     return;
   }
   const item = /^(\s*(?:[-*+]|\d+\.)[ \t]+)(.*)$/.exec(text);
   if (item) {
     tokens(out, item[1], 'hl-li');
-    for (const tok of inline(item[2], known)) tokens(out, tok.text, tok.cls);
+    for (const tok of inline(item[2], known)) tokens(out, tok.text, tok.cls, tok.data);
     return;
   }
-  for (const tok of inline(text, known)) tokens(out, tok.text, tok.cls);
+  for (const tok of inline(text, known)) tokens(out, tok.text, tok.cls, tok.data);
 }
 
 // The offsets are normalized first: sort, drop empties, merge overlaps. An
@@ -329,17 +421,17 @@ function bands(list, ranges) {
     const start = at;
     const end = at + tok.text.length;
     at = end;
-    if (!tok.cls.split(' ').includes('hl-code')) { tokens(out, tok.text, tok.cls); continue; }
+    if (!tok.cls.split(' ').includes('hl-code')) { tokens(out, tok.text, tok.cls, tok.data); continue; }
     const hits = merged
       .map((r) => ({ s: Math.max(start, r.start), e: Math.min(end, r.end) }))
       .filter((r) => r.e > r.s);
     let cursor = start;
     for (const hit of hits) {
-      if (hit.s > cursor) tokens(out, tok.text.slice(cursor - start, hit.s - start), tok.cls);
-      tokens(out, tok.text.slice(hit.s - start, hit.e - start), `${tok.cls} hl-calc`);
+      if (hit.s > cursor) tokens(out, tok.text.slice(cursor - start, hit.s - start), tok.cls, tok.data);
+      tokens(out, tok.text.slice(hit.s - start, hit.e - start), `${tok.cls} hl-calc`, tok.data);
       cursor = hit.e;
     }
-    if (cursor < end) tokens(out, tok.text.slice(cursor - start), tok.cls);
+    if (cursor < end) tokens(out, tok.text.slice(cursor - start), tok.cls, tok.data);
   }
   return out;
 }
@@ -425,12 +517,53 @@ function createLayer(area, layer, inner) {
     lastKey = key;
     const state = calc && calc.text === text ? calc : null;
     inner.textContent = '';
-    for (const tok of tokenize(text, state, knownIds)) inner.appendChild(el('span', tok.cls, tok.text));
+    for (const tok of tokenize(text, state, knownIds)) {
+      const span = el('span', tok.cls, tok.text);
+      if (tok.data) {
+        if (tok.data.ref !== undefined) span.dataset.ref = tok.data.ref;
+        if (tok.data.url !== undefined) span.dataset.url = tok.data.url;
+      }
+      inner.appendChild(span);
+    }
     // A pre-wrap box drops a trailing newline's empty line; a zero-width
     // glyph keeps the height right without a visible character.
     if (text.endsWith('\n')) inner.appendChild(el('span', '', '\u200b'));
     sync();
   }
+
+  // The copy is inert (the textarea covers it), so a hover has to be hit-tested
+  // against the token spans' own client rects; a wrapped span has several.
+  function tokenAt(x, y) {
+    for (const span of inner.children || []) {
+      const cls = (span.className || '').split(/\s+/);
+      if (!cls.includes('hl-ref') && !cls.includes('hl-ref-bad') && !cls.includes('hl-link')) continue;
+      const rects = span.getClientRects ? span.getClientRects() : [];
+      for (const r of rects) if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return span;
+    }
+    return null;
+  }
+  const card = createHoverCard({ area, anchorAt: tokenAt, render: fillHoverCard });
+  // Ctrl/Cmd+click opens: a reference goes to its item the way every id link
+  // does (a hash change; drafts survive per handle), a link opens a new tab
+  // only for an openable scheme. A plain click is left alone to place the caret.
+  const handleCtrlClick = (event) => {
+    if (!(event.ctrlKey || event.metaKey)) return;
+    const span = tokenAt(event.clientX, event.clientY);
+    if (!span || !span.dataset) return;
+    if (span.dataset.url !== undefined) {
+      const url = String(span.dataset.url).trim();
+      if (!openableUrl(url)) return;
+      event.preventDefault();
+      card.hide();
+      if (typeof window !== 'undefined' && typeof window.open === 'function') window.open(url, '_blank', 'noopener');
+      return;
+    }
+    const row = refRow(span.dataset.ref);
+    if (!row) return;
+    event.preventDefault();
+    card.hide();
+    if (typeof location !== 'undefined') location.hash = `#/items/${encodeURIComponent(row.handle || row.id)}`;
+  };
 
   const handleInput = () => render(false), handleScroll = () => sync(), handleResize = () => render(false);
   const ctrl = {
@@ -444,9 +577,11 @@ function createLayer(area, layer, inner) {
     },
     detach() {
       layers.delete(ctrl);
+      card.destroy(); // never leave a card behind when the item view goes
       if (area.removeEventListener) {
         area.removeEventListener('input', handleInput);
         area.removeEventListener('scroll', handleScroll);
+        area.removeEventListener('mousedown', handleCtrlClick);
       }
       if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('resize', handleResize);
       if (resize) resize.disconnect();
@@ -458,6 +593,7 @@ function createLayer(area, layer, inner) {
   if (area.addEventListener) {
     area.addEventListener('input', handleInput);
     area.addEventListener('scroll', handleScroll);
+    area.addEventListener('mousedown', handleCtrlClick);
   }
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', handleResize);
   if (typeof ResizeObserver === 'function') {

@@ -1108,10 +1108,10 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   // the textarea also carries the editor's own input listener (writeBody,
   // it must survive). Renaming a live-calc handler must not make this pass
   // vacuously, so the check is a COUNT, never a name match: at attach time
-  // the textarea carries 3 input listeners (editor writeBody, live-calc, and
-  // D11's highlight redraw) and exactly one blur/focus each; after teardown
-  // only the editor's single input listener may remain.
-  const attached = (area.listeners.input || []).length === 3
+  // the textarea carries 4 input listeners (editor writeBody, live-calc,
+  // D11's highlight redraw, and W8a's hover card) and exactly one blur/focus
+  // each; after teardown only the editor's single input listener may remain.
+  const attached = (area.listeners.input || []).length === 4
     && (area.listeners.blur || []).length === 1
     && (area.listeners.focus || []).length === 1;
   const inflight = calcCalls.filter((c) => c.path.includes(h));
@@ -1134,7 +1134,7 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   const failBox = new FakeNode('div');
   await renderItem(failBox, h); // normal render: panel mounted, renderedHandle = h
   const failArea = find(failBox, 'body-edit');
-  const failAttached = (failArea.listeners.input || []).length === 3
+  const failAttached = (failArea.listeners.input || []).length === 4
     && (failArea.listeners.blur || []).length === 1
     && (failArea.listeners.focus || []).length === 1;
   failArea.value = T1;
