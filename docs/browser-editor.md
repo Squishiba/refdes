@@ -9,8 +9,8 @@ watch-and-rebuild behaviour are in the [CLI
 reference](cli-reference.md#refdes-serve).
 
 This page is the guide to the editing surface: the formatting bar, the
-refdes insertion buttons, the live calc results column, the font setting,
-and what the editor refuses to save.
+refdes insertion buttons, the live calc results column, the docked side
+panel, the font setting, and what the editor refuses to save.
 
 ## Opening an item
 
@@ -23,7 +23,15 @@ two-column grid; fields whose value is only inherited are folded into one
 `Inherited: owner … · status … — override` line, and **override** turns them
 back into the same controls. The body textarea and its formatting bar follow,
 and one **Save** bar sticks to the bottom of the item pane while anything is
-unsaved. The filters and the item list share one left column: a search box on
+unsaved. A docked side panel on the right holds four tabs — **Links** (the
+editable link pickers plus the outgoing and incoming lists), **Checks**
+(checks and diagnostics, with the failing-check count on the tab),
+**Coverage**, and **Preview** (the rendered page, whose iframe is created
+only when the tab is first shown). It opens on Links. The panel collapses to
+a 46 px rail of tab icons that shows the link count and a red failing-check
+count; the open tab and the collapsed choice are remembered per browser, and
+a window narrower than 1200 px starts as a rail (an explicit expand lasts
+until the page reloads). The filters and the item list share one left column: a search box on
 top, then one scope row, then a scrolling list. The scope row reads `In [any
 workspace ▾] ▸ [any board ▾] ▸ [any type ▾]`. Each dropdown lists its values
 with counts; the workspace and board levels are hidden when the project has at
@@ -284,7 +292,10 @@ A sealed [design-log entry](design-log.md) opens with no editing surface at
 all: no formatting bar, no textarea, no Font button, no Save. The body
 renders as static text and the item carries a `sealed — read only` badge
 with the reason: *a sealed entry is append-only: a correction is a new
-entry, not this edit.*
+entry, not this edit.* The side panel is still there: its Links tab shows
+the outgoing and incoming lists, Checks its checks and diagnostics, Coverage
+its stage, and Preview the rendered page — only the editable pickers, the
+body textarea, the formatting bar and Save are absent.
 
 ## The preview task pane (threads)
 
@@ -371,3 +382,15 @@ edit, a body edit and a link add each showing the right unsaved line, Save
 succeeding and the bar disappearing, and Discard restoring the saved text.
 Node tests (`tests/test_editor_compact_header.py`) cover the same states and
 the per-item draft across an item switch.
+
+The docked side panel (D8) was checked on 2026-12-07 in headless Chromium
+against `refdes serve --no-write` on a scratch project at 1400 px and 1100 px:
+all four tabs, the failing-check and link counts, the lazy preview iframe,
+collapse to the 46 px rail and a rail click re-opening its tab, the
+narrow-window rail default with an expand surviving a re-render, a re-render
+keeping the open tab, the panel scroll and focus in a link picker, the Navis
+panel opening over the panel, and a link add in the Links tab reaching the
+Save bar (the save itself was checked once against a writable scratch copy).
+The threaded preview's task pane renders inside the preview iframe, below the
+panel's own chrome, so it does not collide with the rail. Node tests
+(`tests/test_editor_side_panel.py`) cover the same states.

@@ -54,3 +54,43 @@ export function restoreFocus(container, snap) {
   // The field is gone from the new view (read-only now, or removed): focus
   // is not restored, which is the honest outcome for a vanished control.
 }
+
+// A scrolling region opts in with a stable data-scroll-key; the caller keeps
+// the snapshot across the swap, so the side panel's scroll position survives a
+// re-render the same way data-edit-key keeps a control's focus.
+export function captureScroll(container) {
+  const snaps = [];
+  for (const node of container.querySelectorAll('[data-scroll-key]')) {
+    snaps.push({ key: node.getAttribute('data-scroll-key'), top: node.scrollTop || 0 });
+  }
+  return snaps;
+}
+
+export function restoreScroll(container, snaps) {
+  if (!snaps || !snaps.length) return;
+  const byKey = new Map(snaps.map((snap) => [snap.key, snap.top]));
+  for (const node of container.querySelectorAll('[data-scroll-key]')) {
+    const top = byKey.get(node.getAttribute('data-scroll-key'));
+    if (top === undefined) continue;
+    node.scrollTop = top;
+    // The link pickers fetch their candidates after this render, so the
+    // scroller can grow past this first apply. Reapply as rows arrive, then
+    // stop as soon as the target is actually reachable (or after a short
+    // bound). Reachability is scrollHeight, not scrollTop: before layout the
+    // browser may still echo the assigned value while the old height is in
+    // force.
+    if (!top || typeof globalThis.MutationObserver !== 'function') continue;
+    let timer = null;
+    const stop = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+    };
+    const apply = () => {
+      node.scrollTop = top;
+      if (node.scrollHeight - node.clientHeight >= top) stop();
+    };
+    const observer = new globalThis.MutationObserver(apply);
+    observer.observe(node, { childList: true, subtree: true });
+    timer = setTimeout(stop, 2000);
+  }
+}

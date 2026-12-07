@@ -1,0 +1,44 @@
+/* W4a (design docs/design/editor-compact-layout.md, D8): the docked side panel
+   on the right of the item pane, with Links / Checks / Coverage / Preview tabs
+   and a 46 px icon rail. sidepanel.js owns the state; this only draws it.
+   Loaded after style.css; the two .detail rules reserve the panel's width. */
+
+.editor { position: relative; }
+.detail.sidepanel-host { margin-right: 380px; transition: margin-right .16s ease; }
+.detail.sidepanel-host.sidepanel-railed { margin-right: 46px; }
+
+.sidepanel { position: absolute; top: 0; right: 0; bottom: 0; z-index: 6; display: flex; flex-direction: column; width: 380px; min-height: 0; overflow: hidden; background: #fff; border-left: 1px solid var(--line); transition: width .16s ease; }
+.sidepanel.rail { width: 46px; }
+
+.sidepanel-tabs { display: flex; flex: none; align-items: stretch; padding: 0 6px; border-bottom: 1px solid var(--line); background: #fff; }
+.sidepanel-tab { display: inline-flex; align-items: center; gap: 5px; padding: 9px 8px 7px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.sidepanel-tab:hover { background: #eef4fb; }
+.sidepanel-tab.on { color: #1c2630; border-bottom-color: var(--accent); font-weight: 600; }
+.sidepanel-count { margin-left: 2px; padding: 0 6px; border-radius: 8px; background: #e8edf2; font-size: 11px; font-weight: 400; }
+.sidepanel-count.bad { background: #fde2df; color: var(--bad); }
+.sidepanel-count.zero { color: var(--muted); }
+.sidepanel-sp { flex: 1; }
+.sidepanel-toggle { display: inline-flex; align-items: center; justify-content: center; padding: 7px 8px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.sidepanel-toggle:hover { color: var(--fg); }
+.sidepanel-panes { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 14px 12px; }
+.sidepanel-pane[hidden] { display: none; }
+.sidepanel-pane .detail-block { margin-bottom: 12px; }
+
+/* The expanded tabs are text; the rail is the icon set. */
+.sidepanel-tab .ico { display: none; }
+.sidepanel-toggle .ico { display: block; }
+.sidepanel.rail .sidepanel-tabs { flex-direction: column; align-items: center; height: 100%; gap: 2px; padding: 4px 0; border-bottom: 0; }
+.sidepanel.rail .sidepanel-sp { display: none; }
+.sidepanel.rail .sidepanel-toggle { order: -1; margin-bottom: 6px; padding: 7px 9px; border-bottom: 1px solid var(--line); }
+.sidepanel.rail .sidepanel-tab { position: relative; padding: 8px 9px; border: 0; border-right: 2px solid transparent; }
+.sidepanel.rail .sidepanel-tab.on { border-right-color: transparent; }
+.sidepanel.rail .sidepanel-tab:hover { background: #e6edf5; }
+.sidepanel.rail .sidepanel-tab .ico { display: block; }
+.sidepanel.rail .sidepanel-label { display: none; }
+.sidepanel.rail .sidepanel-count { position: absolute; top: 2px; right: 0; margin: 0; padding: 0 4px; font-size: 10px; line-height: 14px; }
+.sidepanel.rail .sidepanel-count.zero { display: none; }
+.sidepanel.rail .sidepanel-panes { display: none; }
+
+/* The preview keeps the item site's own page; let it fill the pane. */
+.sidepanel-pane[data-pane="preview"] { display: flex; flex-direction: column; gap: 6px; }
+.sidepanel-pane[data-pane="preview"] .preview-frame { height: max(320px, calc(100vh - 150px)); }
