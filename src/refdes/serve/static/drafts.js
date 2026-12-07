@@ -14,6 +14,14 @@ const PREFIX = 'refdes.draft.v1.';
 const CORRUPT_PREFIX = 'refdes.draft.corrupt.v1.';
 const memory = new Map();
 const corruptMirrors = new Map(); // handle -> { raw, reason }: bytes we could not read
+// A handle whose draft changed (any mutation path below) is broadcast here so
+// the item list can mark its row in place, without a rebuild. The listener
+// reads dirtiness with isHandleDirty(); it is not given the draft.
+const listeners = new Set();
+
+function notify(handle) {
+  for (const fn of [...listeners]) fn(handle);
+}
 
 function emptyDraft() {
   // links are pending ops, not values: `add`/`remove` map verb -> targets,
@@ -207,6 +215,48 @@ export function isDirty(draft) {
   );
 }
 
+// Dirtiness of a handle WITHOUT touching what drafts.js owns: for a handle
+// not yet opened it reads the sessionStorage mirror directly and returns
+// false for anything it cannot read as a draft (missing, unreadable bytes,
+// a value that is not a draft). This is the list's marker probe. Unlike
+// getDraft() it never populates `memory` and never runs reportCorruptMirror,
+// so testing a mirror for the marker cannot double-report it and cannot
+// change what gets persisted -- opening the item is what does those, once.
+export function isHandleDirty(handle) {
+  if (memory.has(handle)) return isDirty(memory.get(handle));
+  let raw;
+  try {
+    raw = sessionStorage.getItem(key(handle));
+  } catch (_) {
+    return false; // storage blocked: nothing to read, and persistence costs nothing here
+  }
+  if (!raw) return false;
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (_) {
+    return false; // unreadable bytes are the corrupt banner's business, not a dirty draft
+  }
+  if (draftShapeProblem(isPlainObject(parsed) ? parsed : null)) return false;
+  const links = parsed.links || {};
+  return isDirty({
+    fields: parsed.fields || {},
+    body: parsed.body === undefined ? null : parsed.body,
+    links: { add: links.add || {}, remove: links.remove || {} },
+  });
+}
+
+// Subscribe to "the draft for <handle> changed". Returns an unsubscribe. The
+// notification fires on every mutation path in this module (setDraftField,
+// setDraftBody, stampRevision, addDraftPin, draftLinkAdd, draftLinkRemove,
+// draftLinkCancel, dropAppliedOp, clearDraft, discardCorruptDraft) -- the
+// subscriber re-reads with isHandleDirty, so paths that do not change
+// dirtiness (a pin, a revision stamp) are harmless no-ops for it.
+export function onDraftChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
 export function hasAnyDraft() {
   for (const draft of memory.values()) if (isDirty(draft)) return true;
   // an unreadable mirror is unsaved work we preserved: a tab close must ask
@@ -231,12 +281,14 @@ export function discardCorruptDraft(handle) {
   } catch (_) {
     /* nothing to remove where we cannot write */
   }
+  notify(handle);
 }
 
 export function setDraftField(handle, name, value) {
   const draft = getDraft(handle);
   draft.fields[name] = value;
   persist(handle, draft);
+  notify(handle);
   return draft;
 }
 
@@ -244,6 +296,7 @@ export function setDraftBody(handle, text) {
   const draft = getDraft(handle);
   draft.body = text;
   persist(handle, draft);
+  notify(handle);
   return draft;
 }
 
@@ -263,6 +316,7 @@ export function stampRevision(handle, revision) {
     draft.revision = stamp;
     persist(handle, draft);
   }
+  notify(handle);
   return draft;
 }
 
@@ -272,6 +326,7 @@ export function addDraftPin(handle, pin) {
     draft.pins.push(pin);
   }
   persist(handle, draft);
+  notify(handle);
   return draft;
 }
 
@@ -291,6 +346,7 @@ export function draftLinkAdd(handle, verb, target) {
   const draft = getDraft(handle);
   linkToggle(draft, 'add', verb, target);
   persist(handle, draft);
+  notify(handle);
   return draft;
 }
 
@@ -298,6 +354,7 @@ export function draftLinkRemove(handle, verb, target) {
   const draft = getDraft(handle);
   linkToggle(draft, 'remove', verb, target);
   persist(handle, draft);
+  notify(handle);
   return draft;
 }
 
@@ -317,6 +374,7 @@ export function draftLinkCancel(handle, verb, target) {
     if (!list.length) delete draft.links[side][verb];
   }
   persist(handle, draft);
+  notify(handle);
   return draft;
 }
 
@@ -341,6 +399,7 @@ export function dropAppliedOp(handle, op, revision) {
   }
   draft.revision = revision;
   persist(handle, draft);
+  notify(handle);
   return draft;
 }
 
@@ -351,6 +410,7 @@ export function clearDraft(handle) {
   } catch (_) {
     /* nothing to remove where we cannot write */
   }
+  notify(handle);
 }
 
 // The design's "an unsaved draft raises a beforeunload prompt". The browser
