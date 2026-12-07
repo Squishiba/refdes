@@ -146,7 +146,10 @@ function fillHoverCard(cardNode, span) {
     cardNode.appendChild(foot);
     return true;
   }
-  if (knownIds !== null && id && !id.includes(':')) {
+  // No row: show "unknown" only when the set proves the id absent. An id that
+  // setKnownIds() supplied without a row is known but has nothing to show, so
+  // no card (never a false "No item").
+  if (knownIds !== null && id && !refKnown(id)) {
     cardNode.appendChild(el('div', 'hovercard-id', id));
     cardNode.appendChild(el('div', 'hovercard-bad', 'No item with this id in the project.'));
     return true;

@@ -1,8 +1,7 @@
 // Hover cards in the body (design docs/design/editor-compact-layout.md, D12,
-// slice W8a): the card element, its placement, the quarter-second delay and
-// the close rules. The caller says what the pointer is over (`anchorAt`) and
-// fills the card (`render`); this module stays reusable so slice W8b's calc
-// cards need no second copy of the placement or lifetime logic.
+// slice W8a): the card element, placement, the quarter-second delay and the
+// close rules. The caller supplies `anchorAt` (what is under the pointer) and
+// `render` (what the card says), so W8b's calc cards can reuse it unchanged.
 import { el } from './dom.js';
 
 const SHOW_MS = 250;
@@ -70,7 +69,17 @@ export function createHoverCard({
 
   function show(anchor) {
     node.textContent = '';
-    if (render(node, anchor) === false) { hide(); return; }
+    if (render(node, anchor) === false) {
+      // No card for this anchor: report the anchor the attempt ended for (a
+      // caller may have begun its highlight on hover) and drop any old card.
+      const stale = current;
+      current = null;
+      node.hidden = true;
+      node.textContent = '';
+      if (stale && stale !== anchor && onHide) onHide(stale);
+      if (onHide) onHide(anchor);
+      return;
+    }
     current = anchor;
     node.hidden = false;
     place(anchor);
@@ -83,9 +92,14 @@ export function createHoverCard({
     last = anchor;
     clearShow();
     clearHide();
-    if (current && anchor !== current) hide();
-    if (!anchor) { if (current) scheduleHide(); return; }
+    if (!anchor) {
+      // A miss (including the 6 px gap to the card) starts the grace timer;
+      // entering the card or returning to the span cancels it, else it closes.
+      if (current) scheduleHide();
+      return;
+    }
     if (anchor === current) return;
+    if (current) hide(); // a different span replaces the card at once
     pending = anchor;
     showTimer = setTimeout(() => {
       showTimer = null;

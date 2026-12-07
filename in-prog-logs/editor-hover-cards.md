@@ -45,6 +45,21 @@ Status: finished; checked in headless Chromium on a scratch project.
   browser; moved to 9826 with its own profile. A dirty draft raises
   `beforeunload`, so the driver accepts the dialog before navigating.
 
+## Review round 1 (chunk 1)
+
+- A miss now starts the 200 ms grace timer instead of hiding instantly, so the
+  pointer can cross the 6 px gap into the card and click **Open**; entering the
+  card or returning to the span cancels the timer, and staying away closes it.
+  Chromium moves the pointer in six steps from the span into the card, finds it
+  still shown, and clicking Open navigates to the item; moving away still hides
+  it. Node tests cover the grace, the return, and the away close.
+- `setKnownIds()` ids have no rows, so the "unknown" branch now checks
+  `refKnown`; a known id without a row shows no card instead of a false
+  "No item".
+- `show()` with `render() === false` reports `onHide` for the attempted anchor
+  (and hides any old card), so W8b can clear a hover highlight.
+- The two "Fixed" bullets moved to `changelog.d/editor-hover-cards.fixed.md`.
+
 ## Deliberate differences from the mockup
 
 - The mockup shows the click hint on every link and fakes the open with a

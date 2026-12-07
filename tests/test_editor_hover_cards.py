@@ -429,6 +429,92 @@ await (async () => {
   results.destroyed = cardOf() === null;
 })();
 
+// -- the card is reachable: a miss (the 6 px gap to the card) starts the grace
+//    timer, entering the card or returning to the span keeps it, and moving
+//    away still closes it
+await (async () => {
+  const { mod } = await fresh();
+  itemsQueue = [{ items: [ROW], total: 1 }];
+  const area = areaWith('[[REQ-1]]');
+  mod.mountHighlight(area);
+  await flush();
+  const sp = spanFor(innerOf(area), 'ref');
+  sp.rects = [R(10, 10, 80, 28)];
+  const show = async () => { move(area, 20, 20); await sleep(300); };
+
+  await show();
+  move(area, 200, 200);                   // a miss, toward the card below
+  results.graceOnMiss = cardOf() ? !cardOf().hidden : false; // must still be up
+  cardOf().dispatch('mouseenter');        // the pointer reached the card
+  await sleep(260);
+  results.graceHeld = !cardOf().hidden;
+  cardOf().dispatch('mouseleave');
+  await sleep(260);
+  results.graceClosed = cardOf().hidden;
+
+  await show();
+  move(area, 200, 200);                   // miss...
+  move(area, 20, 20);                     // ...then back to the span
+  await sleep(260);
+  results.graceReturn = !cardOf().hidden;
+
+  move(area, 200, 200);                   // miss and stay away
+  await sleep(260);
+  results.missClosed = cardOf().hidden;
+})();
+
+// -- setKnownIds() has ids but no rows: a known id shows NO card (never a
+//    false "No item"), while an absent id still gets the unknown card
+await (async () => {
+  const { mod } = await fresh();
+  itemsQueue = [{}]; // malformed: the mount fetch must not replace the set
+  const area = areaWith('[[KNOWN-1]] [[NOPE-1]]');
+  mod.mountHighlight(area);
+  mod.setKnownIds(['KNOWN-1']);
+  await flush();
+  const known = all(innerOf(area), (n) => n.dataset && n.dataset.ref === 'KNOWN-1')[0];
+  known.rects = [R(10, 10, 80, 28)];
+  move(area, 20, 20);
+  await sleep(300);
+  results.knownNoRow = { shown: cardOf() ? !cardOf().hidden : false, text: cardOf() ? cardOf().textContent : '' };
+
+  move(area, 200, 200); await sleep(260);
+  const absent = all(innerOf(area), (n) => n.dataset && n.dataset.ref === 'NOPE-1')[0];
+  absent.rects = [R(10, 60, 80, 78)];
+  move(area, 20, 70);
+  await sleep(300);
+  results.absentWithSet = { shown: cardOf() ? !cardOf().hidden : false, text: cardOf() ? cardOf().textContent : '' };
+})();
+
+// -- onShow/onHide pair with the anchor the attempt is for: a new anchor whose
+//    render returns false reports onHide for ITSELF (not the previous anchor)
+await (async () => {
+  globalThis.window = makeWindow();
+  globalThis.document.body = new FakeNode('body');
+  const { createHoverCard } = await import(`${url('hovercard.js')}?unit=${caseN++}`);
+  const area = new FakeNode('textarea');
+  const a = new FakeNode('span'); a.rects = [R(10, 10, 80, 28)];
+  const b = new FakeNode('span'); b.rects = [R(10, 60, 80, 78)];
+  let anchor = a;
+  const events = [];
+  const card = createHoverCard({
+    area,
+    anchorAt: () => anchor,
+    render: (node, span) => span !== b,
+    onShow: (span) => events.push(`show:${span === a ? 'a' : 'b'}`),
+    onHide: (span) => events.push(`hide:${span === a ? 'a' : 'b'}`),
+    showDelay: 5,
+    hideDelay: 5,
+  });
+  move(area, 20, 20);
+  await sleep(20);
+  anchor = b;
+  move(area, 20, 70);
+  await sleep(20);
+  results.callbacks = events;
+  card.destroy();
+})();
+
 // -- a plain drag across a reference is not a click: no nav, not prevented
 await (async () => {
   const { mod } = await fresh();
@@ -530,6 +616,26 @@ def test_reference_and_link_hover_cards(tmp_path):
         assert results[key] is True, f"{key} must hide the card"
     assert results["heldOverCard"] is True, "the card stays while the pointer is over it"
     assert results["destroyed"] is True, "the card dies with the item view"
+
+    assert results["graceOnMiss"] is True, (
+        "a miss (the gap to the card) keeps the card during the grace timer"
+    )
+    assert results["graceHeld"] is True, "entering the card keeps it, so Open is reachable"
+    assert results["graceClosed"] is True, "leaving the card closes it"
+    assert results["graceReturn"] is True, "returning to the span cancels the grace timer"
+    assert results["missClosed"] is True, "moving away and staying away closes the card"
+
+    assert results["knownNoRow"]["shown"] is False and "No item" not in results["knownNoRow"]["text"], (
+        "an id supplied by setKnownIds without a row is known, so it must not "
+        "claim to be absent: " + repr(results["knownNoRow"])
+    )
+    assert results["absentWithSet"]["shown"] is True
+    assert "No item with this id in the project." in results["absentWithSet"]["text"]
+
+    assert results["callbacks"] == ["show:a", "hide:a", "hide:b"], (
+        "onHide must report the anchor whose card attempt ended, not the "
+        "previous anchor: " + repr(results["callbacks"])
+    )
 
     assert results["drag"] == {"hash": "#/items/OLD", "downPrevented": False, "movePrevented": False}, (
         "a plain drag across a reference never navigates and is never prevented"
