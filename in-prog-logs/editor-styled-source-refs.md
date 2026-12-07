@@ -67,6 +67,27 @@ The one measurement wrinkle: the copy's trailing `\u200b` height keeper (and
 the `\n` glyph) are skipped as "visible glyphs"; comparing them had shown a
 spurious one-line offset.
 
+## Review round
+
+The reviewer caught that the rebuild refetch could never run: it set
+`knownRequest = null` then called `loadKnownIds()`, which returned early while
+`knownIds` was a Set. Reworked to `loadKnownIds(force)` with a `knownSeq`
+guard: a rebuild forces a fetch, the old set stays until the new response
+lands, and an older response that resolves late is ignored. A malformed or
+failed request changes nothing and is retried on the next mount/rebuild. A
+truncated page (`items.length < payload.total`) now sets no id set, so nothing
+is painted red. Docs and the changelog now say plainly that this is a second
+`/api/items?limit=5000` request (the list itself asks for 500).
+
+`tests/test_editor_styled_refs_ids.py` pins the fetch lifecycle with a fresh
+module per case: not-loaded, success, truncated, rebuild, out-of-order,
+malformed-retry and network-retry. The rebuild case was shown red against the
+old listener (`NEW-2` stayed red after the rebuild) and green after the fix.
+
+Chromium: with the page open on REQ-001, `[[REQ-009]]` was red; writing a new
+REQ-009 item file on disk made the serve rebuild and the ref turn blue with
+the URL unchanged (no reload). GONE-9 stayed red.
+
 ## Deliberate differences from the mockup
 
 - The mockup's regex only handles bare `[[ID]]`; the real build follows the

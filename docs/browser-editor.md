@@ -74,9 +74,11 @@ blue band once the live calc response has placed them, and headings bold and
 dark blue at the same size as the rest. `[[ID]]` references (including a
 `DISPLAY-ID@key` composite, `#field` fragment or `|label`) are blue and
 underlined, and an id no item in the project has is red with a wavy
-underline — the id list is the same one the item list already fetches, so
-nothing is marked unknown before it loads and nothing is queried per
-keystroke. `[text](url)` links are blue and underlined, Navi markers
+underline. The id list is a second `/api/items?limit=5000` request (the item
+list itself asks for its default 500), made once per page and again when the
+project rebuilds, never per keystroke; nothing is marked unknown before it
+loads, and a truncated answer (more items than the limit) marks nothing
+unknown either. `[text](url)` links are blue and underlined, Navi markers
 (`<!--navi: …-->`) sit in an amber band, fenced code blocks (``` or ~~~) show
 as a grey block with no styling inside, `---` is a divider, and list and
 quote markers are blue while quote text is italic. Everything uses one

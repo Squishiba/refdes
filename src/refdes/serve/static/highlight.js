@@ -13,12 +13,15 @@
 import { el } from './dom.js';
 import { api } from './api.js';
 
-// The known ids come from the same /api/items list the editor already uses,
-// fetched ONCE per page and cached here -- never a query per keystroke. Until
-// it lands knownIds stays null, which means "mark nothing unknown".
+// The known ids are a second `/api/items?limit=5000` request (the item list
+// itself asks for its default 500), cached here -- never a query per
+// keystroke. Until it lands knownIds stays null, which means "mark nothing
+// unknown"; a truncated page also stays null because it cannot prove which
+// ids are missing.
 const KNOWN_LIMIT = 5000;
 let knownIds = null;
-let knownRequest = null;
+let knownFetch = null;
+let knownSeq = 0;
 const layers = new Set();
 
 // A reference is known when its id, its display half or its composite key is
@@ -32,37 +35,60 @@ function refKnown(id, known = knownIds) {
   return at > 0 && (known.has(id.slice(0, at)) || known.has(id.slice(at + 1)));
 }
 
+function renderLayers() {
+  for (const ctrl of layers) ctrl.render(true);
+}
+
 export function setKnownIds(ids) {
+  knownSeq += 1; // a response already in flight must not overwrite this
   knownIds = new Set();
   for (const id of ids || []) {
     const text = id == null ? '' : String(id).trim();
     if (text) knownIds.add(text);
   }
-  for (const ctrl of layers) ctrl.render(true);
+  renderLayers();
 }
 
-function loadKnownIds() {
-  if (knownIds || knownRequest) return knownRequest;
-  knownRequest = api(`/api/items?limit=${KNOWN_LIMIT}`)
-    .then((payload) => {
-      if (!payload || !Array.isArray(payload.items)) return;
-      const ids = [];
-      for (const row of payload.items) {
-        for (const id of [row.id, row.handle, row.key]) if (id != null) ids.push(id);
-      }
-      setKnownIds(ids);
-    })
-    .catch(() => { knownRequest = null; });
-  return knownRequest;
+// A page shorter than the server's `total` is truncated: we cannot prove
+// which ids are missing, so nothing is marked unknown. A malformed payload
+// changes no state at all and is retried on the next mount or rebuild.
+function applyKnownIds(payload) {
+  if (!payload || !Array.isArray(payload.items)) return;
+  const total = Number(payload.total);
+  if (Number.isFinite(total) && payload.items.length < total) {
+    knownIds = null;
+    renderLayers();
+    return;
+  }
+  const ids = new Set();
+  for (const row of payload.items) {
+    for (const id of [row.id, row.handle, row.key]) {
+      const text = id == null ? '' : String(id).trim();
+      if (text) ids.add(text);
+    }
+  }
+  knownIds = ids;
+  renderLayers();
 }
 
-// A rebuild can mint an item, which is an id-set change: refetch once, so a
-// reference to tomorrow's item is not left red until a reload.
+// `force` is the rebuild path: fetch again even though a set is loaded. The
+// old set stays until the response lands, so no reference flashes red, and a
+// stale response is ignored when a newer request has started (`knownSeq`).
+function loadKnownIds(force = false) {
+  if (!force && (knownIds || knownFetch)) return knownFetch;
+  const seq = ++knownSeq;
+  knownFetch = api(`/api/items?limit=${KNOWN_LIMIT}`)
+    .then((payload) => { if (seq === knownSeq) applyKnownIds(payload); })
+    .catch(() => {}) // a failed attempt is retried on the next mount/rebuild
+    .finally(() => { if (seq === knownSeq) knownFetch = null; });
+  return knownFetch;
+}
+
+// A rebuild can mint an item, which is an id-set change: refetch, so a
+// reference to the new item turns blue without a page reload.
 if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('refdes:rebuilt', () => {
-    if (!knownIds) return;
-    knownRequest = null;
-    loadKnownIds();
+    if (layers.size) loadKnownIds(true);
   });
 }
 
