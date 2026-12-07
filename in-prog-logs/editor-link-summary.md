@@ -111,3 +111,9 @@ rebuild mid-scroll) — node test only. Full JSON: `.scratch/pptr/run-w4b.json`.
 - Full suite before push: 6587 passed / 2 skipped. The first full run failed
   one live-calc harness: its DOM stub has no `dispatchEvent`, so the rail
   event dispatch is now guarded (the panel repaints in that case anyway).
+- Second conflict with main (#517: `revealLinks`, lazy incoming titles).
+  Merged, keeping both sides of `setCollapsed` (`revealLinks` on expand +
+  the rail event); the harness took main's popup-state/incoming-lazy
+  scenarios beside ours; the "edit links" path reaches `revealLinks`
+  through `activate('links')`. Side-panel + link-editor + links-above-body
+  30 green; full suite 6590 passed / 2 skipped.
