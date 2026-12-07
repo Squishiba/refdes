@@ -60,6 +60,7 @@ import yaml
 
 from . import boards as boards_mod
 from . import calc as calc_mod
+from . import dates as dates_mod
 from . import inline_calc, textio
 from . import sources as sources_mod
 from .model import CitationSpec, CitationStatus, Item, PartUsage, Project
@@ -1085,7 +1086,7 @@ def _record_problem(cited: object, record: object) -> str | None:
     sha = record["sha256"]
     if not isinstance(sha, str) or not _SHA256_RE.match(sha):
         return (
-            f"the entry for {cited!r} has sha256 {sha!r}, which is not a 64-character "
+            f"the entry for {cited!r} has sha256 {dates_mod.describe_value(sha)}, which is not a 64-character "
             f"lowercase hex digest. `refdes fetch` records exactly that and never edits "
             f"it afterwards, so this line was changed by hand or resolved wrongly in a "
             f"merge"
@@ -1093,20 +1094,20 @@ def _record_problem(cited: object, record: object) -> str | None:
     fetched = record["fetched"]
     if not isinstance(fetched, str) or not fetched.strip():
         return (
-            f"the entry for {cited!r} has fetched {fetched!r}, which is not the timestamp "
+            f"the entry for {cited!r} has fetched {dates_mod.describe_value(fetched)}, which is not the timestamp "
             f"`refdes fetch` wrote when it took the pin"
         )
     kept = record.get("kept_copy")
     if kept is not None and not isinstance(kept, bool):
         return (
-            f"the entry for {cited!r} has kept_copy: {kept!r}, which is neither true nor "
+            f"the entry for {cited!r} has kept_copy: {dates_mod.describe_value(kept)}, which is neither true nor "
             f"false. It is read as a flag: a value that is merely non-empty would claim "
             f"the bytes are kept when they are not"
         )
     size = record.get("bytes")
     if size is not None and (isinstance(size, bool) or not isinstance(size, int)):
         return (
-            f"the entry for {cited!r} has bytes: {size!r}, which is not a whole number of "
+            f"the entry for {cited!r} has bytes: {dates_mod.describe_value(size)}, which is not a whole number of "
             f"bytes -- it is the size `refdes fetch` measured, not a field it re-reads"
         )
     sections = record.get("sections")

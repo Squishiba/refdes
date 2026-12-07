@@ -1,0 +1,36 @@
+/* W5 (design docs/design/editor-compact-layout.md, D9): the link editor in
+   the side panel's Links tab. One row per editable verb, chips for current
+   and pending links, and a type-ahead add popup. links.js owns the states;
+   this only draws them. Loaded after style.css. */
+
+.links-edit h3 { margin: 0 0 6px; font-size: 13px; }
+.link-group-head { margin: 8px 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.link-verb-row { padding: 7px 0; border-bottom: 1px solid #eef0f3; }
+.link-verb-head { display: flex; align-items: center; gap: 6px; }
+.link-verb-name { font-weight: 600; font-size: 13px; }
+.link-verb-type { color: var(--muted); font-size: 12px; }
+.link-verb-head .link-add-wrap { margin-left: auto; }
+.link-add-wrap { position: relative; display: inline-flex; }
+.link-add-btn { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 5px; background: #fff; color: #1c2630; font: inherit; font-size: 12px; cursor: pointer; }
+.link-add-btn .ico { width: 14px; height: 14px; }
+.link-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+.link-chip { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--line); border-radius: 11px; background: #fff; font-size: 12px; }
+.link-chip.pending.add { border-color: #a7d3b3; background: #effaf2; color: var(--ok); }
+.link-chip.pending.remove { border-color: #e7b6b0; background: #fff3f1; }
+.link-chip.pending.remove .link-chip-id { text-decoration: line-through; color: var(--bad); }
+.link-chip button { padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; line-height: 1; cursor: pointer; }
+.link-chip button:hover { color: var(--fg); }
+.link-popup { position: absolute; top: 100%; right: 0; z-index: 9; width: 340px; margin-top: 4px; padding: 7px; border: 1px solid var(--line); border-radius: 7px; background: #fff; box-shadow: 0 8px 22px #0003; }
+.link-popup[hidden] { display: none; }
+.link-search { box-sizing: border-box; width: 100%; margin-bottom: 4px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 5px; font: inherit; }
+.link-option { display: flex; justify-content: space-between; gap: 10px; padding: 4px 7px; border-radius: 5px; cursor: pointer; }
+.link-option:hover, .link-option.active { background: #eef4fb; }
+.link-option.dim { opacity: .55; cursor: default; }
+.link-opt-main { min-width: 0; flex: 1; }
+.link-opt-id { font-weight: 600; }
+.link-opt-title { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.link-opt-board { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.link-incoming-row { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 13px; }
+.link-incoming-verb { min-width: 84px; color: var(--muted); font-size: 12px; }
+.link-incoming-id { white-space: nowrap; }
+.link-incoming-title { min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

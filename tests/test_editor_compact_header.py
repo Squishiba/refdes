@@ -512,9 +512,17 @@ await run('savebarBody', async () => {
 
 await run('savebarLink', async () => {
   const container = await freshItem('REQ-001');
-  const add = find(container, 'link-add');
-  if (!add) throw new Error('no link candidate rendered');
+  const add = find(container, 'link-add-btn');
+  if (!add) throw new Error('no link add button rendered');
   add.click();
+  const search = find(container, 'link-search');
+  search.value = 'REQ-002';
+  search.fire('input');
+  const pick = findAll(container, 'link-option').find(
+    (option) => !(option.className || '').split(/\s+/).includes('dim')
+  );
+  if (!pick) throw new Error('no pickable link option rendered');
+  pick.click();
   await tick(5);
   return { text: find(find(container, 'savebar'), 'edit-status').textContent };
 });
@@ -528,8 +536,17 @@ await run('save', async () => {
   area.value = 'edited body';
   area.fire('input');
   await tick(30);
-  const add = find(container, 'link-add');
-  if (add) add.click();
+  const add = find(container, 'link-add-btn');
+  if (add) {
+    add.click();
+    const search = find(container, 'link-search');
+    search.value = 'REQ-002';
+    search.fire('input');
+    const pick = findAll(container, 'link-option').find(
+      (option) => !(option.className || '').split(/\s+/).includes('dim')
+    );
+    if (pick) pick.click();
+  }
   posts = [];
   find(container, 'save').click();
   await tick(80);

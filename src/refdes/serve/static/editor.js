@@ -18,6 +18,7 @@ import { createSourcePicker } from './sourcepicker.js';
 import { createLiveCalc } from './live-calc.js';
 import { createFormatBar, applyEdit, blockInsertPlan } from './formatbar.js';
 import { createFontSetting } from './fontsetting.js';
+import { mountHighlight } from './highlight.js';
 import { fieldControlNode, applyControl } from './controls.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
@@ -315,6 +316,10 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
     // previous controller and the live-calc layer re-arms against this form.
     liveCalc.attach(area);
     formatBar.attach(area);
+    // D11: a highlighted copy of this same textarea sits behind it. The draft,
+    // the save path and the value are untouched; the layer only paints. A
+    // carried-over textarea keeps its layer, so a re-render does not rebuild.
+    mountHighlight(area);
     return area;
   }
 

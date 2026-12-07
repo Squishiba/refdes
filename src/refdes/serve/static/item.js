@@ -250,6 +250,11 @@ export function destroyLiveCalc(container) {
   for (const node of container.querySelectorAll('.live-calc')) {
     if (node._refdesLiveCalc) node._refdesLiveCalc.destroy();
   }
+  // D11's styled-source layer owns textarea listeners and observers too: tear
+  // it down with the view (a re-render re-mounts it on the carried textarea).
+  for (const node of container.querySelectorAll('.hl-layer')) {
+    if (node._refdesHighlight) node._refdesHighlight.detach();
+  }
 }
 
 export async function renderItem(container, handle) {
@@ -363,7 +368,9 @@ export async function renderItem(container, handle) {
       box.appendChild(boxHead);
       const cols = el('div', 'body-box-cols');
       const source = el('div', 'body-box-source');
-      source.appendChild(bodyArea);
+      // editor.js mounts D11's highlight layer around the textarea; append
+      // that wrapper (the textarea itself when no layer was built).
+      source.appendChild(bodyArea._refdesLayer || bodyArea);
       cols.appendChild(source);
       cols.appendChild(liveCalc.divider);
       const column = el('div', 'body-box-calc');
@@ -375,7 +382,7 @@ export async function renderItem(container, handle) {
       if (liveCalc.notes) body.appendChild(liveCalc.notes);
       liveCalc.bindLayout({ box, source, column, area: bodyArea });
     } else {
-      body.appendChild(bodyArea);
+      body.appendChild(bodyArea._refdesLayer || bodyArea);
     }
     // The image picker inserts into that textarea, so it belongs beside it
     // rather than in the Edit block below (editor.js builds it; the draft it
@@ -391,15 +398,14 @@ export async function renderItem(container, handle) {
   container.appendChild(body);
   container.appendChild(editor.node);
 
-  // D8: everything that used to sit below the body moves into the side
-  // panel's tabs. The pickers are still links.js's (W5 replaces them); the
-  // link lists, coverage, checks and diagnostics are the same blocks. The
-  // lists get no pane heading of their own: the links editor's "Links"
-  // heading is the pane's one (a second stacked "Links" read as a bug). The
-  // preview iframe is built lazily by the factory when its tab is first shown,
-  // so a hidden panel never loads the preview page. The live calc column stays
-  // beside the textarea (W6).
-  const links = el('section', 'detail-block');
+  // D8/D9: everything that used to sit below the body moves into the side
+  // panel's tabs. An editable item's Links tab is the W5 editor (outgoing
+  // rows and incoming links); a read-only item keeps the plain outgoing and
+  // incoming lists, since it has no editable verbs. The link lists, coverage,
+  // checks and diagnostics are the same blocks. The preview iframe is built
+  // lazily by the factory when its tab is first shown, so a hidden panel never
+  // loads the preview page. The live calc column stays beside the textarea (W6).
+  const links = section('Links');
   links.appendChild(el('h3', null, 'Outgoing'));
   links.appendChild(linkList(item.links.outgoing));
   links.appendChild(el('h3', null, 'Incoming'));
@@ -414,7 +420,7 @@ export async function renderItem(container, handle) {
   open.rel = 'noopener';
   const panel = createSidePanel(container, item, {
     handle,
-    links: [editor.linksSection, links],
+    links: editor.linksSection ? [editor.linksSection] : [links],
     checks: [checksBlock(item.checks), diagnosticsBlock(item.diagnostics)],
     coverage: [coverageBlock(item.coverage)],
     openPreview: open,

@@ -23,11 +23,12 @@ Two halves, one per side of the seam:
   `GET /api/item/<ref>` reports the empty-verb as editable with
   `target_types: []`, and `POST .../edit` applies an add of any type.
 - Node, the REAL served modules (red before the fix): with `target_types: []`
-  the picker must fetch the unfiltered list and offer every item as a
-  candidate, and clicking Add must draft the add; a verb with declared
-  types must keep fetching exactly those types and offering exactly their
-  items. A SEPARATE, deliberate picker choice from the PR review is pinned
-  by its own assertion below: the picker never offers the item under edit.
+  the editor must fetch the unfiltered list and search every item (D9's
+  type-ahead shows the matches once typed), and picking one must draft the
+  add; a verb with declared types must keep fetching exactly those types and
+  searching exactly their items. A SEPARATE, deliberate picker choice from
+  the PR review is pinned by its own assertion below: the editor never offers
+  the item under edit.
   That is NOT part of this ticket's empty-list contract -- the server
   accepts a self-link wherever the verb permits one -- it is a picker-side
   product decision, tested here because links.js is one file.
@@ -225,7 +226,10 @@ class FakeNode {
   removeEventListener(type, fn) {
     this.listeners[type] = (this.listeners[type] || []).filter((f) => f !== fn);
   }
-  click() { for (const fn of this.listeners.click || []) fn({}); }
+  fire(type, event = {}) {
+    for (const fn of this.listeners[type] || []) fn(Object.assign({ type, target: this, preventDefault() {}, stopPropagation() {} }, event));
+  }
+  click() { this.fire('click'); }
   setSelectionRange() {}
   focus() {}
   select() {}
@@ -253,6 +257,8 @@ function findAll(node, cls) {
   for (const child of node.children) out.push(...findAll(child, cls));
   return out;
 }
+
+function find(node, cls) { return findAll(node, cls)[0] || null; }
 
 globalThis.document = {
   createElement: (tag) => new FakeNode(tag),
@@ -318,11 +324,16 @@ function editItem(links, self) {
   };
 }
 
-function candidateLabels(editor) {
-  // the candidate row is [span.link-target, button.link-add]: label from the
-  // span, since the row's full textContent also carries the button text
-  return findAll(editor.linksSection, 'link-add').map(
-    (b) => (b._parent.children[0] || {}).textContent || ''
+function openAndType(editor, text) {
+  find(editor.linksSection, 'link-add-btn').click();
+  const input = find(editor.linksSection, 'link-search');
+  input.value = text;
+  input.fire('input');
+}
+
+function candidateIds(editor) {
+  return findAll(editor.linksSection, 'link-option').map(
+    (option) => (find(option, 'link-opt-id') || {}).textContent || ''
   );
 }
 
@@ -333,11 +344,12 @@ function findMuted(editor) {
 const results = {};
 
 // -- unrestricted: a verb declared with `target_types: []` must offer every
-//    item (the server accepts a link to any of them), and Add must draft.
-//    The item under edit is LOG-001, present in the universe by handle, id,
-//    and key: offering it back as a target is the deliberate picker choice
-//    this scenario also pins (see the module docstring: a review decision,
-//    not the empty-list contract).
+//    item (the server accepts a link to any of them), and picking one drafts
+//    the add. The item under edit is LOG-001, present in the universe by
+//    handle, id, and key: offering it back as a target is the deliberate
+//    picker choice this scenario also pins (see the module docstring: a
+//    review decision, not the empty-list contract). The type-ahead lists
+//    nothing until typed (D9), so the universe is searched by typing.
 {
   const handle = 'LOG-001';
   UNIVERSE = ALL;
@@ -351,9 +363,10 @@ const results = {};
   );
   await tick(20); // the candidates promise
   results.unrestrictedCalls = fetchCalls.filter((p) => p.startsWith('/api/items'));
-  results.unrestrictedCandidates = candidateLabels(editor);
-  const add = findAll(editor.linksSection, 'link-add').find(
-    (b) => (b._parent.textContent || '').startsWith('REQ-001')
+  openAndType(editor, 'e');
+  results.unrestrictedCandidates = candidateIds(editor);
+  const add = findAll(editor.linksSection, 'link-option').find(
+    (option) => (find(option, 'link-opt-id') || {}).textContent === 'REQ-001'
   );
   if (add) {
     add.click();
@@ -375,12 +388,15 @@ const results = {};
   );
   await tick(20);
   results.restrictedCalls = fetchCalls.filter((p) => p.startsWith('/api/items'));
-  results.restrictedCandidates = candidateLabels(editor);
+  openAndType(editor, 'REQ');
+  results.restrictedCandidates = candidateIds(editor);
   results.restrictedNotice = findMuted(editor);
 }
 
 // -- big project (600 items > the default page of 500): the picker must ask
-//    for the full page and offer ALL 600, not a silently truncated 500.
+//    for the full page and search ALL 600, not a silently truncated 500. The
+//    type-ahead shows at most eight, so the proof is that the 600th item is
+//    still findable by typing it.
 {
   const handle = 'DEC-002';
   UNIVERSE = Array.from({ length: 600 }, (_, i) => ({
@@ -395,7 +411,8 @@ const results = {};
   );
   await tick(50);
   results.bigCalls = fetchCalls.filter((p) => p.startsWith('/api/items'));
-  results.bigCandidateCount = findAll(editor.linksSection, 'link-add').length;
+  openAndType(editor, 'REQ-0600');
+  results.bigCandidateIds = candidateIds(editor);
   results.bigNotice = findMuted(editor);
 }
 
@@ -415,7 +432,8 @@ const results = {};
     handle, () => {}, () => {},
   );
   await tick(100);
-  results.cappedCandidateCount = findAll(editor.linksSection, 'link-add').length;
+  openAndType(editor, 'REQ');
+  results.cappedCandidateCount = findAll(editor.linksSection, 'link-option').length;
   results.cappedNotice = findMuted(editor);
 }
 
@@ -442,7 +460,8 @@ const results = {};
     handle, () => {}, () => {},
   );
   await tick(100);
-  results.cappedSelfCount = findAll(editor.linksSection, 'link-add').length;
+  openAndType(editor, 'REQ');
+  results.cappedSelfCount = findAll(editor.linksSection, 'link-option').length;
   results.cappedSelfNotice = findMuted(editor);
 }
 
@@ -470,10 +489,7 @@ def test_the_picker_offers_every_item_for_an_unrestricted_verb():
         f"/api/items at the full page; the picker fetched {results['unrestrictedCalls']!r} "
         "(it loops the declared types and issues nothing for an empty list)"
     )
-    assert results["unrestrictedCandidates"] == [
-        "DEC-001 — Buck",
-        "REQ-001 — Rail",
-    ], (
+    assert results["unrestrictedCandidates"] == ["DEC-001", "REQ-001"], (
         "the picker offered no candidates for a verb the server accepts to "
         "every type -- an empty target list is unrestricted, not empty "
         "(EDITOR-API-006)"
@@ -482,40 +498,39 @@ def test_the_picker_offers_every_item_for_an_unrestricted_verb():
     # the PR review (the server accepts a self-link wherever the verb
     # permits one, so this is NOT the empty-list contract; see the module
     # docstring): the picker must not offer the item under edit.
-    self_offered = [t for t in results["unrestrictedCandidates"] if "LOG-001" in t]
-    assert self_offered == [], (
-        f"the picker offered the item under edit as a target: {self_offered!r}"
+    assert "LOG-001" not in results["unrestrictedCandidates"], (
+        f"the picker offered the item under edit: {results['unrestrictedCandidates']!r}"
     )
     assert results["unrestrictedAdd"] == {"blocked_by": ["REQ-001"]}, (
-        "clicking Add on an unrestricted verb's candidate must draft the add"
+        "picking an unrestricted verb's candidate must draft the add"
     )
 
     assert results["restrictedCalls"] == ["/api/items?limit=5000&type=requirement"]
-    assert results["restrictedCandidates"] == ["REQ-001 — Rail"], (
+    assert results["restrictedCandidates"] == ["REQ-001"], (
         "a verb declaring target types must keep offering exactly the items "
         "of the declared types -- the fix must not widen the filtered path"
     )
     assert results["restrictedNotice"] == []
 
     # 600 matching items > the default page of 500: the picker must ask for
-    # the full page and offer all of them -- silently offering 500 of 600
+    # the full page and search all of them -- silently offering 500 of 600
     # valid targets is the same hiding-the-gap defect, in pages (review of
-    # PR #267, finding 1).
+    # PR #267, finding 1). The type-ahead caps at eight, so the proof is that
+    # the 600th item is still findable by typing it.
     assert results["bigCalls"] == ["/api/items?limit=5000&type=requirement"]
-    assert results["bigCandidateCount"] == 600, (
+    assert results["bigCandidateIds"] == ["REQ-0600"], (
         "the picker silently truncated its candidate list at the default "
-        f"page of 500: it offered {results['bigCandidateCount']} of 600 items"
+        f"page of 500: it could not find REQ-0600 ({results['bigCandidateIds']!r})"
     )
     assert results["bigNotice"] == []
 
     # past even the full page (6000 > MAX_LIMIT 5000): the fetched page is
     # the whole offer and the picker says so, instead of presenting a list
     # that hides 1000 valid targets. The wording must be honest about what
-    # the author can still do: the filter searches only the fetched rows
-    # (renderCandidates matches over `all`), so it must not promise that
-    # filtering reaches the rows past the cap (review of PR #267, round 2,
-    # finding 1).
-    assert results["cappedCandidateCount"] == 5000
+    # the author can still do: the type-ahead searches only the fetched rows,
+    # so it must not promise that filtering reaches the rows past the cap
+    # (review of PR #267, round 2, finding 1).
+    assert results["cappedCandidateCount"] == 8
     assert results["cappedNotice"] == [
         "showing the first 5000 of 6000 targets -- the filter searches only these"
     ], (
@@ -528,7 +543,7 @@ def test_the_picker_offers_every_item_for_an_unrestricted_verb():
     # counts are of what is PICKABLE, not of what was fetched. 5000 rows
     # fetched include the item under edit (offered: 4999); 6001 rows total
     # include it (pickable: 6000).
-    assert results["cappedSelfCount"] == 4999
+    assert results["cappedSelfCount"] == 8
     assert results["cappedSelfNotice"] == [
         "showing the first 4999 of 6000 targets -- the filter searches only these"
     ], (

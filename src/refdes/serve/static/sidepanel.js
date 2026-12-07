@@ -221,10 +221,6 @@ export function createSidePanel(host, item, parts = {}) {
     paneNodes.set(name, pane);
     panes.appendChild(pane);
   }
-  // Focus in a link picker survives a re-render through the same
-  // data-edit-key identity update.js already uses for the form controls.
-  [...paneNodes.get('links').querySelectorAll('.link-filter')]
-    .forEach((input, at) => input.setAttribute('data-edit-key', `sidepanel:link-filter:${at}`));
   if (parts.openPreview) paneNodes.get('preview').appendChild(parts.openPreview);
 
   for (const [name, label] of statics) {

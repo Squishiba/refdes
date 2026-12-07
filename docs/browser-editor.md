@@ -21,10 +21,12 @@ followed by one metadata line (type and board chips, stage, check,
 `file:line`, and the import/seal state). Fields set on the item are a
 two-column grid; fields whose value is only inherited are folded into one
 `Inherited: owner … · status … — override` line, and **override** turns them
-back into the same controls. The body textarea and its formatting bar follow,
-and one **Save** bar sticks to the bottom of the item pane while anything is
-unsaved. A docked side panel on the right holds four tabs — **Links** (the
-editable link pickers plus the outgoing and incoming lists), **Checks**
+back into the same controls. The body — shown as styled markdown behind a
+see-through textarea (see [Styled source](#styled-source)) — and its
+formatting bar follow, and one **Save** bar sticks to the bottom of the item
+pane while anything is unsaved. A docked side panel on the right holds four
+tabs — **Links** (the link editor: a row per editable verb with a type-ahead
+**add** and the current links as chips, then the incoming links), **Checks**
 (checks and diagnostics, with the failing-check count on the tab),
 **Coverage**, and **Preview** (the rendered page, whose iframe is created
 only when the tab is first shown). It opens on Links. The panel collapses to
@@ -68,6 +70,19 @@ The **New item** form (see [authoring](authoring.md) for what each field
 means) shares the page.
 
 The create form has no formatting bar: the body there is a plain textarea.
+
+## Styled source
+
+The body is still a plain markdown textarea, but a highlighted copy of the
+same text sits behind it and the textarea's own text is transparent, so you
+read the styled version while typing, selecting and undoing in the textarea
+exactly as before. What is styled: **bold** and *italic* with their markers in
+light grey, ~~strikethrough~~, inline code as a grey band, calc spans as a
+blue band once the live calc response has placed them, and headings bold and
+dark blue at the same size as the rest. Everything uses one monospace font,
+size and line height, and the copy's scroll follows the textarea's, so the
+live calc rows keep their level. A read-only body (a sealed item) stays a
+plain `<pre>`. A body that ends in a newline shows that last empty line.
 
 ## Formatting buttons
 
@@ -199,6 +214,28 @@ has a **Fill** button, which applies the same rewrite to that span alone;
 the checkbox only controls whether stale slots also fill themselves as you
 pause. Rows are display and drafts only — nothing reaches the file until
 you press **Save**.
+
+## Link editing
+
+The side panel's **Links** tab opens with one row per editable link verb,
+showing the verb and the target type(s) the schema declares for it (for
+example `governed_by → bound`, or `→ any type` when the verb accepts any
+type). The item's current links are chips with a **×** to remove one. A
+removal is a draft operation: the chip turns red and struck through, and its
+**↶** puts it back. **add** opens a type-ahead; it lists nothing until you
+type, matches ids and titles, caps at eight results, and puts items on the
+same board first. Each result shows the id and title with the board on the
+right; an item the verb already links is greyed out and cannot be picked.
+Arrow keys move through the results, **Enter** picks one, and **Escape**
+closes the popup and returns to **add**. A picked link becomes a green chip
+with its own **↶**. The typed search and the open popup survive a re-render
+caused by someone else's save. Saving sends the link operations through the
+same draft as fields and the body — nothing is written until **Save**.
+
+The incoming links are read-only `verb  ID  title` rows; an id is a link
+that opens that item (and keeps this item's draft, like any item switch). A
+read-only item has no editable rows, so its Links tab shows the plain
+outgoing and incoming lists.
 
 ## Navis panel
 
@@ -396,7 +433,8 @@ against `refdes serve --no-write` on a scratch project at 1400 px and 1100 px:
 all four tabs, the failing-check and link counts, the lazy preview iframe,
 collapse to the 46 px rail and a rail click re-opening its tab, the
 narrow-window rail default with an expand surviving a re-render, a re-render
-keeping the open tab, the panel scroll and focus in a link picker, the Navis
+keeping the open tab, the panel scroll and focus in the link editor's
+type-ahead, the Navis
 panel opening over the panel, and a link add in the Links tab reaching the
 Save bar (the save itself was checked once against a writable scratch copy).
 The threaded preview's task pane renders inside the preview iframe, below the
@@ -411,3 +449,14 @@ pending link add moving the tab's count with no re-render. Node tests
 (`tests/test_editor_side_panel.py`) cover the same states, the summary
 line's markup, and the side panel's scroll restore leaving a reader who
 scrolls away alone.
+
+The chip-style link editor (D9) was checked on 2026-12-07 in headless Chromium
+against `refdes serve` on a writable scratch project at 1400 px: the verb row
+and its declared type, the add popup listing nothing before typing and then
+same-board-first results with the already-linked item greyed out, the keyboard
+(ArrowDown/Enter/Escape returning focus to **add**), the green pending-add and
+struck-through pending-remove chips with their undo, the popup and its typed
+text surviving a revision-triggered re-render, and a saved add and a saved
+removal in the item file. Node tests
+(`tests/test_editor_link_editor.py`) cover the same states plus the
+eight-result cap, the handle-not-composite rule and the truncated-page notice.
