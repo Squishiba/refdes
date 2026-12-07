@@ -827,7 +827,9 @@ def test_the_auto_fill_toggles_on_one_persisted_preference():
     assert "s < off.resultEnd && e > off.resultStart" in panel
     # the offset conversion computes the line starts ONCE per batch
     assert "function toOffsets" not in panel
-    assert panel.count("lineStarts(") == 3  # definition + one call per apply path
+    # definition + autoFill + applySpan + W7a's highlight hook (which converts
+    # the whole-span offsets for the styled source, never re-parsing)
+    assert panel.count("lineStarts(") == 4
     assert "const starts = lineStarts(text);" in panel
     # the truncation footer mirrors the server's limit, not a magic number
     js_limit = re.search(r"const PREVIEW_SPAN_LIMIT = (\d+)", panel)
@@ -875,7 +877,7 @@ def test_the_format_bar_is_wired_into_the_body():
 
     assert "body.appendChild(bodyArea._refdesFormatBar);" in item
     assert item.index("body.appendChild(bodyArea._refdesFormatBar);") < item.index(
-        "body.appendChild(bodyArea);"
+        "body.appendChild(bodyArea._refdesLayer || bodyArea);"
     )
 
     with open(os.path.join(STATIC, "style.css"), encoding="utf-8") as fh:
