@@ -30,6 +30,7 @@
 .link-opt-id { font-weight: 600; }
 .link-opt-title { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .link-opt-board { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.link-results { max-height: 220px; overflow-y: auto; }
 .link-incoming-row { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 13px; }
 .link-incoming-verb { min-width: 84px; color: var(--muted); font-size: 12px; }
 .link-incoming-id { white-space: nowrap; }
