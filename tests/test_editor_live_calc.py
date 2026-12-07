@@ -355,8 +355,9 @@ function openEditor(handle, body) {
   const area = editor.bodyControl(body, null);
   const calls = () => calcCalls.filter((c) => c.path.includes(encodeURIComponent(handle)));
   const panel = editor.liveCalcPanel;
+  const calcCtl = panel._refdesLiveCalc;
   return {
-    editor, area, panel, calls,
+    editor, area, panel, calls, head: calcCtl.head, notes: calcCtl.notes,
     rowCount: () => findAll(panel, 'live-calc-row').length,
     fills: () => findAll(panel, 'live-calc-fill'),
     type: (text) => { area.value = text; area.dispatch('input'); },
@@ -419,7 +420,7 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   const h = 'DEC-ASTRAL-FILL';
   const ed = openEditor(h, A1);
   await settleCalc(ed.calls()[0], payload([]));
-  const box = find(ed.panel, 'live-calc-autofill');
+  const box = find(ed.head, 'live-calc-autofill');
   box.checked = false;
   box.dispatch('change');
   ed.area.setSelectionRange(0, 0);
@@ -487,7 +488,7 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   const h = 'DEC-ASTRAL-MIX';
   const ed = openEditor(h, E1);
   await settleCalc(ed.calls()[0], payload([]));
-  const box = find(ed.panel, 'live-calc-autofill');
+  const box = find(ed.head, 'live-calc-autofill');
   box.checked = false;
   box.dispatch('change');
   ed.area.setSelectionRange(0, 0);
@@ -504,7 +505,7 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   const h = 'DEC-ASTRAL-MIX2';
   const ed = openEditor(h, E2);
   await settleCalc(ed.calls()[0], payload([]));
-  const box = find(ed.panel, 'live-calc-autofill');
+  const box = find(ed.head, 'live-calc-autofill');
   box.checked = false;
   box.dispatch('change');
   ed.area.setSelectionRange(0, 0);
@@ -521,7 +522,7 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   const h = 'DEC-ASTRAL-NL';
   const ed = openEditor(h, F1);
   await settleCalc(ed.calls()[0], payload([]));
-  const box = find(ed.panel, 'live-calc-autofill');
+  const box = find(ed.head, 'live-calc-autofill');
   box.checked = false;
   box.dispatch('change');
   ed.area.setSelectionRange(0, 0);
@@ -926,7 +927,7 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   ed.focus();
   await settleCalc(ed.calls()[1], payload([spanOn(T1, '5 V', '4 V')]));
   const spliced = ed.area.value === T1_FILLED;
-  const notes = findAll(ed.panel, 'live-calc-note');
+  const notes = findAll(ed.notes, 'live-calc-note');
   const warn = notes.find((n) => hasCls(n, 'warn'));
   const noUndoLine = Boolean(warn) && warn.hidden === false;
   // auto-fill is off for the session: the next stale response renders rows
@@ -977,13 +978,13 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   globalThis.document.activeElement = area; // focused: autofill would apply
   const callsFor = () => calcCalls.filter((c) => c.path.includes(encodeURIComponent(h)));
   await settleCalc(callsFor()[0], payload([spanOn(T1, '5 V', '4 V')]));
-  const notes = findAll(calc.node, 'live-calc-note');
+  const notes = findAll(calc.notes, 'live-calc-note');
   const offLine = notes.find((n) => n.textContent.includes('off for this session'));
   results.caseBSession = {
     noMutation: area.value === T1,
     rowsShown: findAll(calc.node, 'live-calc-row').length === 1,
     offShown: Boolean(offLine) && offLine.hidden === false,
-    checkboxOff: findAll(calc.node, 'live-calc-autofill')[0].checked === false,
+    checkboxOff: findAll(calc.head, 'live-calc-autofill')[0].checked === false,
     flagPersisted: globalThis.sessionStorage.getItem('refdes.live-calc.fallback') === 'on',
   };
   calc.destroy();
@@ -1052,7 +1053,7 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   edOn.focus();
   await settleCalc(edOn.calls()[1], payload([spanOn(T1, '5 V', '4 V')]));
   const defaultApplied = edOn.area.value === T1_FILLED;
-  const checkbox = find(edOn.panel, 'live-calc-autofill');
+  const checkbox = find(edOn.head, 'live-calc-autofill');
   checkbox.checked = false;
   checkbox.dispatch('change');
   const stored = globalThis.localStorage.getItem('refdes.live-calc.autofill');
@@ -1065,7 +1066,7 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   // a fresh editor (the reload/item-switch posture) reads the preference
   const h2 = 'DEC-TGL-OFF';
   const ed2 = openEditor(h2, T1);
-  const reloadChecked = find(ed2.panel, 'live-calc-autofill').checked;
+  const reloadChecked = find(ed2.head, 'live-calc-autofill').checked;
   results.toggle = {
     defaultApplied, stored,
     offTextUnchanged: offRendered.text === T1_FILLED,
@@ -1175,7 +1176,7 @@ function cpSpan(text, stored, computed, name = 'Vbad', line = 0) {
   const original = ed.area._refdesCommit;
   ed.area._refdesCommit = () => { commits.n += 1; original(); };
   await settleCalc(ed.calls()[0], payload([]));
-  const box = find(ed.panel, 'live-calc-autofill');
+  const box = find(ed.head, 'live-calc-autofill');
   box.checked = false;
   box.dispatch('change');
   ed.area.setSelectionRange(0, 0);
