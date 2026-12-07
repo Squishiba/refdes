@@ -31,7 +31,7 @@
 .sidepanel.rail .sidepanel-sp { display: none; }
 .sidepanel.rail .sidepanel-toggle { order: -1; margin-bottom: 6px; padding: 7px 9px; border-bottom: 1px solid var(--line); }
 .sidepanel.rail .sidepanel-tab { position: relative; padding: 8px 9px; border: 0; border-right: 2px solid transparent; }
-.sidepanel.rail .sidepanel-tab.on { border-right-color: transparent; }
+.sidepanel.rail .sidepanel-tab.on { border-right-color: var(--accent); }
 .sidepanel.rail .sidepanel-tab:hover { background: #e6edf5; }
 .sidepanel.rail .sidepanel-tab .ico { display: block; }
 .sidepanel.rail .sidepanel-label { display: none; }
@@ -42,3 +42,23 @@
 /* The preview keeps the item site's own page; let it fill the pane. */
 .sidepanel-pane[data-pane="preview"] { display: flex; flex-direction: column; gap: 6px; }
 .sidepanel-pane[data-pane="preview"] .preview-frame { height: max(320px, calc(100vh - 150px)); }
+
+/* W4b (D8): the link summary line under the header's metadata line, shown
+   only while the panel is a rail (item.js owns it, sidepanel.js says when).
+   One row: the verb groups clip with an ellipsis, "edit links" never moves,
+   and the header never reflows. The display:flex below beats the UA [hidden]
+   rule, so the hidden state is spelled out (as for .sidepanel-pane). */
+.link-summary { display: flex; align-items: baseline; margin: 2px 0 8px; font-size: 13px; min-width: 0; }
+.link-summary[hidden] { display: none; }
+.link-sum-groups { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.link-sum-verb { color: var(--muted); font-size: 12px; }
+.link-sum-id { color: var(--accent); text-decoration: none; }
+.link-sum-id:hover { text-decoration: underline; }
+.link-sum-sep { color: var(--muted); }
+.link-sum-none { color: var(--muted); }
+.link-sum-pending { color: var(--muted); }
+/* an <el('button')>, not a link: it acts on the page, it navigates nothing */
+.link-sum-edit {
+  flex: none; color: var(--accent); white-space: nowrap;
+  background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
+}

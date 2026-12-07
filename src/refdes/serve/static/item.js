@@ -12,7 +12,8 @@ import { getDraft } from './drafts.js';
 import { isOverrideOpen, keepOverrideOpen } from './overrides.js';
 import { navisToggle, homeNavisToggle } from './navis-panel.js';
 import { captureFocus, collectControls, restoreFocus, captureScroll, restoreScroll } from './update.js';
-import { createSidePanel, homeSidePanel } from './sidepanel.js';
+import { createSidePanel, homeSidePanel, isRailed, RAIL_EVENT, EDIT_LINKS_EVENT } from './sidepanel.js';
+import { candidatesFor, effectiveLinks, linkLabel } from './pickers.js';
 import { el } from './dom.js';
 
 const STAGES = ['open', 'addressed', 'claimed', 'satisfied', 'verified'];
@@ -126,6 +127,102 @@ function linkList(links) {
     wrap.appendChild(line);
   }
   return wrap;
+}
+
+// D8: while the side panel is a rail, ONE line under the header's metadata
+// summarises the outgoing links: verbs with targets list their ids (each
+// opens that item through the same #/items/<id> route the list rows use);
+// verbs the item may use (its editable verbs) with nothing on them group as
+// `a, b: none`; "edit links" opens the panel on Links. The line is one row:
+// the stylesheet clips the verb groups with an ellipsis and keeps "edit
+// links" in place, so a long list never reflows the header. It counts and
+// labels links with the badge's and the chips' one arithmetic
+// (effectiveLinks/linkLabel), and never shows a key: an unresolved add
+// reads `…` until its rows land.
+function linkSummary(container, item, handle) {
+  const line = el('div', 'link-summary');
+  const editable = Boolean(item.edit && item.edit.editable);
+  const may = Object.keys((item.edit && item.edit.links) || {});
+  // Candidate rows, fetched only when a composite kept target or a pending
+  // add needs resolving. The generation guard: a fetch that lands after the
+  // pane re-rendered or switched must not paint into the new pane.
+  let rows = [];
+  let rowsFetched = false;
+  let generation = 0;
+  function paint() {
+    const gen = ++generation;
+    line.textContent = '';
+    const groups = el('div', 'link-sum-groups');
+    const draft = handle ? getDraft(handle) : null;
+    const perVerb = effectiveLinks(item, draft);
+    const outgoing = (item.links && item.links.outgoing) || {};
+    const empty = [];
+    const shown = [];
+    let needsRows = false;
+    for (const verb of Object.keys(perVerb)) {
+      const { kept, added } = perVerb[verb];
+      const targets = [...kept.map((t) => ({ t })), ...added.map((t) => ({ t, add: true }))];
+      if (!targets.length) {
+        // a verb the item may edit, or one the (read-only) item reports with
+        // nothing on it, reads as `verb: none`
+        if (may.includes(verb) || Object.prototype.hasOwnProperty.call(outgoing, verb)) {
+          empty.push(verb);
+        }
+        continue;
+      }
+      needsRows = needsRows || added.length > 0 || kept.some((target) => target.includes('@'));
+      const group = el('span', 'link-sum-group');
+      group.appendChild(el('span', 'link-sum-verb', `${verb} `));
+      targets.forEach((entry, at) => {
+        if (at) group.appendChild(el('span', 'link-sum-sep', ', '));
+        const id = linkLabel(entry.t, rows);
+        if (id === null) {
+          // an add the rows have not resolved yet: a plain placeholder, and
+          // under no circumstance the key it is waiting to shed
+          group.appendChild(el('span', 'link-sum-pending', '…'));
+          return;
+        }
+        const link = el('a', 'link-sum-id', id);
+        link.href = `#/items/${encodeURIComponent(id)}`;
+        link.title = `open ${id}`;
+        group.appendChild(link);
+      });
+      shown.push(group);
+    }
+    if (empty.length) shown.push(el('span', 'link-sum-none', `${empty.join(', ')}: none`));
+    shown.forEach((piece, at) => {
+      if (at) groups.appendChild(el('span', 'link-sum-sep', ' · '));
+      groups.appendChild(piece);
+    });
+    line.appendChild(groups);
+    if (shown.length) line.appendChild(el('span', 'link-sum-sep', ' · '));
+    const edit = el('button', 'link-sum-edit', editable && may.length ? 'edit links' : 'show links');
+    edit.type = 'button';
+    edit.setAttribute('title', 'Open the side panel on the Links tab');
+    edit.addEventListener('click', (event) => {
+      if (event && event.preventDefault) event.preventDefault();
+      container.dispatchEvent(new CustomEvent(EDIT_LINKS_EVENT, { detail: {} }));
+    });
+    line.appendChild(edit);
+    line.title = line.textContent;
+    if (needsRows && !rowsFetched) {
+      rowsFetched = true;
+      candidatesFor([]).then((found) => {
+        if (gen !== generation) {
+          // the pane moved on (a newer paint is live); painting these rows
+          // into it is forbidden -- refetch for the paint that IS live
+          rowsFetched = false;
+          paint();
+          return;
+        }
+        rows = found.items || [];
+        paint();
+      }).catch(() => { rowsFetched = false; });
+    }
+  }
+  paint();
+  line.paint = paint;
+  return line;
 }
 
 function coverageBlock(coverage) {
@@ -268,6 +365,25 @@ export async function renderItem(container, handle) {
   metaText(`check: ${check}`, check === 'fail' ? 'bad' : check === 'pass' ? 'ok' : check === 'unknown' ? 'warn' : '');
   metaText(`${item.source_file}:${item.source_line}`, 'item-source muted');
   head.appendChild(meta);
+  const summary = linkSummary(container, item, handle);
+  summary.hidden = !isRailed(container);
+  head.appendChild(summary);
+  // one listener per pane answers the panel's rail events for the CURRENT
+  // summary node (a re-render replaces the node, not the listener)
+  container._refdesLinkSummary = summary;
+  if (!container._refdesRailBound) {
+    container._refdesRailBound = true;
+    container.addEventListener(RAIL_EVENT, (event) => {
+      const line = container._refdesLinkSummary;
+      const collapsed = Boolean(event && event.detail && event.detail.collapsed);
+      if (!line) return;
+      // a draft change repaints too: the rail's line must tell the same story
+      // as the badge it sits next to -- but only while it is visible, an
+      // expanded panel hides the line the moment a paint puts anything in it
+      if (collapsed && line.paint) line.paint();
+      line.hidden = !collapsed;
+    });
+  }
   if (item.sealed && item.append_only && item.id) {
     // "Amend this sealed log": the correction is a NEW entry carrying an
     // amends: composite; the sealed entry's bytes are never touched.
@@ -350,6 +466,7 @@ export async function renderItem(container, handle) {
   open.target = '_blank';
   open.rel = 'noopener';
   const panel = createSidePanel(container, item, {
+    handle,
     links: editor.linksSection ? [editor.linksSection] : [links],
     checks: [checksBlock(item.checks), diagnosticsBlock(item.diagnostics)],
     coverage: [coverageBlock(item.coverage)],

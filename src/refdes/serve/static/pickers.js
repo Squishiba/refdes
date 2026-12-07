@@ -36,6 +36,53 @@ export function matchesFilter(row, want) {
   return rowLabel(row).toLowerCase().includes(want);
 }
 
+// One answer to "what does this item link once the draft applies", shared by
+// the editor's chips, the rail's summary line and the tab badge, so the
+// three can never disagree again. Per verb it returns {kept, added,
+// removed}, in the payload's own shapes: the base is
+// item.edit.links[verb].targets -- the RAW stored text (bare id, or a
+// DISPLAY-ID@key composite), the very list the editor removes from, so a
+// pending remove always matches its target exactly (a renamed target's
+// stored label differs from its resolved id); a verb with no edit entry has
+// nothing pending, so its base is links.outgoing[verb], the resolved bare
+// ids. Draft removes are that raw text; adds are candidate HANDLEs.
+export function effectiveLinks(item, draft) {
+  const outgoing = (item.links && item.links.outgoing) || {};
+  const specs = (item.edit && item.edit.links) || {};
+  const added = (draft && draft.links && draft.links.add) || {};
+  const removed = (draft && draft.links && draft.links.remove) || {};
+  const verbs = new Set([...Object.keys(specs), ...Object.keys(outgoing), ...Object.keys(added), ...Object.keys(removed)]);
+  const out = {};
+  for (const verb of verbs) {
+    const spec = specs[verb];
+    const base = (spec && spec.targets ? spec.targets : outgoing[verb] || []).slice();
+    const off = new Set(removed[verb] || []);
+    const kept = base.filter((target) => !off.has(target));
+    out[verb] = {
+      kept,
+      added: (added[verb] || []).filter((target) => !kept.includes(target)),
+      removed: (removed[verb] || []).slice(),
+    };
+  }
+  return out;
+}
+
+// The display id to show/route for one effective target, resolved against
+// the candidate rows (handle, then the key after @, then the display id);
+// failing that, the display half of a composite target, or of a bare
+// display id (display ids contain -<digits>, surrogate keys never do,
+// model.py's Item comment). A bare surrogate handle with no row is not
+// displayable at all: null, so the caller never shows or routes to the key.
+export function linkLabel(target, rows) {
+  for (const row of rows || []) {
+    if (row.handle && row.handle === target) return displayId(row);
+    if (row.key && target.slice(target.lastIndexOf('@') + 1) === row.key) return displayId(row);
+    if (displayId(row) === displayHalf(target)) return displayId(row);
+  }
+  const half = displayHalf(target);
+  return target.includes('@') || /-\d/.test(half) ? half : null;
+}
+
 // An empty declared list is not an empty candidate list: it is how the
 // schema spells "unrestricted" -- model.Project.accepts_type says so in its
 // docstring, build.resolve_links skips the type check for it, and the

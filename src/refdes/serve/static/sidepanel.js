@@ -14,11 +14,19 @@
 import { el } from './dom.js';
 import { icon } from './icons.js';
 import { browserStorage } from './storage.js';
+import { getDraft, onDraftChange } from './drafts.js';
+import { effectiveLinks } from './pickers.js';
 
 const TAB_KEY = 'refdes.sidepanel.tab';
 const COLLAPSED_KEY = 'refdes.sidepanel.collapsed';
 const TABS = ['links', 'checks', 'coverage', 'preview'];
 const NARROW_PX = 1200;
+
+// The pane-level channel between the header's summary line (item.js) and the
+// panel: RAIL_EVENT says the rail state changed, EDIT_LINKS_EVENT asks the
+// panel to open on the Links tab.
+export const RAIL_EVENT = 'refdes:sidepanel:rail';
+export const EDIT_LINKS_EVENT = 'refdes:sidepanel:edit-links';
 
 function read(storage, key) {
   try { return storage ? storage.getItem(key) : null; } catch (_) { return null; }
@@ -34,9 +42,15 @@ function toggleClass(node, name, on) {
   node.className = [...names].join(' ');
 }
 
-function outgoingCount(item) {
-  return Object.values((item.links && item.links.outgoing) || {})
-    .reduce((total, targets) => total + (Array.isArray(targets) ? targets.length : 0), 0);
+function outgoingCount(item, draft) {
+  // What the item WILL link once the draft applies, counted with the one
+  // arithmetic the editor chips and the rail's summary line share
+  // (pickers.js's effectiveLinks). The badge must move with a pending op,
+  // not wait for the save's re-render.
+  const perVerb = effectiveLinks(item, draft);
+  let total = 0;
+  for (const verb of Object.keys(perVerb)) total += perVerb[verb].kept.length + perVerb[verb].added.length;
+  return total;
 }
 
 function failingCount(item) {
@@ -67,7 +81,15 @@ function markHost(host, collapsed) {
 
 // Remove the host's space reservation (the create form and the empty selection
 // have no panel). The remembered tab/rail state is kept for the session.
+export function isRailed(host) {
+  return session(host, browserStorage()).collapsed;
+}
+
 export function homeSidePanel(host) {
+  if (host._refdesPanelDrafts) {
+    host._refdesPanelDrafts();
+    host._refdesPanelDrafts = null;
+  }
   toggleClass(host, 'sidepanel-host', false);
   toggleClass(host, 'sidepanel-railed', false);
 }
@@ -75,7 +97,13 @@ export function homeSidePanel(host) {
 export function createSidePanel(host, item, parts = {}) {
   const storage = browserStorage();
   const state = session(host, storage);
-  const counts = { links: outgoingCount(item), checks: failingCount(item) };
+  // the ROUTE handle the item is rendered under: the draft and every
+  // pending-op arithmetic key on it (item.handle can be a surrogate key)
+  const handle = parts.handle;
+  const counts = {
+    links: outgoingCount(item, handle ? getDraft(handle) : null),
+    checks: failingCount(item),
+  };
 
   const panel = el('div', 'sidepanel');
   const tabs = el('div', 'sidepanel-tabs');
@@ -83,7 +111,31 @@ export function createSidePanel(host, item, parts = {}) {
   const panes = el('div', 'sidepanel-panes');
   panes.setAttribute('data-scroll-key', 'sidepanel-body');
   const buttons = new Map();
+  const countNodes = new Map();
   const paneNodes = new Map();
+
+  function countLabel(name, label) {
+    return counts[name] === undefined ? label : `${label}, ${counts[name]}`;
+  }
+
+  // The tab badges are painted, not built, so a pending link op can move the
+  // count on the same buttons (the rail shows the very same nodes). The
+  // nodes are tracked here, not queried: every harness stub that builds a
+  // tab strip is not required to support querySelector.
+  function paintTabCounts() {
+    for (const [name, label] of [['links', 'Links'], ['checks', 'Checks']]) {
+      const button = buttons.get(name);
+      if (!button) continue;
+      const text = countLabel(name, label);
+      button.setAttribute('aria-label', text);
+      button.setAttribute('title', text);
+      const node = countNodes.get(name);
+      if (!node) continue;
+      node.textContent = String(counts[name]);
+      const variant = counts[name] ? (name === 'checks' ? ' bad' : '') : ' zero';
+      node.className = `sidepanel-count${variant}`;
+    }
+  }
 
   function makeTab(name, label) {
     const button = el('button', 'sidepanel-tab');
@@ -92,15 +144,17 @@ export function createSidePanel(host, item, parts = {}) {
     button.setAttribute('role', 'tab');
     button.setAttribute('id', `sidepanel-tab-${name}`);
     button.setAttribute('aria-controls', `sidepanel-pane-${name}`);
-    const nameWithCount = counts[name] === undefined ? label : `${label}, ${counts[name]}`;
-    button.setAttribute('aria-label', nameWithCount);
-    button.setAttribute('title', nameWithCount);
     const glyph = icon(name);
     if (glyph) button.appendChild(glyph);
     button.appendChild(el('span', 'sidepanel-label', label));
+    // the rail hides the label and the svg is aria-hidden: every tab keeps
+    // its name and tooltip; links/checks get the counted text on top
+    button.setAttribute('title', label);
+    button.setAttribute('aria-label', label);
     if (counts[name] !== undefined) {
-      const variant = counts[name] ? (name === 'checks' ? ' bad' : '') : ' zero';
-      button.appendChild(el('span', `sidepanel-count${variant}`, String(counts[name])));
+      const node = el('span', 'sidepanel-count', '');
+      countNodes.set(name, node);
+      button.appendChild(node);
     }
     button.addEventListener('click', () => {
       if (state.collapsed) setCollapsed(false);
@@ -160,6 +214,11 @@ export function createSidePanel(host, item, parts = {}) {
     paintToggle();
     if (!next && state.tab === 'preview') buildPreview();
     if (!next && state.tab === 'links') revealLinks();
+    // The header's summary line lives in item.js: tell it the rail changed
+    // (minimal DOM stubs may have no event dispatch, same guard as below).
+    if (host.dispatchEvent) {
+      host.dispatchEvent(new CustomEvent(RAIL_EVENT, { detail: { collapsed: next } }));
+    }
   }
 
   const statics = [['links', 'Links', parts.links], ['checks', 'Checks', parts.checks],
@@ -182,6 +241,43 @@ export function createSidePanel(host, item, parts = {}) {
     const button = makeTab(name, label);
     buttons.set(name, button);
     tabs.appendChild(button);
+  }
+  paintTabCounts();
+  // one subscription per pane: a re-render replaces the panel's (and a panel
+  // built without a handle leaves none), so the draft's listener list never
+  // grows across revisions and never keeps a dead panel's paint alive
+  if (host._refdesPanelDrafts) host._refdesPanelDrafts();
+  host._refdesPanelDrafts = null;
+  if (handle) {
+    let lastLinks = JSON.stringify(((getDraft(handle) || {}).links) || {});
+    const unsubscribe = onDraftChange((changed) => {
+      if (changed !== handle) return;
+      counts.links = outgoingCount(item, getDraft(handle));
+      paintTabCounts();
+      const links = JSON.stringify(((getDraft(handle) || {}).links) || {});
+      if (links === lastLinks) return; // a field keystroke must not repaint the line
+      lastLinks = links;
+      // the rail's summary line rides the same event: the newest paint
+      // recomputes it from the draft the badge just moved (the minimal DOM
+      // stubs of some harnesses have no event dispatch; the panel itself
+      // has already repainted in that case)
+      if (host.dispatchEvent) {
+        host.dispatchEvent(new CustomEvent(RAIL_EVENT, { detail: { collapsed: state.collapsed } }));
+      }
+    });
+    host._refdesPanelDrafts = unsubscribe;
+  }
+  // The summary line's "edit links" opens this panel on its Links tab. The
+  // newest panel answers; the listener is bound to the pane once.
+  host._refdesOpenLinks = () => {
+    setCollapsed(false);
+    activate('links');
+  };
+  if (!host._refdesEditLinksBound) {
+    host._refdesEditLinksBound = true;
+    host.addEventListener(EDIT_LINKS_EVENT, () => {
+      if (host._refdesOpenLinks) host._refdesOpenLinks();
+    });
   }
   tabs.appendChild(el('span', 'sidepanel-sp'));
   tabs.appendChild(toggle);
