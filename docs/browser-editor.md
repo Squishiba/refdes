@@ -43,7 +43,11 @@ and the non-editable verbs a read-only item reports), and **edit links**
 opens the panel on Links (an item with no editable link verbs says **show
 links** instead). The line is one row: a long list clips with an
 ellipsis and **edit links** stays in place. The line is absent while the
-panel is open. The filters and the item list share one left column: a search box on
+panel is open. It counts and lists links the way the Links tab's chips do
+(one arithmetic, shared with the tab's count), so a pending remove drops its
+id at once; a pending add names its target as soon as the editor knows it,
+and reads `…` while the name is being looked up — a surrogate key is never
+displayed. The filters and the item list share one left column: a search box on
 top, then one scope row, then a scrolling list. The scope row reads `In [any
 workspace ▾] ▸ [any board ▾] ▸ [any type ▾]`. Each dropdown lists its values
 with counts; the workspace and board levels are hidden when the project has at
@@ -445,8 +449,8 @@ summary line was checked in the same run on a writable scratch project at
 both widths: absent while the panel is open and present from the first paint
 of a 1100 px rail, `verb id · …: none · edit links` over a ten-target verb
 clipped to one row with **edit links** in place, an id click opening that
-item, **edit links** opening the panel on the Links tab (whose pane keeps
-one "Links" heading), the rail's open tab showing the accent edge, and a
+item, **edit links** opening the panel on the Links tab,
+the rail's open tab showing the accent edge, and a
 pending link add moving the tab's count with no re-render. Node tests
 (`tests/test_editor_side_panel.py`) cover the same states, the summary
 line's markup, and the side panel's scroll restore leaving a reader who

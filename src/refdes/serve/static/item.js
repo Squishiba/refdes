@@ -13,7 +13,7 @@ import { isOverrideOpen, keepOverrideOpen } from './overrides.js';
 import { navisToggle, homeNavisToggle } from './navis-panel.js';
 import { captureFocus, collectControls, restoreFocus, captureScroll, restoreScroll } from './update.js';
 import { createSidePanel, homeSidePanel, isRailed, RAIL_EVENT, EDIT_LINKS_EVENT } from './sidepanel.js';
-import { displayHalf } from './pickers.js';
+import { candidatesFor, effectiveLinks, linkLabel } from './pickers.js';
 import { el } from './dom.js';
 
 const STAGES = ['open', 'addressed', 'claimed', 'satisfied', 'verified'];
@@ -135,29 +135,32 @@ function linkList(links) {
 // verbs the item may use (its editable verbs) with nothing on them group as
 // `a, b: none`; "edit links" opens the panel on Links. The line is one row:
 // the stylesheet clips the verb groups with an ellipsis and keeps "edit
-// links" in place, so a long list never reflows the header. Pending link
-// ops are made in the panel, where the line is hidden, so the line reads
-// the server's links.
+// links" in place, so a long list never reflows the header. The line shares
+// the tab badge's and the chips' one link arithmetic (effectiveLinks) and
+// labels adds by display id, never by key.
 function linkSummary(container, item, handle) {
   const line = el('div', 'link-summary');
   const editable = Boolean(item.edit && item.edit.editable);
   const may = Object.keys((item.edit && item.edit.links) || {});
+  // Candidate rows, fetched only when a composite kept target or a pending
+  // add needs resolving. The generation guard: a fetch that lands after the
+  // pane re-rendered or switched must not paint into the new pane.
+  let rows = [];
+  let rowsFetched = false;
+  let generation = 0;
   function paint() {
+    const gen = ++generation;
     line.textContent = '';
     const groups = el('div', 'link-sum-groups');
     const draft = handle ? getDraft(handle) : null;
+    const perVerb = effectiveLinks(item, draft);
     const outgoing = (item.links && item.links.outgoing) || {};
-    // The same arithmetic as the tab badge: server targets minus the pending
-    // removes plus the pending adds, so a collapse with an unsaved link op
-    // never shows a summary the badge already contradicts.
-    const added = (draft && draft.links && draft.links.add) || {};
-    const removed = (draft && draft.links && draft.links.remove) || {};
     const empty = [];
     const shown = [];
-    for (const verb of [...new Set([...may, ...Object.keys(outgoing), ...Object.keys(added), ...Object.keys(removed)])]) {
-      const off = new Set(removed[verb] || []);
-      const kept = (outgoing[verb] || []).filter((target) => !off.has(target));
-      const targets = [...kept, ...(added[verb] || []).filter((target) => !kept.includes(target))];
+    let needsRows = false;
+    for (const verb of Object.keys(perVerb)) {
+      const { kept, added } = perVerb[verb];
+      const targets = [...kept.map((t) => ({ t })), ...added.map((t) => ({ t, add: true }))];
       if (!targets.length) {
         // a verb the item may edit, or one the (read-only) item reports with
         // nothing on it, reads as `verb: none`
@@ -166,11 +169,18 @@ function linkSummary(container, item, handle) {
         }
         continue;
       }
+      needsRows = needsRows || added.length > 0 || kept.some((target) => target.includes('@'));
       const group = el('span', 'link-sum-group');
       group.appendChild(el('span', 'link-sum-verb', `${verb} `));
-      targets.forEach((target, at) => {
+      targets.forEach((entry, at) => {
         if (at) group.appendChild(el('span', 'link-sum-sep', ', '));
-        const id = displayHalf(target);
+        const id = linkLabel(entry.t, rows);
+        if (id === null) {
+          // an add the rows have not resolved yet: a plain placeholder, and
+          // under no circumstance the key it is waiting to shed
+          group.appendChild(el('span', 'link-sum-pending', '…'));
+          return;
+        }
         const link = el('a', 'link-sum-id', id);
         link.href = `#/items/${encodeURIComponent(id)}`;
         link.title = `open ${id}`;
@@ -185,8 +195,8 @@ function linkSummary(container, item, handle) {
     });
     line.appendChild(groups);
     if (shown.length) line.appendChild(el('span', 'link-sum-sep', ' · '));
-    const edit = el('a', 'link-sum-edit', editable && may.length ? 'edit links' : 'show links');
-    edit.href = '#';
+    const edit = el('button', 'link-sum-edit', editable && may.length ? 'edit links' : 'show links');
+    edit.type = 'button';
     edit.setAttribute('title', 'Open the side panel on the Links tab');
     edit.addEventListener('click', (event) => {
       if (event && event.preventDefault) event.preventDefault();
@@ -194,6 +204,14 @@ function linkSummary(container, item, handle) {
     });
     line.appendChild(edit);
     line.title = line.textContent;
+    if (needsRows && !rowsFetched) {
+      rowsFetched = true;
+      candidatesFor([]).then((found) => {
+        if (gen !== generation) return; // the pane moved on; drop the rows
+        rows = found.items || [];
+        paint();
+      }).catch(() => { rowsFetched = false; });
+    }
   }
   paint();
   line.paint = paint;

@@ -8,7 +8,6 @@
   **edit links** stays in place), absent while the panel is open, and it
   follows every collapse and expand at once.
 - Fixed: the rail now marks which tab is open (the accent edge was left
-  transparent); the Links tab shows one "Links" heading instead of two
-  stacked; the Links count follows pending (unsaved) link adds and removes
-  immediately; and a side panel rebuild that restores the scroll position no
-  longer pulls back a reader who has started scrolling.
+  transparent); the Links count follows pending (unsaved) link adds and
+  removes immediately; and a side panel rebuild that restores the scroll
+  position no longer pulls back a reader who has started scrolling.

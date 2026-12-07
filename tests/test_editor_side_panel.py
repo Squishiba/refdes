@@ -336,10 +336,30 @@ const SURROGATE = item('REQ-007@k9', {
   },
 });
 
-const ITEMS = { 'REQ-001': ITEM, 'REQ-002': PLAIN, 'REQ-003': ANYTYPE, 'REQ-007': SURROGATE, 'LOG-001': SEALED };
+// The payload shapes as the server really sends them (serve/api.py):
+// links.outgoing carries BARE resolved ids, edit.links[verb].targets the
+// RAW stored text (DISPLAY-ID@key -- here a stale label of a renamed
+// target), draft removes the raw text and draft adds a candidate HANDLE.
+const REALSHAPE = item('REQ-009@z9', {
+  id: 'REQ-009',
+  links: { outgoing: { governs: ['BND-001'] }, incoming: {} },
+  edit: {
+    editable: true,
+    file_revision: 'rev-0',
+    fields: {},
+    body: { editable: true },
+    links: { governs: { editable: true, target_types: ['bound'], targets: ['BND-009@k9'] } },
+  },
+});
+
+const ITEMS = {
+  'REQ-001': ITEM, 'REQ-002': PLAIN, 'REQ-003': ANYTYPE, 'REQ-007': SURROGATE,
+  'REQ-009': REALSHAPE, 'LOG-001': SEALED,
+};
 const CANDIDATES = [
-  { handle: 'BND-001', id: 'BND-001', title: 'Bound one', type: 'bound', board: 'power' },
-  { handle: 'BND-002', id: 'BND-002', title: 'Bound two', type: 'bound', board: 'power' },
+  { handle: 'BND-001', id: 'BND-001', key: 'k9', title: 'Bound one', type: 'bound', board: 'power' },
+  { handle: 'BND-002', id: 'BND-002', key: 'k3', title: 'Bound two', type: 'bound', board: 'power' },
+  { handle: 'kk7x2q', id: 'BND-003', title: 'Bound three', type: 'bound', board: 'power' },
   { handle: 'TST-001', id: 'TST-001', title: 'Test one', type: 'test', board: 'power' },
 ];
 
@@ -385,7 +405,7 @@ function reset() {
   globalThis.sessionStorage = makeStorage();
   globalThis.innerWidth = 1400;
   _mobs.length = 0;
-  for (const handle of ['REQ-001', 'REQ-002', 'REQ-007', 'LOG-001']) drafts.clearDraft(handle);
+  for (const handle of ['REQ-001', 'REQ-002', 'REQ-007', 'REQ-009', 'LOG-001']) drafts.clearDraft(handle);
 }
 
 async function run(name, fn) {
@@ -736,6 +756,7 @@ await run('summaryPending', async () => {
   const line = () => find(container, 'link-summary').textContent;
   const start = line();
   drafts.draftLinkAdd('REQ-001', 'governs', 'BND-002');
+  await tick(50); // a pending add resolves its label from the candidate rows
   const added = line();
   drafts.draftLinkRemove('REQ-001', 'governs', 'BND-001');
   const removed = line();
@@ -752,7 +773,52 @@ await run('summarySurrogate', async () => {
   const line = () => find(container, 'link-summary').textContent;
   const start = line();
   drafts.draftLinkAdd('REQ-007', 'governs', 'BND-002'); // the route handle
+  await tick(50); // the added handle resolves against the candidate rows
   return { start, added: line(), badge: tabState(panel).find((tab) => tab.tab === 'links').count };
+});
+
+// ---- the payload's REAL shapes: bare outgoing, composite (renamed) edit
+// targets, removes as raw text, adds as candidate handles. Under these
+// shapes the old summary arithmetic (raw removes matched against bare ids,
+// adds shown as raw text) fails on every step.
+await run('realShapes', async () => {
+  const container = await freshItem('REQ-009');
+  const panel = find(container, 'sidepanel');
+  find(panel, 'sidepanel-toggle').click(); // rail: the line is visible
+  const line = () => find(container, 'link-summary').textContent;
+  const badge = () => tabState(panel).find((tab) => tab.tab === 'links').count;
+  const hrefs = () => find(container, 'link-summary')
+    .querySelectorAll('.link-sum-id').map((a) => a.href);
+  await tick(50); // the composite kept target resolves against the rows
+  const start = { text: line(), badge: badge() };
+  drafts.draftLinkRemove('REQ-009', 'governs', 'BND-009@k9'); // the RAW text
+  const removed = { text: line(), badge: badge() };
+  drafts.draftLinkCancel('REQ-009', 'governs', 'BND-009@k9');
+  const undoneRemove = { text: line(), badge: badge() };
+  drafts.draftLinkAdd('REQ-009', 'governs', 'BND-002@k3'); // the HANDLE
+  const added = { text: line(), badge: badge(), hrefs: hrefs() };
+  drafts.draftLinkCancel('REQ-009', 'governs', 'BND-002@k3');
+  return { start, removed, undoneRemove, added, undoneAdd: line() };
+});
+
+// ---- a pending add reads as a plain ellipsis until the candidate rows
+// resolve it -- never as the key/handle it is waiting to shed
+await run('summaryPlaceholder', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  find(panel, 'sidepanel-toggle').click();
+  const line = () => find(container, 'link-summary').textContent;
+  const start = line();
+  drafts.draftLinkAdd('REQ-001', 'governs', 'kk7x2q'); // bare-key handle, rows in flight
+  const immediate = line();
+  await tick(50); // rows arrive, the label resolves
+  return {
+    start,
+    immediate,
+    hasKey: immediate.includes('k3'),
+    resolved: line(),
+    hrefs: find(container, 'link-summary').querySelectorAll('.link-sum-id').map((a) => a.href),
+  };
 });
 
 // ---- homing the item tears the panel's draft subscription down
@@ -1240,6 +1306,34 @@ def test_the_summary_follows_the_draft_under_a_surrogate_item_handle():
     assert r["start"] == "governs BND-001 · edit links", r["start"]
     assert r["added"] == "governs BND-001, BND-002 · edit links", r["added"]
     assert r["badge"] == "2", r
+
+
+@skip
+def test_the_summary_and_badge_survive_the_real_payload_shapes():
+    # outgoing carries bare ids, edit.links carries the RAW stored text
+    # (a composite label of a renamed target), removes arrive as raw text,
+    # adds arrive as candidate handles -- exactly as serve/api.py sends them.
+    r = _scenario("realShapes")
+    assert r["start"] == {"text": "governs BND-001 · edit links", "badge": "1"}, r["start"]
+    # a pending remove of the RAW text registers: badge drops, id goes
+    assert r["removed"] == {"text": "governs: none · edit links", "badge": "0"}, r["removed"]
+    assert r["undoneRemove"] == r["start"], r["undoneRemove"]
+    # a pending add of a HANDLE shows and links the candidate's display id
+    assert r["added"]["text"] == "governs BND-001, BND-002 · edit links", r["added"]
+    assert r["added"]["badge"] == "2", r["added"]
+    assert r["added"]["hrefs"] == ["#/items/BND-001", "#/items/BND-002"], r["added"]
+    assert r["undoneAdd"] == r["start"]["text"], r["undoneAdd"]
+
+
+@skip
+def test_a_pending_add_is_an_ellipsis_until_its_rows_resolve_it():
+    r = _scenario("summaryPlaceholder")
+    assert r["start"] == "governs BND-001 · refines REQ-000, REQ-002 · edit links", r["start"]
+    assert r["immediate"] == "governs BND-001, … · refines REQ-000, REQ-002 · edit links", r["immediate"]
+    assert r["hasKey"] is False
+    assert r["resolved"] == "governs BND-001, BND-003 · refines REQ-000, REQ-002 · edit links", r["resolved"]
+    assert "#/items/BND-003" in r["hrefs"], r["hrefs"]
+    assert not any("kk7x2q" in href for href in r["hrefs"]), r["hrefs"]
 
 
 @skip

@@ -17,7 +17,7 @@
 // `data-edit-key` on the search input.
 
 import { getDraft, draftLinkAdd, draftLinkRemove, draftLinkCancel } from './drafts.js';
-import { displayHalf, displayId, candidatesFor, matchesFilter } from './pickers.js';
+import { displayHalf, displayId, candidatesFor, matchesFilter, effectiveLinks, linkLabel } from './pickers.js';
 import { el } from './dom.js';
 import { icon } from './icons.js';
 
@@ -38,15 +38,9 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   });
 }
 
-// The id shown for a raw target: a kept/removed target is display text
-// already, and an added target is the handle we sent -- resolve it back to
-// the candidate's display id when the fetched rows hold it.
-function labelFor(target, all) {
-  const row = all.find(
-    (candidate) => candidate.handle === target || displayId(candidate) === displayHalf(target),
-  );
-  return row ? displayId(row) : displayHalf(target);
-}
+// Chip labels go through pickers.js's linkLabel: a kept/removed target is
+// display text already, an added target is the handle we sent -- shown as
+// `…` until the fetched rows resolve it to a display id.
 
 function incomingRows(item) {
   const wrap = el('div', 'link-incoming');
@@ -119,10 +113,9 @@ function verbRow(item, handle, verb, spec, closers, onChange, onDraftChange) {
   // What the item will link after the draft applies: the targets on the
   // server minus pending removes plus pending adds.
   function effective() {
-    const removed = new Set(draft.links.remove[verb] || []);
-    const kept = serverTargets.filter((target) => !removed.has(target));
-    const added = draft.links.add[verb] || [];
-    return { kept, added, removed: [...removed] };
+    // The one arithmetic: pickers.js's effectiveLinks, shared by the rail's
+    // summary line and the tab badge so all three always agree.
+    return effectiveLinks(item, draft)[verb];
   }
 
   function isLinked(candidate) {
@@ -173,7 +166,7 @@ function verbRow(item, handle, verb, spec, closers, onChange, onDraftChange) {
     }
     for (const target of kept) {
       const chip = el('span', 'link-chip');
-      chip.appendChild(el('span', 'link-chip-id', labelFor(target, all)));
+      chip.appendChild(el('span', 'link-chip-id', linkLabel(target, all) || '…'));
       const off = el('button', 'link-remove', '×');
       off.type = 'button';
       off.setAttribute('title', 'remove');
@@ -187,7 +180,7 @@ function verbRow(item, handle, verb, spec, closers, onChange, onDraftChange) {
     }
     for (const target of added) {
       const chip = el('span', 'link-chip pending add');
-      chip.appendChild(el('span', 'link-chip-id', `+ ${labelFor(target, all)}`));
+      chip.appendChild(el('span', 'link-chip-id', `+ ${linkLabel(target, all) || '…'}`));
       const undo = el('button', 'link-undo', '↶');
       undo.type = 'button';
       undo.setAttribute('title', 'undo');
@@ -201,7 +194,7 @@ function verbRow(item, handle, verb, spec, closers, onChange, onDraftChange) {
     }
     for (const target of removed) {
       const chip = el('span', 'link-chip pending remove');
-      chip.appendChild(el('span', 'link-chip-id', labelFor(target, all)));
+      chip.appendChild(el('span', 'link-chip-id', linkLabel(target, all) || '…'));
       const undo = el('button', 'link-undo', '↶');
       undo.type = 'button';
       undo.setAttribute('title', 'undo');

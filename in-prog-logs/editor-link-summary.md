@@ -128,3 +128,20 @@ rebuild mid-scroll) — node test only. Full JSON: `.scratch/pptr/run-w4b.json`.
   CreateProcess ~32k command-line limit) — the scenarios outgrew
   `node -e`; the harness now writes a temp `.mjs` and runs the file, as
   the live-calc harness already does.
+- Review round 4: the three link views agreed only by convention, and the
+  payloads broke it (real HIGHs): outgoing carries bare ids, edit.links the
+  raw stored text (DISPLAY-ID@key), draft removes that raw text, draft adds
+  a candidate HANDLE. So raw removes never matched bare ids (a pending
+  remove moved nothing) and an add showed/linked its key. One helper now
+  answers "what does this link after the draft" (pickers.js
+  effectiveLinks; base = edit targets, else outgoing) used by chips, badge
+  and summary; one label function (linkLabel) resolves handle/key/display-id
+  and returns null for a bare handle, so an unresolved add reads `…` —
+  never the key — and a late row fetch never paints a switched pane
+  (generation guard). Nits: edit/show is a <button>, no `|| item.handle`,
+  guarded rail dispatch, summary repaints only on link changes, the #514
+  "one heading" claim left the changelog/docs. Tests use the real shapes
+  (red-first on the old code for both HIGHs) plus a Chromium run on a
+  renamed-twice item (stored `REQ-012@key`): remove→badge 0/none, undo→1,
+  add→display-id link, save persisted. src additions land at exactly the
+  350 budget.

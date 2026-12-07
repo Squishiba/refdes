@@ -15,6 +15,7 @@ import { el } from './dom.js';
 import { icon } from './icons.js';
 import { browserStorage } from './storage.js';
 import { getDraft, onDraftChange } from './drafts.js';
+import { effectiveLinks } from './pickers.js';
 
 const TAB_KEY = 'refdes.sidepanel.tab';
 const COLLAPSED_KEY = 'refdes.sidepanel.collapsed';
@@ -42,20 +43,13 @@ function toggleClass(node, name, on) {
 }
 
 function outgoingCount(item, draft) {
-  // What the item WILL link once the draft applies (the same arithmetic the
-  // link pickers show): the server's targets minus the pending removes plus
-  // the pending adds. The badge must move with a pending op, not wait for
-  // the save's re-render.
-  const server = (item.links && item.links.outgoing) || {};
-  const added = (draft && draft.links && draft.links.add) || {};
-  const removed = (draft && draft.links && draft.links.remove) || {};
-  const verbs = new Set([...Object.keys(server), ...Object.keys(added), ...Object.keys(removed)]);
+  // What the item WILL link once the draft applies, counted with the one
+  // arithmetic the editor chips and the rail's summary line share
+  // (pickers.js's effectiveLinks). The badge must move with a pending op,
+  // not wait for the save's re-render.
+  const perVerb = effectiveLinks(item, draft);
   let total = 0;
-  for (const verb of verbs) {
-    const off = new Set(removed[verb] || []);
-    total += (server[verb] || []).filter((target) => !off.has(target)).length;
-    total += (added[verb] || []).length;
-  }
+  for (const verb of Object.keys(perVerb)) total += perVerb[verb].kept.length + perVerb[verb].added.length;
   return total;
 }
 
@@ -103,7 +97,9 @@ export function homeSidePanel(host) {
 export function createSidePanel(host, item, parts = {}) {
   const storage = browserStorage();
   const state = session(host, storage);
-  const handle = parts.handle || item.handle;
+  // the ROUTE handle the item is rendered under: the draft and every
+  // pending-op arithmetic key on it (item.handle can be a surrogate key)
+  const handle = parts.handle;
   const counts = {
     links: outgoingCount(item, handle ? getDraft(handle) : null),
     checks: failingCount(item),
@@ -218,8 +214,11 @@ export function createSidePanel(host, item, parts = {}) {
     paintToggle();
     if (!next && state.tab === 'preview') buildPreview();
     if (!next && state.tab === 'links') revealLinks();
-    // The header's summary line lives in item.js: tell it the rail changed.
-    host.dispatchEvent(new CustomEvent(RAIL_EVENT, { detail: { collapsed: next } }));
+    // The header's summary line lives in item.js: tell it the rail changed
+    // (minimal DOM stubs may have no event dispatch, same guard as below).
+    if (host.dispatchEvent) {
+      host.dispatchEvent(new CustomEvent(RAIL_EVENT, { detail: { collapsed: next } }));
+    }
   }
 
   const statics = [['links', 'Links', parts.links], ['checks', 'Checks', parts.checks],
@@ -250,10 +249,14 @@ export function createSidePanel(host, item, parts = {}) {
   if (host._refdesPanelDrafts) host._refdesPanelDrafts();
   host._refdesPanelDrafts = null;
   if (handle) {
+    let lastLinks = JSON.stringify(((getDraft(handle) || {}).links) || {});
     const unsubscribe = onDraftChange((changed) => {
       if (changed !== handle) return;
       counts.links = outgoingCount(item, getDraft(handle));
       paintTabCounts();
+      const links = JSON.stringify(((getDraft(handle) || {}).links) || {});
+      if (links === lastLinks) return; // a field keystroke must not repaint the line
+      lastLinks = links;
       // the rail's summary line rides the same event: the newest paint
       // recomputes it from the draft the badge just moved (the minimal DOM
       // stubs of some harnesses have no event dispatch; the panel itself
