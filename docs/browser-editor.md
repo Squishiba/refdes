@@ -331,8 +331,8 @@ renders as static text and the item carries a `sealed — read only` badge
 with the reason: *a sealed entry is append-only: a correction is a new
 entry, not this edit.* The side panel is still there: its Links tab shows
 the outgoing and incoming lists, Checks its checks and diagnostics, Coverage
-its stage, and Preview the rendered page — only the editable pickers, the
-body textarea, the formatting bar and Save are absent.
+its stage, and Preview the rendered page — only the link editor's add buttons,
+the body textarea, the formatting bar and Save are absent.
 
 ## The preview task pane (threads)
 

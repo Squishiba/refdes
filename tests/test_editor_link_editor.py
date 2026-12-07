@@ -435,6 +435,7 @@ await run('incoming', async () => {
     }),
     'REQ-010', () => {}, () => {},
   );
+  if (section.revealLinks) section.revealLinks(); // the Links tab is shown: fetch the incoming titles
   await tick(30);
   const row = find(section, 'link-incoming-row');
   return {
