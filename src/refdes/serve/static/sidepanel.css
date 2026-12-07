@@ -59,12 +59,6 @@
 .link-sum-pending { color: var(--muted); }
 /* an <el('button')>, not a link: it acts on the page, it navigates nothing */
 .link-sum-edit {
-  flex: none;
-  color: var(--accent);
-  white-space: nowrap;
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  cursor: pointer;
+  flex: none; color: var(--accent); white-space: nowrap;
+  background: none; border: 0; padding: 0; font: inherit; cursor: pointer;
 }

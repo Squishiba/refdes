@@ -44,17 +44,14 @@ export function matchesFilter(row, want) {
 // DISPLAY-ID@key composite), the very list the editor removes from, so a
 // pending remove always matches its target exactly (a renamed target's
 // stored label differs from its resolved id); a verb with no edit entry has
-// nothing that can be pending, so its base is links.outgoing[verb], the
-// resolved bare ids. A draft remove is that same raw text; an add is a
-// candidate HANDLE (a surrogate key), never shown or routed.
+// nothing pending, so its base is links.outgoing[verb], the resolved bare
+// ids. Draft removes are that raw text; adds are candidate HANDLEs.
 export function effectiveLinks(item, draft) {
   const outgoing = (item.links && item.links.outgoing) || {};
   const specs = (item.edit && item.edit.links) || {};
   const added = (draft && draft.links && draft.links.add) || {};
   const removed = (draft && draft.links && draft.links.remove) || {};
-  const verbs = new Set([
-    ...Object.keys(specs), ...Object.keys(outgoing), ...Object.keys(added), ...Object.keys(removed),
-  ]);
+  const verbs = new Set([...Object.keys(specs), ...Object.keys(outgoing), ...Object.keys(added), ...Object.keys(removed)]);
   const out = {};
   for (const verb of verbs) {
     const spec = specs[verb];

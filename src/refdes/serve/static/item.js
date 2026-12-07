@@ -135,9 +135,10 @@ function linkList(links) {
 // verbs the item may use (its editable verbs) with nothing on them group as
 // `a, b: none`; "edit links" opens the panel on Links. The line is one row:
 // the stylesheet clips the verb groups with an ellipsis and keeps "edit
-// links" in place, so a long list never reflows the header. The line shares
-// the tab badge's and the chips' one link arithmetic (effectiveLinks) and
-// labels adds by display id, never by key.
+// links" in place, so a long list never reflows the header. It counts and
+// labels links with the badge's and the chips' one arithmetic
+// (effectiveLinks/linkLabel), and never shows a key: an unresolved add
+// reads `…` until its rows land.
 function linkSummary(container, item, handle) {
   const line = el('div', 'link-summary');
   const editable = Boolean(item.edit && item.edit.editable);
@@ -207,7 +208,13 @@ function linkSummary(container, item, handle) {
     if (needsRows && !rowsFetched) {
       rowsFetched = true;
       candidatesFor([]).then((found) => {
-        if (gen !== generation) return; // the pane moved on; drop the rows
+        if (gen !== generation) {
+          // the pane moved on (a newer paint is live); painting these rows
+          // into it is forbidden -- refetch for the paint that IS live
+          rowsFetched = false;
+          paint();
+          return;
+        }
         rows = found.items || [];
         paint();
       }).catch(() => { rowsFetched = false; });
@@ -371,8 +378,9 @@ export async function renderItem(container, handle) {
       const collapsed = Boolean(event && event.detail && event.detail.collapsed);
       if (!line) return;
       // a draft change repaints too: the rail's line must tell the same story
-      // as the badge it sits next to
-      if (line.paint) line.paint();
+      // as the badge it sits next to -- but only while it is visible, an
+      // expanded panel hides the line the moment a paint puts anything in it
+      if (collapsed && line.paint) line.paint();
       line.hidden = !collapsed;
     });
   }

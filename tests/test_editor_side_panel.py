@@ -377,6 +377,7 @@ globalThis.fetch = async (path, init) => {
   else if (p.startsWith('/api/items')) {
     listFetches += 1;
     if (!p.includes('&type=')) incomingFetches += 1; // the no-type page is the incoming-titles fetch
+    if (globalThis.fetchDelay) await new Promise((resolve) => setTimeout(resolve, globalThis.fetchDelay));
     payload = { items: CANDIDATES, total: CANDIDATES.length };
   }
   else if (p.startsWith('/api/navis')) payload = { navis: [], counts: { active: 0, archived: 0 } };
@@ -404,6 +405,7 @@ function reset() {
   globalThis.localStorage = makeStorage();
   globalThis.sessionStorage = makeStorage();
   globalThis.innerWidth = 1400;
+  globalThis.fetchDelay = 0;
   _mobs.length = 0;
   for (const handle of ['REQ-001', 'REQ-002', 'REQ-007', 'REQ-009', 'LOG-001']) drafts.clearDraft(handle);
 }
@@ -819,6 +821,40 @@ await run('summaryPlaceholder', async () => {
     resolved: line(),
     hrefs: find(container, 'link-summary').querySelectorAll('.link-sum-id').map((a) => a.href),
   };
+});
+
+// ---- a fetch discarded mid-flight (rail event while the label rows are in
+// flight) must REFETCH: the add can't stay stuck at `…` until a re-render
+await run('summaryLateFetch', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  find(panel, 'sidepanel-toggle').click(); // rail
+  globalThis.fetchDelay = 120;
+  drafts.draftLinkAdd('REQ-001', 'governs', 'kk7x2q'); // rows in flight
+  const mid = find(container, 'link-summary').textContent;
+  globalThis.fetchDelay = 0;
+  find(panel, 'sidepanel-toggle').click(); // expand: repaints, the pane moves on
+  find(panel, 'sidepanel-toggle').click(); // collapse: a newer paint, rowsFetched set
+  const afterRail = find(container, 'link-summary').textContent;
+  await tick(450); // the discarded fetch lands, is dropped, refetches, resolves
+  return { mid, afterRail, final: find(container, 'link-summary').textContent };
+});
+
+// ---- an EXPAND must not repaint the summary (it is hidden the moment it
+// is painted); a draft event while open leaves the hidden line stale
+await run('summaryExpandSkip', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  find(panel, 'sidepanel-toggle').click(); // rail
+  drafts.draftLinkAdd('REQ-001', 'governs', 'kk7x2q');
+  await tick(50); // rows resolve: the railed line reads BND-003
+  const railed = find(container, 'link-summary').textContent;
+  find(panel, 'sidepanel-toggle').click(); // expand: no repaint of the hidden line
+  drafts.draftLinkCancel('REQ-001', 'governs', 'kk7x2q'); // links event, panel open
+  const openText = find(container, 'link-summary').textContent;
+  const openHidden = find(container, 'link-summary').hidden;
+  find(panel, 'sidepanel-toggle').click(); // collapse: repaints, current story
+  return { railed, openText, openHidden, back: find(container, 'link-summary').textContent };
 });
 
 // ---- homing the item tears the panel's draft subscription down
@@ -1334,6 +1370,23 @@ def test_a_pending_add_is_an_ellipsis_until_its_rows_resolve_it():
     assert r["resolved"] == "governs BND-001, BND-003 · refines REQ-000, REQ-002 · edit links", r["resolved"]
     assert "#/items/BND-003" in r["hrefs"], r["hrefs"]
     assert not any("kk7x2q" in href for href in r["hrefs"]), r["hrefs"]
+
+
+@skip
+def test_a_discarded_label_fetch_refetches_instead_of_stalling():
+    r = _scenario("summaryLateFetch")
+    assert "…" in r["mid"] and "BND-003" not in r["mid"], r
+    assert "…" in r["afterRail"], r
+    assert "BND-003" in r["final"] and "…" not in r["final"], r
+
+
+@skip
+def test_an_expand_does_not_repaint_the_hidden_summary():
+    r = _scenario("summaryExpandSkip")
+    assert "BND-003" in r["railed"], r
+    assert r["openText"] == r["railed"], r
+    assert r["openHidden"] is True, r
+    assert "BND-003" not in r["back"], r
 
 
 @skip

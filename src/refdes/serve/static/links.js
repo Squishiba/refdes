@@ -38,9 +38,8 @@ if (typeof window !== 'undefined' && window.addEventListener) {
   });
 }
 
-// Chip labels go through pickers.js's linkLabel: a kept/removed target is
-// display text already, an added target is the handle we sent -- shown as
-// `…` until the fetched rows resolve it to a display id.
+// Chip labels go through pickers.js's linkLabel: an added target is the
+// handle we sent, shown as `…` until the fetched rows resolve it.
 
 function incomingRows(item) {
   const wrap = el('div', 'link-incoming');

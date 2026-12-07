@@ -124,10 +124,8 @@ rebuild mid-scroll) — node test only. Full JSON: `.scratch/pptr/run-w4b.json`.
   whose item.handle is `REQ-007@k9`). `.link-sum-none` uses `var(--muted)`
   like its sibling classes; a read-only item's own verbs with nothing on
   them join the `none` group (docs/changelog wording matched).
-- CI note: a Windows-only run failure on the harness (`WinError 206`,
-  CreateProcess ~32k command-line limit) — the scenarios outgrew
-  `node -e`; the harness now writes a temp `.mjs` and runs the file, as
-  the live-calc harness already does.
+- CI note: a Windows-only harness failure (`WinError 206`, CreateProcess
+  ~32k limit) — scenarios outgrew `node -e`; it writes a temp `.mjs`.
 - Review round 4: the three link views agreed only by convention, and the
   payloads broke it (real HIGHs): outgoing carries bare ids, edit.links the
   raw stored text (DISPLAY-ID@key), draft removes that raw text, draft adds
@@ -138,10 +136,14 @@ rebuild mid-scroll) — node test only. Full JSON: `.scratch/pptr/run-w4b.json`.
   and summary; one label function (linkLabel) resolves handle/key/display-id
   and returns null for a bare handle, so an unresolved add reads `…` —
   never the key — and a late row fetch never paints a switched pane
-  (generation guard). Nits: edit/show is a <button>, no `|| item.handle`,
-  guarded rail dispatch, summary repaints only on link changes, the #514
-  "one heading" claim left the changelog/docs. Tests use the real shapes
-  (red-first on the old code for both HIGHs) plus a Chromium run on a
-  renamed-twice item (stored `REQ-012@key`): remove→badge 0/none, undo→1,
-  add→display-id link, save persisted. src additions land at exactly the
-  350 budget.
+  (generation guard). Nits: <button> edit/show, no `|| item.handle`,
+  guarded rail dispatch, links-only repaint, the #514 "one heading" claim
+  left the changelog/docs. Real-shape tests (red-first on both HIGHs) plus
+  Chromium on a renamed-twice item (stored `REQ-012@key`): remove→0/none,
+  undo→1, add→display-id link, save persisted. src at budget.
+- Review round 5: PR body claimed pickers/links untouched — rewritten to
+  the real map. Red-first fixes: a label fetch discarded by a mid-flight
+  rail event left rowsFetched set (add stuck at `…` until a re-render) —
+  it now resets and refetches; the rail listener skips repainting the
+  summary on expands (hidden the moment painted). fetchDelay knob added
+  to the harness.
