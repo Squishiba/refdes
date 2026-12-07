@@ -1,7 +1,8 @@
 - While the side panel is a rail, one line under the item header's metadata
   summarises the outgoing links: `governed_by BND-THM-001 · part_of, refines:
-  none · edit links`. The ids open their item, verbs the item may use with
-  nothing on them group as `…: none`, and **edit links** opens the panel on
+  none · edit links`. The ids open their item, verbs with nothing on them
+  group as `…: none` (editable verbs, plus a read-only item's own verbs),
+  and **edit links** opens the panel on
   its Links tab (an item with no editable link verbs reads **show links**).
   The line is one row (a long list clips with an ellipsis and
   **edit links** stays in place), absent while the panel is open, and it

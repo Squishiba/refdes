@@ -312,7 +312,7 @@ const SEALED = item('LOG-001', {
   append_only: true,
   coverage: null,
   body: '',
-  links: { outgoing: { follows: ['LOG-000'] }, incoming: {} },
+  links: { outgoing: { follows: ['LOG-000'], relates_to: [] }, incoming: {} },
   edit: {
     editable: false,
     reason: 'a sealed entry is append-only',
@@ -322,7 +322,19 @@ const SEALED = item('LOG-001', {
   },
 });
 
-const ITEMS = { 'REQ-001': ITEM, 'REQ-002': PLAIN, 'REQ-003': ANYTYPE, 'LOG-001': SEALED };
+const SURROGATE = item('REQ-007@k9', {
+  id: 'REQ-007',
+  links: { outgoing: { governs: ['BND-001'] }, incoming: {} },
+  edit: {
+    editable: true,
+    file_revision: 'rev-0',
+    fields: {},
+    body: { editable: true },
+    links: { governs: { editable: true, target_types: ['bound'], targets: ['BND-001'] } },
+  },
+});
+
+const ITEMS = { 'REQ-001': ITEM, 'REQ-002': PLAIN, 'REQ-003': ANYTYPE, 'REQ-007': SURROGATE, 'LOG-001': SEALED };
 const CANDIDATES = [
   { handle: 'BND-001', id: 'BND-001', title: 'Bound one', type: 'bound', board: 'power' },
   { handle: 'BND-002', id: 'BND-002', title: 'Bound two', type: 'bound', board: 'power' },
@@ -371,7 +383,7 @@ function reset() {
   globalThis.sessionStorage = makeStorage();
   globalThis.innerWidth = 1400;
   _mobs.length = 0;
-  for (const handle of ['REQ-001', 'REQ-002', 'LOG-001']) drafts.clearDraft(handle);
+  for (const handle of ['REQ-001', 'REQ-002', 'REQ-007', 'LOG-001']) drafts.clearDraft(handle);
 }
 
 async function run(name, fn) {
@@ -728,6 +740,17 @@ await run('summaryPending', async () => {
   drafts.draftLinkCancel('REQ-001', 'governs', 'BND-002');
   drafts.draftLinkCancel('REQ-001', 'governs', 'BND-001');
   return { start, added, removed, undone: line() };
+});
+
+// ---- the summary follows the draft under the ROUTE handle, not item.handle
+await run('summarySurrogate', async () => {
+  const container = await freshItem('REQ-007');
+  const panel = find(container, 'sidepanel');
+  find(panel, 'sidepanel-toggle').click();
+  const line = () => find(container, 'link-summary').textContent;
+  const start = line();
+  drafts.draftLinkAdd('REQ-007', 'governs', 'BND-002'); // the route handle
+  return { start, added: line(), badge: tabState(panel).find((tab) => tab.tab === 'links').count };
 });
 
 // ---- homing the item tears the panel's draft subscription down
@@ -1191,7 +1214,7 @@ def test_edit_links_opens_the_panel_on_the_links_tab():
 @skip
 def test_a_read_only_item_gets_a_summary_line_too():
     r = _scenario("summaryReadOnly")
-    assert r["text"] == "follows LOG-000 · show links", r["text"]
+    assert r["text"] == "follows LOG-000 · relates_to: none · show links", r["text"]
 
 
 @skip
@@ -1201,6 +1224,14 @@ def test_the_rail_summary_follows_the_draft():
     assert r["added"] == "governs BND-001, BND-002 · refines REQ-000, REQ-002 · edit links", r["added"]
     assert r["removed"] == "governs BND-002 · refines REQ-000, REQ-002 · edit links", r["removed"]
     assert r["undone"] == r["start"], r["undone"]
+
+
+@skip
+def test_the_summary_follows_the_draft_under_a_surrogate_item_handle():
+    r = _scenario("summarySurrogate")
+    assert r["start"] == "governs BND-001 · edit links", r["start"]
+    assert r["added"] == "governs BND-001, BND-002 · edit links", r["added"]
+    assert r["badge"] == "2", r
 
 
 @skip

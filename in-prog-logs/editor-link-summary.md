@@ -117,3 +117,10 @@ rebuild mid-scroll) — node test only. Full JSON: `.scratch/pptr/run-w4b.json`.
   scenarios beside ours; the "edit links" path reaches `revealLinks`
   through `activate('links')`. Side-panel + link-editor + links-above-body
   30 green; full suite 6590 passed / 2 skipped.
+- Review round 3: the summary read `item.handle` (the surrogate key under a
+  display-id route) while every other draft consumer keys on the route
+  `handle` renderItem received — opened by display id, a pending op moved
+  the badge, not the line. It now gets the route handle (red: a fixture
+  whose item.handle is `REQ-007@k9`). `.link-sum-none` uses `var(--muted)`
+  like its sibling classes; a read-only item's own verbs with nothing on
+  them join the `none` group (docs/changelog wording matched).

@@ -55,5 +55,5 @@
 .link-sum-id { color: var(--accent); text-decoration: none; }
 .link-sum-id:hover { text-decoration: underline; }
 .link-sum-sep { color: var(--muted); }
-.link-sum-none { color: #a3acb6; }
+.link-sum-none { color: var(--muted); }
 .link-sum-edit { flex: none; color: var(--accent); white-space: nowrap; }

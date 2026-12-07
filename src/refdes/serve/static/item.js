@@ -159,7 +159,11 @@ function linkSummary(container, item, handle) {
       const kept = (outgoing[verb] || []).filter((target) => !off.has(target));
       const targets = [...kept, ...(added[verb] || []).filter((target) => !kept.includes(target))];
       if (!targets.length) {
-        if (may.includes(verb)) empty.push(verb);
+        // a verb the item may edit, or one the (read-only) item reports with
+        // nothing on it, reads as `verb: none`
+        if (may.includes(verb) || Object.prototype.hasOwnProperty.call(outgoing, verb)) {
+          empty.push(verb);
+        }
         continue;
       }
       const group = el('span', 'link-sum-group');
@@ -336,7 +340,7 @@ export async function renderItem(container, handle) {
   metaText(`check: ${check}`, check === 'fail' ? 'bad' : check === 'pass' ? 'ok' : check === 'unknown' ? 'warn' : '');
   metaText(`${item.source_file}:${item.source_line}`, 'item-source muted');
   head.appendChild(meta);
-  const summary = linkSummary(container, item, item.handle);
+  const summary = linkSummary(container, item, handle);
   summary.hidden = !isRailed(container);
   head.appendChild(summary);
   // one listener per pane answers the panel's rail events for the CURRENT

@@ -38,7 +38,8 @@ px starts as a rail (an explicit expand lasts until the page reloads). While
 the panel is a rail, one line under the header's metadata summarises the
 outgoing links — `governed_by BND-THM-001 · part_of, refines: none ·
 edit links`: verbs with targets list their ids (each opens that item), verbs
-the item may use with nothing on them group as `…: none`, and **edit links**
+with nothing on them group as `…: none` (the verbs an editable item may use,
+and the non-editable verbs a read-only item reports), and **edit links**
 opens the panel on Links (an item with no editable link verbs says **show
 links** instead). The line is one row: a long list clips with an
 ellipsis and **edit links** stays in place. The line is absent while the
