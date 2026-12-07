@@ -1,203 +1,369 @@
-// Link pickers: docs/design/browser-editor.md, "Slice 2 -- structured links".
-// One picker per verb the server declared editable (`item.edit.links`), with
-// the schema-declared target types of the verb deciding which items the
-// picker offers -- fetched through the same /api/items filter the list pane
-// uses, so there is one query language and one snapshot behind both (an
-// empty declared list means the verb accepts any type, so the picker
-// fetches the unfiltered list). Adds and removes are draft ops like a
-// field edit: nothing posts until Save, and the same revision check,
-// conflict screen, and refusal handling cover them.
+// The link editor in the side panel's Links tab (design
+// docs/design/editor-compact-layout.md, D9; slice W5). One row per editable
+// verb: the verb and its declared target type(s), an add button that opens a
+// type-ahead, and the item's links as chips -- pending adds green, pending
+// removes struck through, each with an undo. Incoming links are read-only
+// `verb  ID  title` rows whose ids are links.
 //
-// The picker never sends a composite: it sends the handle of the candidate
-// and the service writes DISPLAY-ID@key. Removal names the target as it is
-// written on the item, and the service matches it by display or key half.
+// The data flow is the old picker's, unchanged: candidates come from
+// candidatesFor (the schema decides the types), adds and removes are draft
+// ops in the one draft, the editor sends the candidate's handle (never a
+// composite), and a removal names the target as the item writes it -- the
+// service owns the DISPLAY-ID@key spelling.
+//
+// The popup's open state and typed text are kept by item and verb, so a
+// revision-triggered re-render rebuilds the editor with the author's search
+// still in front of them; update.js restores its focus through the
+// `data-edit-key` on the search input.
 
 import { getDraft, draftLinkAdd, draftLinkRemove, draftLinkCancel } from './drafts.js';
-import { displayHalf, candidatesFor, rowLabel, matchesFilter } from './pickers.js';
+import { displayHalf, displayId, candidatesFor, matchesFilter } from './pickers.js';
 import { el } from './dom.js';
+import { icon } from './icons.js';
 
-function verbPicker(item, handle, verb, spec, onChange, onDraftChange) {
-  const wrap = el('div', 'link-verb-edit');
-  const draft = getDraft(handle);
-  const serverTargets = spec.targets || [];
+const MAX_RESULTS = 8;
+const popupState = new Map(); // `${handle}::${verb}` -> { open, query }
 
-  const head = el('h4', null, verb);
-  wrap.appendChild(head);
-  if (!spec.editable) {
-    wrap.appendChild(el('p', 'muted', spec.reason || 'not editable'));
+// The id shown for a raw target: a kept/removed target is display text
+// already, and an added target is the handle we sent -- resolve it back to
+// the candidate's display id when the fetched rows hold it.
+function labelFor(target, all) {
+  const row = all.find(
+    (candidate) => candidate.handle === target || displayId(candidate) === displayHalf(target),
+  );
+  return row ? displayId(row) : displayHalf(target);
+}
+
+function incomingRows(item) {
+  const wrap = el('div', 'link-incoming');
+  const entries = [];
+  for (const [verb, targets] of Object.entries((item.links && item.links.incoming) || {})) {
+    for (const target of targets || []) entries.push([verb, target]);
+  }
+  if (!entries.length) {
+    wrap.appendChild(el('p', 'muted', 'nothing links here'));
     return wrap;
   }
+  const titleNodes = [];
+  for (const [verb, target] of entries) {
+    const row = el('div', 'link-incoming-row');
+    row.appendChild(el('span', 'link-incoming-verb', verb));
+    const id = displayHalf(target);
+    const link = el('a', 'link-incoming-id', id);
+    link.href = `#/items/${encodeURIComponent(id)}`;
+    link.setAttribute('title', `open ${id}`);
+    row.appendChild(link);
+    const title = el('span', 'link-incoming-title', '');
+    row.appendChild(title);
+    titleNodes.push([id, title]);
+    wrap.appendChild(row);
+  }
+  // The item view carries incoming ids, not titles. The same list API that
+  // feeds the pickers gives the titles in one more full page; a row past the
+  // page keeps its id alone rather than inventing a title.
+  candidatesFor([])
+    .then((found) => {
+      const titles = new Map((found.items || []).map((row) => [displayId(row), row.title || '']));
+      for (const [id, node] of titleNodes) node.textContent = titles.get(id) || '';
+    })
+    .catch(() => {});
+  return wrap;
+}
 
-  const current = el('div', 'link-current');
-  wrap.appendChild(current);
+function verbRow(item, handle, verb, spec, closers, onChange, onDraftChange) {
+  const row = el('div', 'link-verb-row');
+  const head = el('div', 'link-verb-head');
+  head.appendChild(el('span', 'link-verb-name', verb));
+  const types = spec.target_types || [];
+  head.appendChild(el('span', 'link-verb-type', `→ ${types.length ? types.join(', ') : 'any type'}`));
+  row.appendChild(head);
+
+  if (!spec.editable) {
+    row.appendChild(el('p', 'muted', spec.reason || 'not editable'));
+    return row;
+  }
+
+  const draft = getDraft(handle);
+  const serverTargets = spec.targets || [];
+  const chips = el('div', 'link-chips');
+  row.appendChild(chips);
 
   // What the item will link after the draft applies: the targets on the
   // server minus pending removes plus pending adds.
   function effective() {
     const removed = new Set(draft.links.remove[verb] || []);
-    const kept = serverTargets.filter((t) => !removed.has(t));
+    const kept = serverTargets.filter((target) => !removed.has(target));
     const added = draft.links.add[verb] || [];
     return { kept, added, removed: [...removed] };
   }
 
-  function isLinked(row) {
+  function isLinked(candidate) {
     const { kept, added } = effective();
-    const all = kept.concat(added);
-    const id = row.id || row.handle;
-    return all.some(
-      (t) => displayHalf(t) === id || (row.key && t.slice(t.lastIndexOf('@') + 1) === row.key)
+    const id = displayId(candidate);
+    return kept.concat(added).some(
+      (target) => displayHalf(target) === id
+        || (candidate.key && target.slice(target.lastIndexOf('@') + 1) === candidate.key),
     );
   }
 
-  // The server text of the link for a candidate row, when the item links it
-  // on the server: adding such a row back can only cancel a pending remove,
-  // never mint an add of a link that already exists.
-  function serverTargetFor(row) {
-    const id = row.id || row.handle;
+  // The stored target text of a candidate the item already links, when there
+  // is one: adding such a row back can only cancel a pending remove, never
+  // mint an add of a link that already exists.
+  function serverTargetFor(candidate) {
+    const id = displayId(candidate);
     return serverTargets.find(
-      (t) => displayHalf(t) === id || (row.key && t.slice(t.lastIndexOf('@') + 1) === row.key)
+      (target) => displayHalf(target) === id
+        || (candidate.key && target.slice(target.lastIndexOf('@') + 1) === candidate.key),
     );
   }
 
-  // The picker never offers the item being edited: self-links make no
-  // sense to pick from a list, the build cycle checks refuse the directed
-  // self-cycles of the standard at save time, and verbs without a cycle
-  // rule would accept one silently.
-  function isSelf(row) {
-    if (row.handle && row.handle === handle) return true;
-    if (row.key && item.key && row.key === item.key) return true;
-    return Boolean(item.id && row.id === item.id);
-  }
-
-  function refresh() {
-    current.textContent = '';
-    const { kept, added, removed } = effective();
-    if (!kept.length && !added.length && !removed.length) {
-      current.appendChild(el('span', 'muted', 'no links'));
-    }
-    for (const target of kept) {
-      const line = el('div', 'link-line');
-      line.appendChild(el('span', 'link-target', displayHalf(target)));
-      const off = el('button', 'btn link-remove', 'remove');
-      off.addEventListener('click', () => {
-        draftLinkRemove(handle, verb, target);
-        if (onDraftChange) onDraftChange(); // a link op is a dirty write: stamp the opening revision
-        refresh();
-        onChange();
-      });
-      line.appendChild(off);
-      current.appendChild(line);
-    }
-    for (const target of added) {
-      const line = el('div', 'link-line pending add');
-      line.appendChild(el('span', 'link-target', displayHalf(target)));
-      line.appendChild(el('span', 'badge', 'will add'));
-      const undo = el('button', 'btn link-undo', 'undo');
-      undo.addEventListener('click', () => {
-        draftLinkCancel(handle, verb, target); // cancels the pending add
-        if (onDraftChange) onDraftChange();
-        refresh();
-        onChange();
-      });
-      line.appendChild(undo);
-      current.appendChild(line);
-    }
-    for (const target of removed) {
-      const line = el('div', 'link-line pending remove');
-      line.appendChild(el('span', 'link-target', displayHalf(target)));
-      line.appendChild(el('span', 'badge bad', 'will remove'));
-      const undo = el('button', 'btn link-undo', 'undo');
-      undo.addEventListener('click', () => {
-        draftLinkCancel(handle, verb, target); // cancels the pending remove
-        if (onDraftChange) onDraftChange();
-        refresh();
-        onChange();
-      });
-      line.appendChild(undo);
-      current.appendChild(line);
-    }
-    for (const button of pickers.querySelectorAll('button.link-add')) {
-      const row = rows.get(button.dataset.row);
-      button.disabled = row && isLinked(row);
-    }
-  }
-
-  // -- candidate side: the filtered list API, scoped to the declared types.
-  const filter = el('input', 'link-filter');
-  filter.type = 'search';
-  filter.placeholder = `filter ${verb} targets…`;
-  const pickers = el('div', 'link-candidates');
-  pickers.appendChild(el('p', 'muted', 'loading candidates…'));
-  wrap.appendChild(filter);
-  wrap.appendChild(pickers);
-
-  const rows = new Map(); // row id -> candidate row, for isLinked lookups
-  let totalFound = null; // full count of the list, when it exceeds the page
-
-  function renderCandidates(all) {
-    pickers.textContent = '';
-    const want = filter.value.trim().toLowerCase();
-    let shown = 0;
-    for (const row of all) {
-      if (isSelf(row)) continue;
-      const label = rowLabel(row);
-      if (want && !matchesFilter(row, want)) continue;
-      shown += 1;
-      const line = el('div', 'link-line candidate');
-      line.appendChild(el('span', 'link-target', label));
-      const add = el('button', 'btn link-add', 'add');
-      add.dataset.row = String(shown);
-      rows.set(String(shown), row);
-      add.addEventListener('click', () => {
-        // The add button is enabled for a server link precisely when it is
-        // pending-removed, so for a server row "add" cancels that removal
-        // (under the stored target text); only a non-server row is a new add.
-        const server = serverTargetFor(row);
-        if (server) draftLinkCancel(handle, verb, server);
-        else draftLinkAdd(handle, verb, row.handle || row.id);
-        if (onDraftChange) onDraftChange();
-        refresh();
-        onChange();
-      });
-      line.appendChild(add);
-      pickers.appendChild(line);
-    }
-    if (!shown) pickers.appendChild(el('p', 'muted', 'no candidates match'));
-    // Count what is pickable, not what was fetched: the self row (at most
-    // one, the item under edit) is in the fetched page and in the server
-    // total, and is offered by neither -- the counts must not claim it.
-    const selfRows = all.filter(isSelf).length;
-    const offered = all.length - selfRows;
-    const pickable = totalFound === null ? null : totalFound - selfRows;
-    if (pickable !== null && offered < pickable)
-      pickers.appendChild(el('p', 'muted', `showing the first ${offered} of ${pickable} targets -- the filter searches only these`));
+  // The picker never offers the item being edited: self-links make no sense
+  // to pick from a list and the build cycle checks refuse the directed
+  // self-cycles of the standard at save time.
+  function isSelf(candidate) {
+    if (candidate.handle && candidate.handle === handle) return true;
+    if (candidate.key && item.key && candidate.key === item.key) return true;
+    return Boolean(item.id && candidate.id === item.id);
   }
 
   let all = [];
-  filter.addEventListener('input', () => renderCandidates(all));
+  let total = 0;
+  let failure = null;
+  let pickable = [];
+  let active = -1;
+
+  function changed() {
+    if (onDraftChange) onDraftChange();
+    onChange();
+  }
+
+  function renderChips() {
+    chips.textContent = '';
+    const { kept, added, removed } = effective();
+    if (!kept.length && !added.length && !removed.length) {
+      chips.appendChild(el('span', 'muted', 'no links'));
+    }
+    for (const target of kept) {
+      const chip = el('span', 'link-chip');
+      chip.appendChild(el('span', 'link-chip-id', labelFor(target, all)));
+      const off = el('button', 'link-remove', '×');
+      off.type = 'button';
+      off.setAttribute('title', 'remove');
+      off.addEventListener('click', () => {
+        draftLinkRemove(handle, verb, target);
+        changed();
+        renderChips();
+      });
+      chip.appendChild(off);
+      chips.appendChild(chip);
+    }
+    for (const target of added) {
+      const chip = el('span', 'link-chip pending add');
+      chip.appendChild(el('span', 'link-chip-id', `+ ${labelFor(target, all)}`));
+      const undo = el('button', 'link-undo', '↶');
+      undo.type = 'button';
+      undo.setAttribute('title', 'undo');
+      undo.addEventListener('click', () => {
+        draftLinkCancel(handle, verb, target);
+        changed();
+        renderChips();
+      });
+      chip.appendChild(undo);
+      chips.appendChild(chip);
+    }
+    for (const target of removed) {
+      const chip = el('span', 'link-chip pending remove');
+      chip.appendChild(el('span', 'link-chip-id', labelFor(target, all)));
+      const undo = el('button', 'link-undo', '↶');
+      undo.type = 'button';
+      undo.setAttribute('title', 'undo');
+      undo.addEventListener('click', () => {
+        draftLinkCancel(handle, verb, target);
+        changed();
+        renderChips();
+      });
+      chip.appendChild(undo);
+      chips.appendChild(chip);
+    }
+  }
+
+  // -- the add popup: a type-ahead over the fetched candidates.
+  const wrap = el('span', 'link-add-wrap');
+  const add = el('button', 'link-add-btn');
+  add.type = 'button';
+  add.setAttribute('title', `Add a ${verb} link`);
+  const addIcon = icon('add');
+  if (addIcon) add.appendChild(addIcon);
+  add.appendChild(el('span', 'btn-text', 'add'));
+  wrap.appendChild(add);
+
+  const popup = el('div', 'link-popup');
+  popup.hidden = true;
+  const input = el('input', 'link-search');
+  input.type = 'text';
+  input.placeholder = 'type an id or title…';
+  input.setAttribute('data-edit-key', `link-search:${verb}`);
+  const list = el('div', 'link-results');
+  popup.appendChild(input);
+  popup.appendChild(list);
+  wrap.appendChild(popup);
+  head.appendChild(wrap);
+
+  const stateKey = `${handle}::${verb}`;
+  const saved = popupState.get(stateKey) || { open: false, query: '' };
+  popupState.set(stateKey, saved);
+  input.value = saved.query;
+
+  function close() {
+    saved.open = false;
+    popup.hidden = true;
+  }
+  closers.push(close);
+
+  function paintActive() {
+    let at = 0;
+    for (const option of list.querySelectorAll('.link-option')) {
+      const tokens = (option.className || '').split(/\s+/).filter((t) => t && t !== 'active');
+      if (tokens.includes('dim')) {
+        option.className = tokens.join(' ');
+        continue;
+      }
+      if (at === active) tokens.push('active');
+      option.className = tokens.join(' ');
+      at += 1;
+    }
+  }
+
+  function fill() {
+    list.textContent = '';
+    pickable = [];
+    active = -1;
+    const want = saved.query.trim().toLowerCase();
+    if (!want) return;
+    if (failure) {
+      list.appendChild(el('p', 'banner bad', `candidates failed: ${failure}`));
+      return;
+    }
+    const pool = all.filter((candidate) => !isSelf(candidate) && matchesFilter(candidate, want));
+    pool.sort((a, b) => (b.board === item.board) - (a.board === item.board));
+    const shown = pool.slice(0, MAX_RESULTS);
+    for (const candidate of shown) {
+      const linked = isLinked(candidate);
+      const option = el('div', `link-option${linked ? ' dim' : ''}`);
+      const main = el('div', 'link-opt-main');
+      main.appendChild(el('div', 'link-opt-id', displayId(candidate)));
+      main.appendChild(el('div', 'link-opt-title', candidate.title || ''));
+      option.appendChild(main);
+      option.appendChild(el('span', 'link-opt-board', linked ? 'linked' : candidate.board || ''));
+      if (!linked) {
+        pickable.push(candidate);
+        option.addEventListener('click', () => choose(candidate));
+      }
+      list.appendChild(option);
+    }
+    if (!shown.length) list.appendChild(el('p', 'muted', `no ${verb} targets match`));
+    // Count what is pickable, not what was fetched: the self row is in the
+    // fetched page and the server total, and is offered by neither.
+    const selfRows = all.filter(isSelf).length;
+    const offered = all.length - selfRows;
+    const pickableTotal = total - selfRows;
+    if (offered < pickableTotal) {
+      list.appendChild(el('p', 'muted',
+        `showing the first ${offered} of ${pickableTotal} targets -- the filter searches only these`));
+    }
+    paintActive();
+  }
+
+  function choose(row) {
+    const server = serverTargetFor(row);
+    // The add button is offered for a server link precisely when it is
+    // pending-removed, so for a server row "pick" cancels that removal.
+    if (server) draftLinkCancel(handle, verb, server);
+    else draftLinkAdd(handle, verb, row.handle || row.id);
+    if (onDraftChange) onDraftChange();
+    saved.open = false;
+    saved.query = '';
+    input.value = '';
+    popup.hidden = true;
+    renderChips();
+    onChange();
+    add.focus();
+  }
+
+  add.addEventListener('click', () => {
+    const wasOpen = saved.open;
+    for (const closeOther of closers) closeOther();
+    if (wasOpen) return;
+    saved.open = true;
+    saved.query = '';
+    input.value = '';
+    popup.hidden = false;
+    fill();
+    input.focus();
+  });
+  popup.addEventListener('click', (event) => {
+    if (event && event.stopPropagation) event.stopPropagation();
+  });
+  input.addEventListener('input', () => {
+    saved.query = input.value;
+    fill();
+  });
+  input.addEventListener('keydown', (event) => {
+    const key = event && event.key;
+    if (key === 'Escape') {
+      if (event.preventDefault) event.preventDefault();
+      close();
+      add.focus();
+      return;
+    }
+    if (!pickable.length) return;
+    if (key === 'ArrowDown') {
+      if (event.preventDefault) event.preventDefault();
+      active = (active + 1) % pickable.length;
+      paintActive();
+    } else if (key === 'ArrowUp') {
+      if (event.preventDefault) event.preventDefault();
+      active = (active - 1 + pickable.length) % pickable.length;
+      paintActive();
+    } else if (key === 'Enter') {
+      if (event.preventDefault) event.preventDefault();
+      const candidate = pickable[active < 0 ? 0 : active];
+      if (candidate) choose(candidate);
+    }
+  });
+
   candidatesFor(spec.target_types)
     .then((found) => {
-      all = found.items;
-      totalFound = found.total;
-      renderCandidates(all);
-      refresh();
+      all = found.items || [];
+      total = found.total ?? all.length;
+      renderChips(); // the added chips resolve a handle back to its id
+      if (saved.open) fill();
     })
     .catch((err) => {
-      pickers.textContent = '';
-      pickers.appendChild(el('p', 'banner bad', `candidates failed: ${err.message}`));
+      failure = err.message;
+      if (saved.open) fill();
     });
 
-  refresh();
-  return wrap;
+  renderChips();
+  if (saved.open) {
+    popup.hidden = false;
+    fill();
+  }
+  return row;
 }
 
 export function createLinksSection(item, handle, onChange, onDraftChange) {
   const verbs = Object.entries((item.edit && item.edit.links) || {});
-  if (!verbs.length) return null;
   const section = el('div', 'links-edit');
   section.appendChild(el('h3', null, 'Links'));
-  for (const [verb, spec] of verbs) {
-    section.appendChild(verbPicker(item, handle, verb, spec, onChange, onDraftChange));
+  const closers = [];
+  if (verbs.length) {
+    section.appendChild(el('h4', 'link-group-head', 'Outgoing'));
+    for (const [verb, spec] of verbs) {
+      section.appendChild(verbRow(item, handle, verb, spec, closers, onChange, onDraftChange));
+    }
   }
+  section.appendChild(el('h4', 'link-group-head', 'Incoming'));
+  section.appendChild(incomingRows(item));
   return section;
 }
