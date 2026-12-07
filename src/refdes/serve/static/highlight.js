@@ -13,6 +13,9 @@
 import { el } from './dom.js';
 import { api } from './api.js';
 import { createHoverCard } from './hovercard.js';
+// W8b reuses live-calc's own status vocabulary for the calc card's badge, so
+// the card and the result row never disagree on what "new" means.
+import { statusKind } from './live-calc.js';
 
 // The known ids are a second `/api/items?limit=5000` request (the item list
 // itself asks for its default 500), cached here -- never a query per
@@ -96,6 +99,82 @@ function refRow(id) {
 // (javascript:, data:, a relative path) is shown as text with no open action.
 function openableUrl(url) {
   return /^(https?:|mailto:)/i.test(String(url == null ? '' : url).trim());
+}
+
+// ------------------------------------------------------------- calc cards (W8b)
+
+const CALC_STATUS = {
+  ok: 'up to date', stale: 'stale', new: 'no stored result', error: 'error',
+};
+
+// The /calc row carries name, status, computed and message only
+// (build._preview_inline_span), so the card's "text says ..." comes from the
+// server's own stale message rather than a re-parse of the expression.
+function calcStored(row) {
+  const m = /stored result says (.*?), now computes /.exec((row && row.message) || '');
+  return m ? m[1] : '';
+}
+
+// The expression and unit on the card are the span's own source text, split at
+// the calc delimiters for display only: the browser still evaluates nothing and
+// invents no server field. This is W8b's deliberate difference from the mockup,
+// whose toy evaluator handed expr/unit/stored to the card directly.
+function calcExprUnit(text) {
+  let body = String(text == null ? '' : text);
+  const colon = body.indexOf(':=');
+  if (colon >= 0) body = body.slice(colon + 2);
+  const eq = body.lastIndexOf('=');
+  if (eq >= 0) body = body.slice(0, eq);
+  const bar = body.indexOf('|');
+  const expr = (bar >= 0 ? body.slice(0, bar) : body).trim();
+  const unit = bar >= 0 ? body.slice(bar + 1).trim() : '';
+  return { expr, unit };
+}
+
+// `ctx.area` is the mounted textarea (live-calc's controller is reachable from
+// it), `ctx.hide` closes the card on Fill. The row rides the band span as
+// `_calcRow` from the same response that drew it; no request per hover.
+function fillCalcCard(cardNode, span, ctx) {
+  const row = span && span._calcRow;
+  if (!row) return false;
+  const kind = statusKind(row);
+  const head = el('div', 'hovercard-head');
+  head.appendChild(el('span', 'hovercard-id', row.name || 'calc'));
+  head.appendChild(el('span', `hovercard-chip hovercard-status hovercard-status-${kind}`,
+    CALC_STATUS[kind] || kind));
+  cardNode.appendChild(head);
+  const value = el('div', 'hovercard-calc-value');
+  if (kind === 'error' || kind === 'new') {
+    value.textContent = row.message || 'error';
+  } else {
+    value.appendChild(document.createTextNode(`= ${row.computed}`));
+    if (kind === 'stale') {
+      const stored = calcStored(row);
+      if (stored) value.appendChild(el('span', 'hovercard-calc-stored', `   text says ${stored}`));
+    }
+  }
+  cardNode.appendChild(value);
+  const { expr, unit } = calcExprUnit(span.textContent);
+  if (expr || unit) {
+    cardNode.appendChild(el('div', 'hovercard-calc-expr', unit ? `${expr}  | ${unit}` : expr));
+  }
+  const foot = el('div', 'hovercard-foot');
+  foot.appendChild(el('span', 'hovercard-calc-note',
+    kind === 'ok' ? 'The stored result matches.'
+      : kind === 'error' || kind === 'new' ? 'Fix the expression to get a result.'
+        : 'Fill writes the computed value into the text.'));
+  const live = ctx && ctx.area && ctx.area._refdesLiveCalc;
+  if (live && typeof live.canFill === 'function' && live.canFill(row)) {
+    const button = el('button', 'btn hovercard-fill', 'Fill');
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      if (ctx && typeof ctx.hide === 'function') ctx.hide();
+      live.fillSpan(row);
+    });
+    foot.appendChild(button);
+  }
+  cardNode.appendChild(foot);
+  return true;
 }
 
 // The D12 footer: the keyboard hint, built from elements and text only.
@@ -392,26 +471,38 @@ function line(text, out, known = knownIds) {
   for (const tok of inline(text, known)) tokens(out, tok.text, tok.cls, tok.data);
 }
 
-// The offsets are normalized first: sort, drop empties, merge overlaps. An
-// unmerged pair would emit one slice twice and break the byte-identical
-// invariant (the W7a review's finding). Each band keeps the token's own
-// classes, so a calc inside a heading stays a heading.
+// The offsets are normalized first: sort, drop empties, and merge *only
+// consecutive ranges that carry the same id*. W8b threads each live-calc row's
+// id through so a band and its result row can be found from either direction;
+// two different spans that sit back to back with no separator text must stay
+// two bands (a same-id merge still collapses the slices of one span, which is
+// what keeps the byte-identical invariant the W7a review found). Each band
+// keeps the token's own classes, so a calc inside a heading stays a heading.
 function normalizeRanges(ranges) {
   const clean = ranges
-    .map((r) => ({ start: Math.max(0, Number(r.start) || 0), end: Math.max(0, Number(r.end) || 0) }))
+    .map((r) => ({
+      start: Math.max(0, Number(r.start) || 0),
+      end: Math.max(0, Number(r.end) || 0),
+      id: r.id,
+      row: r.row,
+    }))
     .filter((r) => r.end > r.start)
     .sort((a, b) => a.start - b.start || a.end - b.end);
   const out = [];
   for (const r of clean) {
     const last = out[out.length - 1];
-    if (last && r.start <= last.end) last.end = Math.max(last.end, r.end);
-    else out.push({ start: r.start, end: r.end });
+    if (last && last.id === r.id && r.start <= last.end) last.end = Math.max(last.end, r.end);
+    else out.push({ start: r.start, end: r.end, id: r.id, row: r.row });
   }
   return out;
 }
 
 // A calc band is drawn exactly where a range live-calc.js handed over falls
-// inside an inline-code token; the ranges arrive only for their own text.
+// inside an inline-code token; the ranges arrive only for their own text. The
+// range's id rides the band span (data-calc-id) so the hover card and the
+// result row can pair up. Different-id ranges never overlap in practice (each
+// is a distinct backtick span), but clipping against the cursor keeps the
+// no-duplicated-glyph invariant even if one did.
 function bands(list, ranges) {
   if (!ranges || !ranges.length) return list;
   const merged = normalizeRanges(ranges);
@@ -423,12 +514,15 @@ function bands(list, ranges) {
     at = end;
     if (!tok.cls.split(' ').includes('hl-code')) { tokens(out, tok.text, tok.cls, tok.data); continue; }
     const hits = merged
-      .map((r) => ({ s: Math.max(start, r.start), e: Math.min(end, r.end) }))
-      .filter((r) => r.e > r.s);
+      .map((r) => ({ s: Math.max(start, r.start), e: Math.min(end, r.end), id: r.id, row: r.row }))
+      .filter((r) => r.e > r.s)
+      .sort((a, b) => a.s - b.s || a.e - b.e);
     let cursor = start;
     for (const hit of hits) {
-      if (hit.s > cursor) tokens(out, tok.text.slice(cursor - start, hit.s - start), tok.cls, tok.data);
-      tokens(out, tok.text.slice(hit.s - start, hit.e - start), `${tok.cls} hl-calc`, tok.data);
+      const s = Math.max(hit.s, cursor);
+      if (hit.e <= s) continue;
+      if (s > cursor) tokens(out, tok.text.slice(cursor - start, s - start), tok.cls, tok.data);
+      tokens(out, tok.text.slice(s - start, hit.e - start), `${tok.cls} hl-calc`, { calc: hit.id, row: hit.row });
       cursor = hit.e;
     }
     if (cursor < end) tokens(out, tok.text.slice(cursor - start), tok.cls, tok.data);
@@ -472,12 +566,24 @@ export function tokenize(text, calc = null, known = knownIds) {
 }
 const has = (node, cls) => !!node && (node.className || '').split(/\s+/).includes(cls);
 const px = (value) => { const n = parseFloat(value); return Number.isFinite(n) ? n : 0; };
+// classList is the browser's; the node-test DOMs only expose className.
+function setClass(node, cls, on) {
+  if (!node) return;
+  const tokens = (node.className || '').split(/\s+/).filter((t) => t && t !== cls);
+  if (on) tokens.push(cls);
+  node.className = tokens.join(' ');
+}
+const calcIdOf = (span) => {
+  const d = span && span.dataset;
+  return d && d.calcId !== undefined ? String(d.calcId) : null;
+};
 
 function createLayer(area, layer, inner) {
   let calc = null;
   let lastKey = null;
   let resize = null;
   let styleWatch = null;
+  let hotCalcId = null; // the paired calc span/row id currently outlined
 
   // Copy the textarea's font/padding/border; the right pad absorbs the border
   // and scrollbar so a scrollbar never moves a wrap.
@@ -505,12 +611,77 @@ function createLayer(area, layer, inner) {
     inner.style.transform = `translate(-${area.scrollLeft || 0}px, -${area.scrollTop || 0}px)`;
   }
 
+  // W8b's cross-highlight: one id is "hot"; the band in the copy and the
+  // result row live-calc owns are both painted from it. The id (not a node) is
+  // what survives a rebuild of either side (design D12: "the highlight survives
+  // a live calc re-render").
+  function paintBandsHot() {
+    let found = false;
+    for (const span of inner.children || []) {
+      if (!span.dataset || span.dataset.calcId === undefined) continue;
+      const on = hotCalcId !== null && String(span.dataset.calcId) === hotCalcId;
+      if (on) found = true;
+      setClass(span, 'hl-calc-hot', on);
+    }
+    return found;
+  }
+  function paintHotRows(id) {
+    const live = area._refdesLiveCalc;
+    if (live && typeof live.paintCalcHot === 'function') live.paintCalcHot(id);
+  }
+  // After a rebuild: re-apply the outline by id. If the hovered span is gone
+  // (deleted or edited away), clear both sides rather than leave a stale half.
+  function paintCalcHot() {
+    if (hotCalcId === null) return;
+    if (!paintBandsHot()) {
+      hotCalcId = null;
+      paintHotRows(null);
+      // The hovered span was deleted or edited away: its card has no anchor.
+      if (card && typeof card.hide === 'function') card.hide();
+    } else {
+      paintHotRows(hotCalcId);
+    }
+  }
+  const calcHotId = () => hotCalcId;
+  // From a result-row hover: outline the band. live-calc paints its own row
+  // only when this returns true, so a span with no offsets lights neither side.
+  function setCalcHot(id) {
+    hotCalcId = id == null ? null : String(id);
+    const found = paintBandsHot();
+    // A row whose span has no band (no offsets) lights nothing, and leaves no
+    // stale id to repaint later.
+    if (!found) hotCalcId = null;
+    return found;
+  }
+  function clearCalcHot() {
+    hotCalcId = null;
+    paintBandsHot();
+    paintHotRows(null);
+  }
+  function showCalcHot(span) {
+    const id = calcIdOf(span);
+    if (id === null) return;
+    hotCalcId = id;
+    paintBandsHot();
+    paintHotRows(hotCalcId);
+  }
+  function hideCalcHot(span) {
+    if (calcIdOf(span) === null) return;
+    const live = area._refdesLiveCalc;
+    // Moving from the span into a result row hands the outline to that row's
+    // own hover; do not clear it out from under the pointer.
+    if (live && typeof live.pointerInRows === 'function' && live.pointerInRows()) return;
+    hotCalcId = null;
+    paintBandsHot();
+    paintHotRows(null);
+  }
+
   function render(force) {
     paint();
     const text = area.value == null ? '' : String(area.value);
     const width = area.clientWidth || 0;
     const calcKey = calc && calc.text === text && Array.isArray(calc.ranges)
-      ? calc.ranges.map((r) => `${r.start}:${r.end}`).join(',')
+      ? calc.ranges.map((r) => `${r.start}:${r.end}:${r.id === undefined ? '' : r.id}`).join(',')
       : '';
     const key = `${text}\u0000${width}\u0000${calcKey}`;
     if (!force && key === lastKey) { sync(); return; }
@@ -522,12 +693,17 @@ function createLayer(area, layer, inner) {
       if (tok.data) {
         if (tok.data.ref !== undefined) span.dataset.ref = tok.data.ref;
         if (tok.data.url !== undefined) span.dataset.url = tok.data.url;
+        if (tok.data.calc !== undefined && tok.data.calc !== null) {
+          span.dataset.calcId = String(tok.data.calc);
+          span._calcRow = tok.data.row;
+        }
       }
       inner.appendChild(span);
     }
     // A pre-wrap box drops a trailing newline's empty line; a zero-width
     // glyph keeps the height right without a visible character.
     if (text.endsWith('\n')) inner.appendChild(el('span', '', '\u200b'));
+    paintCalcHot();
     sync();
   }
 
@@ -536,13 +712,29 @@ function createLayer(area, layer, inner) {
   function tokenAt(x, y) {
     for (const span of inner.children || []) {
       const cls = (span.className || '').split(/\s+/);
-      if (!cls.includes('hl-ref') && !cls.includes('hl-ref-bad') && !cls.includes('hl-link')) continue;
+      if (!cls.includes('hl-ref') && !cls.includes('hl-ref-bad') && !cls.includes('hl-link')
+          && !cls.includes('hl-calc')) continue;
       const rects = span.getClientRects ? span.getClientRects() : [];
       for (const r of rects) if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return span;
     }
     return null;
   }
-  const card = createHoverCard({ area, anchorAt: tokenAt, render: fillHoverCard });
+  // A calc span gets its own card (and cross-highlight); a reference or link
+  // keeps W8a's card unchanged. The callbacks are assigned after the literal so
+  // the static CSP lint's inline-handler pattern does not mistake the keys for
+  // `onclick=`-style handlers.
+  const cardOptions = {
+    area,
+    anchorAt: tokenAt,
+    render: (node, span) => {
+      const d = span && span.dataset;
+      if (d && d.calcId !== undefined) return fillCalcCard(node, span, { area, hide: () => card.hide() });
+      return fillHoverCard(node, span);
+    },
+  };
+  cardOptions.onShow = showCalcHot;
+  cardOptions.onHide = hideCalcHot;
+  const card = createHoverCard(cardOptions);
   // Ctrl/Cmd+click opens: a reference goes to its item the way every id link
   // does (a hash change; drafts survive per handle), a link opens a new tab
   // only for an openable scheme. A plain click is left alone to place the caret.
@@ -575,6 +767,11 @@ function createLayer(area, layer, inner) {
       calc = state && Array.isArray(state.ranges) ? state : null;
       render(false);
     },
+    // W8b's pairing hooks: live-calc drives the result-row hover through these,
+    // and reads calcHotId() after its own re-render to re-apply its half.
+    setCalcHot,
+    clearCalcHot,
+    calcHotId,
     detach() {
       layers.delete(ctrl);
       card.destroy(); // never leave a card behind when the item view goes

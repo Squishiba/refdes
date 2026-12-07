@@ -124,6 +124,26 @@ and a drag still selects text — while on a link it opens a new tab with
 on scroll, on **Escape**, on typing, and when the pointer leaves both the span
 and the card; a card does not survive the item view being replaced.
 
+Hovering a calc span (the blue band the live calc response placed) for a
+quarter of a second opens a calc card and, while it is open, outlines that span
+and its live-calc result row together. The card shows the calc's name and a
+status badge (`up to date`, `stale`, `no stored result` or `error`), the
+computed value in large type with `text says …` when the span is stale, the
+expression and its unit, and a **Fill** button exactly when the row has one
+(the same stale-plus-result-slot gate live-calc uses). Hovering a result row
+outlines the row and its calc span together, with no card (D12 asks only for
+the outline from the results side). The outline is keyed to the calc's id, not
+to a DOM node, so it survives a debounced recompute, an auto-fill and a field
+edit without flickering, and clears when the hovered span is deleted or edited
+away. The calc card and outline close on scroll, Escape and leaving both span
+and card, the same rules as the reference and link cards.
+
+The `/calc` row carries the name, status, computed value and message only, so
+the card reads `text says …` from the server's own stale message and shows the
+expression and unit by splitting the span's text at its delimiters for display
+(the browser still evaluates nothing). It shows no `uses` / `used by`: that
+response carries no dependency data, contrary to the mockup's toy evaluator.
+
 ## Formatting buttons
 
 The bar sits directly above the body textarea. Twelve buttons cover the
@@ -514,3 +534,19 @@ states plus the close-on-leave timers, the destroy-on-replace path, and no
 request per hover. The mockup's link cards show the click hint even for an
 unopenable address and fake the open with a toast; this build shows no hint
 there and really opens a tab.
+
+The calc hover cards and cross-highlighting (D12, second half of W8) were
+checked on 2026-12-07 in headless Chromium against `refdes serve` on a scratch
+project at 1400 px with three calc spans, one stale and two adjacent on the
+same line: hovering each span showed its card (name, `up to date` or `stale`,
+the value, `text says 7 V` on the stale one, the expression and a **Fill**
+button only on the stale row) and outlined exactly that span and its row;
+hovering each result row outlined exactly that row and its span; the two
+adjacent spans highlighted independently; and **Fill** through the card
+rewrote the stored `7 V` to `6 V`, closed the card and cleared the outline.
+Node tests (`tests/test_editor_hover_cards.py`) cover the same states plus the
+touching-different-id ranges, the Fill-gate parity, and the recompute-survives
+/ disappears-clears cases. A truly zero-separator pair (`` `a``b` ``) is one
+multi-backtick code span by the server's own `code_span_ranges`, so the
+browser fixture puts one space between the two adjacent spans; the merge rule
+is tested against touching ranges directly.

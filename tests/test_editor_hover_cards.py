@@ -67,7 +67,10 @@ class FakeNode {
     this.scrollTop = 0;
     this.scrollLeft = 0;
     this.rects = null;
+    this.selectionStart = 0;
+    this.selectionEnd = 0;
   }
+  setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
   set textContent(v) { this._text = String(v); this.children = []; }
   get textContent() {
     return this.children.length ? this.children.map((c) => c.textContent).join('') : this._text;
@@ -155,11 +158,15 @@ globalThis.requestAnimationFrame = undefined; // deterministic: the pump runs in
 globalThis.location = { hash: '#/items/OLD' };
 
 let itemsQueue = [];
+let calcQueue = [];
 let itemCalls = 0;
 const ok = (payload) => Promise.resolve({
   ok: true, status: 200, statusText: 'OK', json: async () => payload,
 });
 globalThis.fetch = async (path) => {
+  if (String(path).includes('/calc')) {
+    return ok(calcQueue.length ? calcQueue.shift() : { revision: 'r1', spans: [] });
+  }
   if (String(path).includes('/api/items')) {
     itemCalls += 1;
     if (!itemsQueue.length) return ok({});
@@ -198,6 +205,35 @@ function spanFor(root, kind) {
 }
 function cardOf() {
   return globalThis.document.body.children.find((n) => (n.className || '').split(/\s+/).includes('hovercard')) || null;
+}
+const calcBands = (area) => byClass(innerOf(area), 'hl-calc');
+const calcRows = (lc) => byClass(lc.node, 'live-calc-row');
+const bandById = (area, id) => calcBands(area).find((n) => n.dataset.calcId === id) || null;
+const rowById = (lc, id) => calcRows(lc).find((n) => n.dataset.calcId === id) || null;
+const hotBands = (area) => byClass(innerOf(area), 'hl-calc-hot');
+const hotRows = (lc) => byClass(lc.node, 'live-calc-hot');
+const hasHotRow = (lc, id) => hotRows(lc).some((n) => n.dataset.calcId === id);
+const hasHotBand = (area, id) => hotBands(area).some((n) => n.dataset.calcId === id);
+// Mount the W8a layer and a real live-calc controller on the same textarea.
+// `fresh()` resets window/document and imports this case's highlight module;
+// attach() flushes, so the caller queues `calcQueue` before calling this.
+async function setupCalc(value) {
+  const { mod, win } = await fresh();
+  const lcMod = await import(url('live-calc.js'));
+  const area = areaWith(value);
+  mod.mountHighlight(area);
+  const lc = lcMod.createLiveCalc('H-STUB', {
+    getRevision: () => 'r1', isSaving: () => false, getFields: () => ({}),
+  });
+  lc.attach(area);
+  await flush();
+  return { area, lc, win };
+}
+// A span row in the /calc response shape (build._preview_inline_span).
+function calcSpan(text, content, extra) {
+  const start = text.indexOf(content);
+  const span = { line: 0, start, end: start + content.length, name: '', status: 'ok', computed: '', message: '' };
+  return Object.assign(span, extra || {});
 }
 const at = (r) => ({ x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 });
 function move(area, x, y) { area.dispatch('mousemove', { clientX: x, clientY: y }); }
@@ -580,6 +616,227 @@ await (async () => {
   };
 })();
 
+// ================= W8b: calc hover cards and cross-highlighting =================
+
+// -- id survives the merge-adjacent-ranges case: two ranges that touch but
+//    carry different ids stay two bands, not one merged region
+await (async () => {
+  const { mod } = await fresh();
+  itemsQueue = [];
+  const area = areaWith('`ABCDE`');
+  mod.mountHighlight(area);
+  await flush();
+  area._refdesHighlight.setCalcMarks({
+    text: area.value,
+    ranges: [
+      { start: 1, end: 3, id: '0:A', row: { name: 'A' } },
+      { start: 3, end: 5, id: '0:B', row: { name: 'B' } },
+    ],
+  });
+  const bands = calcBands(area);
+  results.mergeAdjacent = {
+    count: bands.length,
+    ids: bands.map((n) => n.dataset.calcId),
+    texts: bands.map((n) => n.textContent),
+  };
+})();
+
+// -- hovering a calc span shows the calc card and outlines the span + its row
+//    together; the two adjacent spans are distinct
+(globalThis.__calcFixtures = {});
+await (async () => {
+  const text = '`A := 1 V * 1 | V = 5 V` `B := 2 V | V = 2 V`';
+  const spanA = calcSpan(text, 'A := 1 V * 1 | V = 5 V', {
+    name: 'A', status: 'stale', computed: '1 V',
+    message: 'inline calc A: stored result says 5 V, now computes 1 V',
+  });
+  spanA.result_start = text.indexOf('5 V', spanA.start);
+  spanA.result_end = spanA.result_start + 3;
+  const spanB = calcSpan(text, 'B := 2 V | V = 2 V', { name: 'B', status: 'ok', computed: '2 V' });
+  globalThis.__calcFixtures.two = { text, spanA, spanB };
+  calcQueue = [{ revision: 'r1', spans: [spanA, spanB] }];
+  itemsQueue = [];
+  const { area, lc } = await setupCalc(text);
+  results.calcBands = {
+    count: calcBands(area).length,
+    ids: calcBands(area).map((n) => n.dataset.calcId),
+    rows: calcRows(lc).map((n) => n.dataset.calcId),
+  };
+  const bandA = bandById(area, '0:A');
+  bandA.rects = [R(10, 10, 170, 28)];
+  move(area, 30, 18);
+  await sleep(320);
+  const card = cardOf();
+  results.calcCard = {
+    shown: card ? !card.hidden : false,
+    text: card ? card.textContent : '',
+    fill: card ? byClass(card, 'hovercard-fill').length : 0,
+  };
+  results.calcSpanHot = {
+    bandA: hasHotBand(area, '0:A'),
+    rowA: hasHotRow(lc, '0:A'),
+    bandB: hasHotBand(area, '0:B'),
+    rowB: hasHotRow(lc, '0:B'),
+  };
+})();
+
+// -- hovering a result row outlines its calc span and row together
+await (async () => {
+  const { text, spanA, spanB } = globalThis.__calcFixtures.two;
+  calcQueue = [{ revision: 'r1', spans: [spanA, spanB] }];
+  itemsQueue = [];
+  const { area, lc } = await setupCalc(text);
+  const rowB = rowById(lc, '0:B');
+  rowB.dispatch('mouseenter');
+  results.rowHover = {
+    bandB: hasHotBand(area, '0:B'),
+    rowB: hasHotRow(lc, '0:B'),
+    bandA: hasHotBand(area, '0:A'),
+    rowA: hasHotRow(lc, '0:A'),
+  };
+  rowB.dispatch('mouseleave');
+  results.rowLeaveClears = {
+    hotBands: hotBands(area).length,
+    hotRows: hotRows(lc).length,
+  };
+})();
+
+// -- Fill button presence tracks live-calc's own stale+result-slot gate exactly
+await (async () => {
+  const text = '`P := 1 | V = 5 V` `Q := 2 | V` `R := 3 | V = 3 V`';
+  const spanP = calcSpan(text, 'P := 1 | V = 5 V', {
+    name: 'P', status: 'stale', computed: '1 V',
+    message: 'inline calc P: stored result says 5 V, now computes 1 V',
+  });
+  spanP.result_start = text.indexOf('5 V', spanP.start);
+  spanP.result_end = spanP.result_start + 3;
+  // Q is stale but has no result pair at all: not fillable.
+  const spanQ = calcSpan(text, 'Q := 2 | V', { name: 'Q', status: 'stale', computed: '2 V' });
+  const spanR = calcSpan(text, 'R := 3 | V = 3 V', { name: 'R', status: 'ok', computed: '3 V' });
+  calcQueue = [{ revision: 'r1', spans: [spanP, spanQ, spanR] }];
+  itemsQueue = [];
+  const { area, lc } = await setupCalc(text);
+  const rowFill = {};
+  for (const span of [spanP, spanQ, spanR]) {
+    rowFill[span.name] = byClass(rowById(lc, `0:${span.name}`), 'live-calc-fill').length;
+  }
+  const cardFill = {};
+  let y = 10;
+  for (const span of [spanP, spanQ, spanR]) {
+    const band = bandById(area, `0:${span.name}`);
+    band.rects = [R(10, y, 170, y + 16)];
+    move(area, 20, y + 8);
+    await sleep(320);
+    cardFill[span.name] = byClass(cardOf(), 'hovercard-fill').length;
+    y += 40;
+  }
+  results.fillGate = {
+    canFill: { P: lc.canFill(spanP), Q: lc.canFill(spanQ), R: lc.canFill(spanR) },
+    rowFill,
+    cardFill,
+  };
+})();
+
+// -- the cross-highlight survives a recompute with the same span and clears
+//    when the hovered span is gone
+await (async () => {
+  const text = '`A := 1 V * 1 | V = 5 V` `B := 2 V | V = 2 V`';
+  const spanA = calcSpan(text, 'A := 1 V * 1 | V = 5 V', {
+    name: 'A', status: 'stale', computed: '1 V',
+    message: 'inline calc A: stored result says 5 V, now computes 1 V',
+  });
+  const spanB = calcSpan(text, 'B := 2 V | V = 2 V', { name: 'B', status: 'ok', computed: '2 V' });
+  const same = { revision: 'r1', spans: [spanA, spanB] };
+  const gone = { revision: 'r1', spans: [spanB] };
+  calcQueue = [same, same, gone];
+  itemsQueue = [];
+  const { area, lc } = await setupCalc(text);
+  const bandA = bandById(area, '0:A');
+  bandA.rects = [R(10, 10, 170, 28)];
+  move(area, 30, 18);
+  await sleep(320);
+  results.recomputeHovered = { bandA: hasHotBand(area, '0:A'), rowA: hasHotRow(lc, '0:A') };
+  area.dispatch('focus');
+  await flush();
+  results.recomputeSame = { bandA: hasHotBand(area, '0:A'), rowA: hasHotRow(lc, '0:A') };
+  area.dispatch('focus');
+  await flush();
+  results.recomputeGone = { hotBands: hotBands(area).length, hotRows: hotRows(lc).length };
+})();
+
+// -- no outline when ids do not match or a span has no document offsets; a
+//    no-band row hover also clears a row that was outlined before it
+await (async () => {
+  const text = '`NORM := 1 | V = 1 V` `NOOFF := 1 | V = 1 V`';
+  const norm = calcSpan(text, 'NORM := 1 | V = 1 V', { name: 'NORM', status: 'ok', computed: '1 V' });
+  const span = { line: 0, name: 'NOOFF', status: 'stale', computed: '1 V', message: '' };
+  calcQueue = [{ revision: 'r1', spans: [norm, span] }];
+  itemsQueue = [];
+  const { area, lc } = await setupCalc(text);
+  const mismatch = area._refdesHighlight.setCalcHot('nonesuch');
+  rowById(lc, '0:NORM').dispatch('mouseenter');
+  results.noOutlineNorm = { hotBands: hotBands(area).length, hotRows: hotRows(lc).length };
+  rowById(lc, '0:NOOFF').dispatch('mouseenter');
+  results.noOutline = {
+    bands: calcBands(area).length,
+    rows: calcRows(lc).length,
+    mismatchFound: mismatch,
+    hotBands: hotBands(area).length,
+    hotRows: hotRows(lc).length,
+  };
+})();
+
+// -- close rules (scroll, Escape, leave) clear the card and the outline; the
+//    card is visibly up right before each trigger (the W8a re-arm discipline)
+await (async () => {
+  const { text, spanA, spanB } = globalThis.__calcFixtures.two;
+  calcQueue = [{ revision: 'r1', spans: [spanA, spanB] }];
+  itemsQueue = [];
+  const { area, lc, win } = await setupCalc(text);
+  const bandA = bandById(area, '0:A');
+  bandA.rects = [R(10, 10, 170, 28)];
+  const up = () => (cardOf() ? !cardOf().hidden : false);
+  const hot = () => hasHotBand(area, '0:A') && hasHotRow(lc, '0:A');
+  const show = async () => { move(area, 300, 300); await sleep(260); move(area, 30, 18); await sleep(320); };
+  await show(); results.calcEscapeShown = up() && hot();
+  win.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  results.calcCloseEscape = { down: !up(), hot: hot() };
+  await show(); results.calcScrollShown = up() && hot();
+  area.dispatch('scroll');
+  results.calcCloseScroll = { down: !up(), hot: hot() };
+  await show(); results.calcLeaveShown = up() && hot();
+  area.dispatch('mouseleave');
+  await sleep(260);
+  results.calcCloseLeave = { down: !up(), hot: hot() };
+})();
+
+// -- Fill works through the card and closes it
+await (async () => {
+  const text = '`P := 1 | V = 5 V`';
+  const spanP = calcSpan(text, 'P := 1 | V = 5 V', {
+    name: 'P', status: 'stale', computed: '1 V',
+    message: 'inline calc P: stored result says 5 V, now computes 1 V',
+  });
+  const rs = text.indexOf('5 V', spanP.start);
+  spanP.result_start = rs;
+  spanP.result_end = rs + 3;
+  calcQueue = [{ revision: 'r1', spans: [spanP] }];
+  itemsQueue = [];
+  const { area } = await setupCalc(text);
+  const band = bandById(area, '0:P');
+  band.rects = [R(10, 10, 160, 28)];
+  move(area, 30, 18);
+  await sleep(320);
+  const button = byClass(cardOf(), 'hovercard-fill')[0];
+  results.fillButtonShown = !!button;
+  if (button) button.dispatch('click');
+  results.fillThroughCard = {
+    value: area.value,
+    expected: `${text.slice(0, rs)}1 V${text.slice(rs + 3)}`,
+    cardHidden: cardOf() ? cardOf().hidden : true,
+  };
+})();
+
 results.itemCalls = itemCalls;
 console.log(JSON.stringify(results));
 """
@@ -703,7 +960,7 @@ def test_reference_and_link_hover_cards(tmp_path):
     assert results["drag"] == {"hash": "#/items/OLD", "downPrevented": False, "movePrevented": False}, (
         "a plain drag across a reference never navigates and is never prevented"
     )
-    assert results["itemCalls"] == 16, (
+    assert results["itemCalls"] == 24, (
         "one id-list request per mounted body, no more: " + repr(results["itemCalls"])
     )
 
@@ -722,7 +979,10 @@ def test_the_card_is_dom_built_and_wired():
     with open(os.path.join(STATIC, "highlight.js"), encoding="utf-8") as fh:
         highlight = fh.read()
     assert "from './hovercard.js'" in highlight
-    assert "createHoverCard({ area, anchorAt: tokenAt, render: fillHoverCard })" in highlight
+    assert "anchorAt: tokenAt" in highlight
+    assert "cardOptions.onShow = showCalcHot" in highlight
+    assert "cardOptions.onHide = hideCalcHot" in highlight
+    assert "from './live-calc.js'" in highlight
     assert "card.destroy();" in highlight
     assert "innerHTML" not in highlight
 
@@ -732,7 +992,95 @@ def test_the_card_is_dom_built_and_wired():
     assert html.index('href="/edit/static/hovercard.css"') > html.index('href="/edit/static/style.css"'), (
         "hovercard.css loads after style.css"
     )
+    assert 'href="/edit/static/calc-hovercard.css"' in html
+    assert html.index('href="/edit/static/calc-hovercard.css"') > html.index('href="/edit/static/style.css"'), (
+        "calc-hovercard.css loads after style.css"
+    )
     with open(os.path.join(STATIC, "hovercard.css"), encoding="utf-8") as fh:
         css = fh.read()
     assert ".hovercard {" in css
     assert ".hovercard-dot.bad" in css
+    with open(os.path.join(STATIC, "calc-hovercard.css"), encoding="utf-8") as fh:
+        calc_css = fh.read()
+    assert ".hl-calc-hot" in calc_css
+    assert ".live-calc-row.live-calc-hot" in calc_css
+
+
+@pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
+def test_calc_hover_cards_and_cross_highlighting(tmp_path):
+    """W8b (D12, second half): calc cards from the text, cross-highlighting in
+    both directions, the threaded row id, Fill parity with live-calc, and a
+    re-render that neither flashes nor leaves a stale outline."""
+    results = run_harness(tmp_path)
+
+    merge = results["mergeAdjacent"]
+    assert merge["count"] == 2, "two touching different-id ranges stay two bands: " + repr(merge)
+    assert merge["ids"] == ["0:A", "0:B"], merge
+    assert merge["texts"] == ["AB", "CD"], "each band keeps its own text: " + repr(merge)
+
+    bands = results["calcBands"]
+    assert bands["count"] == 2, bands
+    assert bands["ids"] == ["0:A", "0:B"], bands
+    assert bands["rows"] == ["0:A", "0:B"], "each row carries the same id as its band: " + repr(bands)
+
+    card = results["calcCard"]
+    assert card["shown"] is True, "hovering a calc span shows its card"
+    for part in ("A", "stale", "1 V", "text says 5 V", "1 V * 1"):
+        assert part in card["text"], f"the calc card shows {part!r}: {card['text']!r}"
+    assert "| V" in card["text"], "the card shows the expression and its unit: " + repr(card["text"])
+    assert card["fill"] == 1, "a stale span with a result slot gets a Fill button"
+
+    hot = results["calcSpanHot"]
+    assert hot == {"bandA": True, "rowA": True, "bandB": False, "rowB": False}, (
+        "the open card outlines exactly its span and row: " + repr(hot)
+    )
+
+    row = results["rowHover"]
+    assert row == {"bandB": True, "rowB": True, "bandA": False, "rowA": False}, (
+        "hovering a result row outlines it and its span together: " + repr(row)
+    )
+    assert results["rowLeaveClears"] == {"hotBands": 0, "hotRows": 0}, (
+        "leaving the row clears the pair: " + repr(results["rowLeaveClears"])
+    )
+
+    gate = results["fillGate"]
+    assert gate["canFill"] == {"P": True, "Q": False, "R": False}, gate
+    assert gate["rowFill"] == {"P": 1, "Q": 0, "R": 0}, (
+        "the row Fill button follows live-calc's stale+result-slot gate: " + repr(gate["rowFill"])
+    )
+    assert gate["cardFill"] == gate["rowFill"], (
+        "the card Fill button matches the row's exactly (same inputs, same answer): "
+        + repr(gate)
+    )
+
+    assert results["recomputeHovered"] == {"bandA": True, "rowA": True}, results["recomputeHovered"]
+    assert results["recomputeSame"] == {"bandA": True, "rowA": True}, (
+        "the outline survives a re-render when the hovered span is unchanged: "
+        + repr(results["recomputeSame"])
+    )
+    assert results["recomputeGone"] == {"hotBands": 0, "hotRows": 0}, (
+        "the outline clears when the hovered span disappears: " + repr(results["recomputeGone"])
+    )
+
+    assert results["noOutlineNorm"] == {"hotBands": 1, "hotRows": 1}, results["noOutlineNorm"]
+    no = results["noOutline"]
+    assert no["bands"] == 1 and no["rows"] == 2, no
+    assert no["mismatchFound"] is False, "an unmatched id finds no band"
+    assert no["hotBands"] == 0 and no["hotRows"] == 0, (
+        "a span with no offsets lights neither its row nor a band, and clears "
+        "the row that was hot before it: " + repr(no)
+    )
+
+    for shown in ("calcEscapeShown", "calcScrollShown", "calcLeaveShown"):
+        assert results[shown] is True, f"{shown}: the card and outline are up before the trigger"
+    for closed in ("calcCloseEscape", "calcCloseScroll", "calcCloseLeave"):
+        assert results[closed] == {"down": True, "hot": False}, (
+            f"{closed}: the trigger closes the card and clears the outline: " + repr(results[closed])
+        )
+
+    assert results["fillButtonShown"] is True
+    fill = results["fillThroughCard"]
+    assert fill["value"] == fill["expected"], (
+        "Fill through the card rewrites the stored result: " + repr(fill)
+    )
+    assert fill["cardHidden"] is True, "Fill closes the card"

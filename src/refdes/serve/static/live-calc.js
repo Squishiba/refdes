@@ -37,6 +37,19 @@ export function statusKind(span) {
   if (span.status === 'error' && /stored result missing/i.test(span.message || '')) return 'new';
   return 'error';
 }
+// The one Fill gate (§3.5): a stale row with a full result pair. renderRows,
+// the hover card and applySpan's caller all read it here, so having a button
+// and acting on it can never disagree (W8b review: "same inputs, same answer").
+export function fillable(span) {
+  return !!span && span.status === 'stale'
+    && span.result_start !== undefined && span.result_end !== undefined;
+}
+// The stable identity a live-calc row and its calc span share (W8b). Line +
+// name survives a re-render and, unlike a document offset, does not move when
+// an earlier result slot on the same line grows or shrinks under a Fill.
+function calcRowId(span) {
+  return `${span.line}:${span.name}`;
+}
 export function summaryText(rows) {
   const count = rows.length;
   if (!count) return 'none yet';
@@ -235,6 +248,8 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   let layout = null; // { box, source, column, area, userWidth } once item.js mounts it
   let mirror = null; // hidden text mirror for D10's wrapped-span measurement
   let dragState = null;
+  let rowHotId = null; // the row under the pointer (W8b cross-highlight)
+  let pointerInsideRows = false;
   function hasClass(node, cls) {
     return !!node && (node.className || '').split(/\s+/).includes(cls);
   }
@@ -245,6 +260,39 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     const tokens = (node.className || '').split(/\s+/).filter((t) => t && t !== cls);
     if (on) tokens.push(cls);
     node.className = tokens.join(' ');
+  }
+  // W8b: paint the outline on the row whose id matches, or clear every row on
+  // null. highlight.js calls this after it re-applies the band half, and the
+  // row's own hover calls it directly.
+  function paintCalcHot(id) {
+    for (const line of rowEls) {
+      const on = id != null && line.dataset && String(line.dataset.calcId) === String(id);
+      setClass(line, 'live-calc-hot', on);
+    }
+  }
+  // A result-row hover lights the pair through the highlight layer, which owns
+  // the id; when no band matches (a span with no offsets) nothing is painted.
+  function onRowEnter(line) {
+    if (!line || !line.dataset || line.dataset.calcId === undefined) return;
+    pointerInsideRows = true;
+    const id = String(line.dataset.calcId);
+    if (id === rowHotId) return;
+    rowHotId = id;
+    const highlight = area && area._refdesHighlight;
+    const found = highlight && typeof highlight.setCalcHot === 'function'
+      ? highlight.setCalcHot(id) : false;
+    // A row with no band lights nothing -- and must also clear any row that was
+    // outlined before it, so the pair never half-survives.
+    paintCalcHot(found ? id : null);
+  }
+  function onRowLeave(line) {
+    if (!line || !line.dataset || line.dataset.calcId === undefined) return;
+    if (rowHotId !== String(line.dataset.calcId)) return;
+    pointerInsideRows = false;
+    rowHotId = null;
+    paintCalcHot(null);
+    const highlight = area && area._refdesHighlight;
+    if (highlight && typeof highlight.clearCalcHot === 'function') highlight.clearCalcHot();
   }
   function readColumnPref() {
     try { return localStorage.getItem(COLUMN_KEY) !== 'off'; } catch (_) { return true; }
@@ -438,17 +486,28 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
       // own verdict makes that the safe scope; ok rows are display-only.
       // A span with only one boundary is not fillable — the apply path
       // needs the full pair, so the button appears on the pair alone.
-      if (span.status === 'stale' && span.result_start !== undefined && span.result_end !== undefined) {
+      if (fillable(span)) {
         const fill = el('button', 'btn live-calc-fill', 'Fill');
         fill.addEventListener('click', () => applySpan(span, true));
         line.appendChild(fill);
       }
+      // W8b: the row carries the same id its calc span band does, so hovering
+      // either outlines both.
+      line.dataset.calcId = calcRowId(span);
+      line.addEventListener('mouseenter', () => onRowEnter(line));
+      line.addEventListener('mouseleave', () => onRowLeave(line));
       rowsBox.appendChild(line);
       rowEls.push(line);
     }
     footer.hidden = !truncated;
     if (truncated) footer.textContent = `showing the first ${PREVIEW_SPAN_LIMIT} spans`;
     pushCalcMarks();
+    // Re-apply the row half of the cross-highlight after the rows are rebuilt.
+    // pushCalcMarks has already dropped a hovered id whose span is now gone, so
+    // reading it back here clears the rows in the same paint (no flash).
+    const highlight = area && area._refdesHighlight;
+    const hot = highlight && typeof highlight.calcHotId === 'function' ? highlight.calcHotId() : null;
+    paintCalcHot(hot != null ? hot : rowHotId);
     recompute();
   }
 
@@ -473,7 +532,10 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     const ranges = [];
     for (const span of rows) {
       const off = spanDocOffsets(starts, snapshotText, span);
-      if (off) ranges.push(off);
+      // A span with no document offsets still gets a result row, but no band;
+      // the id rides the band only, so a row hover with no band lights neither
+      // side (W8b). Each range carries its row's id and the row itself.
+      if (off) ranges.push({ ...off, id: calcRowId(span), row: span });
     }
     highlight.setCalcMarks({ text: snapshotText, ranges });
   }
@@ -741,6 +803,13 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     fieldsChanged() {
       if (area) schedule();
     },
+    // W8b's card hooks: the same gate the Fill button uses, the same apply
+    // path a row click takes, and the row half of the cross-highlight. The
+    // highlight layer reads calcHotId() after a rebuild.
+    canFill: (span) => fillable(span),
+    fillSpan: (span) => applySpan(span, true),
+    paintCalcHot,
+    pointerInRows: () => pointerInsideRows,
   };
   // The teardown sweep of the item view looks up the controller from the mounted
   // panel node (§3.8: abort the in-flight request across a rebuild).
