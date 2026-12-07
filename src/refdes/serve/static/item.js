@@ -11,7 +11,8 @@ import { createEditor } from './editor.js';
 import { getDraft } from './drafts.js';
 import { isOverrideOpen, keepOverrideOpen } from './overrides.js';
 import { navisToggle, homeNavisToggle } from './navis-panel.js';
-import { captureFocus, collectControls, restoreFocus } from './update.js';
+import { captureFocus, collectControls, restoreFocus, captureScroll, restoreScroll } from './update.js';
+import { createSidePanel, homeSidePanel } from './sidepanel.js';
 import { el } from './dom.js';
 
 const STAGES = ['open', 'addressed', 'claimed', 'satisfied', 'verified'];
@@ -215,6 +216,7 @@ export async function renderItem(container, handle) {
   } catch (err) {
     destroyLiveCalc(container);
     homeNavisToggle(); // the pane becomes a banner with no header
+    homeSidePanel(container); // and no side panel to reserve space for
     container.textContent = '';
     container.dataset.renderedHandle = '';
     container.appendChild(el('p', 'banner bad', `Could not load the item: ${err.message}`));
@@ -222,6 +224,7 @@ export async function renderItem(container, handle) {
   }
   const focus = captureFocus(container);
   const controls = collectControls(container);
+  const scroll = captureScroll(container);
   destroyLiveCalc(container);
   homeNavisToggle(); // a same-item rebuild replaces the header it sits in
   container.textContent = '';
@@ -274,11 +277,6 @@ export async function renderItem(container, handle) {
 
   container.appendChild(fieldArea(item, handle, editor, controls));
 
-  // The editable link pickers sit directly under the field table and above
-  // the body (editor.js builds them; a read-only item has no section). They
-  // are draft ops, so the Edit block's Save still writes them.
-  if (editor.linksSection) container.appendChild(editor.linksSection);
-
   const body = section('Body');
   const bodyArea = editor.bodyControl(item.body, controls.get('body'));
   if (bodyArea) {
@@ -324,31 +322,38 @@ export async function renderItem(container, handle) {
   container.appendChild(body);
   container.appendChild(editor.node);
 
+  // D8: everything that used to sit below the body moves into the side
+  // panel's tabs. The pickers are still links.js's (W5 replaces them); the
+  // link lists, coverage, checks and diagnostics are the same blocks. The
+  // preview iframe is built lazily by the factory when its tab is first shown,
+  // so a hidden panel never loads the preview page. The live calc column stays
+  // beside the textarea (W6).
   const links = section('Links');
   links.appendChild(el('h3', null, 'Outgoing'));
   links.appendChild(linkList(item.links.outgoing));
   links.appendChild(el('h3', null, 'Incoming'));
   links.appendChild(linkList(item.links.incoming));
-  container.appendChild(links);
 
-  container.appendChild(coverageBlock(item.coverage));
-  container.appendChild(checksBlock(item.checks));
-  container.appendChild(diagnosticsBlock(item.diagnostics));
-
-  const preview = section('Rendered preview');
-  // W1 of the thread workbench: the item's own preview page, opened beside
-  // the editor (a new tab, the same convention as the shell's "Rendered
-  // site" nav link). It reloads itself on rebuild (preview.js).
+  // W1 of the thread workbench: the item's own preview page, opened beside the
+  // editor (a new tab, the same convention as the shell's "Rendered site" nav
+  // link). It reloads itself on rebuild (preview.js).
   const open = el('a', 'btn open-preview', 'Open preview');
   open.href = `/preview/${encodeURIComponent(item.page)}`;
   open.target = '_blank';
   open.rel = 'noopener';
-  preview.appendChild(open);
-  const frame = el('iframe', 'preview-frame');
-  frame.src = `/preview/${encodeURIComponent(item.page)}`;
-  frame.setAttribute('title', 'Rendered preview of this item');
-  preview.appendChild(frame);
-  container.appendChild(preview);
+  const panel = createSidePanel(container, item, {
+    links: [editor.linksSection, links],
+    checks: [checksBlock(item.checks), diagnosticsBlock(item.diagnostics)],
+    coverage: [coverageBlock(item.coverage)],
+    openPreview: open,
+    makePreview: () => {
+      const frame = el('iframe', 'preview-frame');
+      frame.src = `/preview/${encodeURIComponent(item.page)}`;
+      frame.setAttribute('title', 'Rendered preview of this item');
+      return frame;
+    },
+  });
+  container.appendChild(panel);
 
   // D7: the one Save bar is the item pane's last child so the stylesheet can
   // stick it to the bottom of the scrolling pane while it is visible. It is
@@ -358,5 +363,6 @@ export async function renderItem(container, handle) {
   if (editor.saveBar) container.appendChild(editor.saveBar);
 
   container.dataset.renderedHandle = handle;
+  restoreScroll(container, scroll);
   restoreFocus(container, focus);
 }

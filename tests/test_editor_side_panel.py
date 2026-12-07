@@ -1,0 +1,772 @@
+"""The docked side panel: tabs, rail, counts, lazy preview and re-render state.
+
+docs/design/editor-compact-layout.md D8, slice W4a. The item view now renders
+one panel on the right with Links / Checks / Coverage / Preview tabs (opening
+on Links), a Checks label carrying the failing-check count, a 46 px rail when
+collapsed, and a rail that shows the link count and a red failing count. The
+preview iframe is created only when its tab is first shown. The open tab and
+rail state persist in localStorage; the scroll position and focus in the link
+pickers survive the item pane's revision re-render through update.js.
+
+Same posture as tests/test_editor_compact_header.py: the REAL served modules
+(item.js, sidepanel.js, editor.js, links.js, drafts.js) under node with a small
+DOM stub. Each scenario catches its own error.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+STATIC = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "refdes", "serve", "static"
+)
+
+NODE = shutil.which("node")
+NODE_TIMEOUT_S = 120
+
+HARNESS = r"""
+const STATIC = __STATIC__;
+const url = (name) => `file://${STATIC}/${name}`;
+
+class FakeNode {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.attrs = {};
+    this.dataset = {};
+    this.listeners = {};
+    this.parentNode = null;
+    this._text = '';
+    this.value = '';
+    this.type = '';
+    this.disabled = false;
+    this.hidden = false;
+    this.rows = 0;
+    this.readOnly = false;
+    this.placeholder = '';
+    this.src = '';
+    this.href = '';
+    this.target = '';
+    this.rel = '';
+    this.scrollTop = 0;
+    this.selectionStart = null;
+    this.selectionEnd = null;
+    this.style = {
+      _props: {},
+      setProperty(name, value) { this._props[name] = String(value); },
+      getPropertyValue(name) { return this._props[name] || ''; },
+    };
+  }
+
+  set className(value) { this._cls = String(value); }
+  get className() { return this._cls || ''; }
+
+  set textContent(value) {
+    for (const child of this.children) child.parentNode = null;
+    this.children = [];
+    this._text = String(value);
+  }
+  get textContent() {
+    return this.children.length
+      ? this.children.map((child) => child.textContent).join('')
+      : this._text;
+  }
+
+  get firstChild() { return this.children[0] || null; }
+
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.children = child.parentNode.children.filter((c) => c !== child);
+    child.parentNode = this;
+    this.children.push(child);
+    return child;
+  }
+  insertBefore(child, ref) {
+    if (child.parentNode) child.parentNode.children = child.parentNode.children.filter((c) => c !== child);
+    child.parentNode = this;
+    const at = ref ? this.children.indexOf(ref) : -1;
+    if (at >= 0) this.children.splice(at, 0, child);
+    else this.children.push(child);
+    return child;
+  }
+  removeChild(child) {
+    this.children = this.children.filter((c) => c !== child);
+    child.parentNode = null;
+    return child;
+  }
+  remove() { if (this.parentNode) this.parentNode.removeChild(this); }
+
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null; }
+
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  removeEventListener(type, fn) {
+    this.listeners[type] = (this.listeners[type] || []).filter((candidate) => candidate !== fn);
+  }
+  dispatchEvent(event = {}) {
+    const detail = Object.assign({ type: event.type, target: this, preventDefault() {} }, event);
+    for (const fn of this.listeners[detail.type] || []) fn(detail);
+    return true;
+  }
+  fire(type, event = {}) { this.dispatchEvent(Object.assign({ type }, event)); }
+  click() { this.fire('click'); }
+  focus() { globalThis.document.activeElement = this; }
+  select() {}
+  setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
+  contains(node) {
+    let cursor = node;
+    while (cursor) {
+      if (cursor === this) return true;
+      cursor = cursor.parentNode;
+    }
+    return false;
+  }
+
+  matches(selector) {
+    for (const part of selector.split(',').map((s) => s.trim())) {
+      let tag = null;
+      let cls = null;
+      let attr = null;
+      if (part.startsWith('[') && part.endsWith(']')) attr = part.slice(1, -1);
+      else if (part.includes('.')) { [tag, cls] = part.split('.'); }
+      else tag = part;
+      if (attr && this.getAttribute(attr) !== null) return true;
+      if (tag && this.tagName !== tag.toUpperCase()) continue;
+      if (cls && !(this.className || '').split(/\s+/).includes(cls)) continue;
+      if (tag || cls) return true;
+    }
+    return false;
+  }
+
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  querySelectorAll(selector) {
+    const out = [];
+    const walk = (node) => {
+      for (const child of node.children) {
+        if (child.matches(selector)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
+  }
+}
+
+function findAll(root, cls) {
+  const out = [];
+  const walk = (node) => {
+    if (node && (node.className || '').split(/\s+/).includes(cls)) out.push(node);
+    for (const child of (node && node.children) || []) walk(child);
+  };
+  walk(root);
+  return out;
+}
+function find(root, cls) { return findAll(root, cls)[0] || null; }
+function attrValue(root, name, value) {
+  for (const node of root.querySelectorAll(`[${name}]`)) {
+    if (node.getAttribute(name) === value) return node;
+  }
+  return null;
+}
+function allPanes(panel) { return panel.querySelectorAll('[data-pane]'); }
+function sectionNode(root, title) {
+  return findAll(root, 'detail-block').find(
+    (section) => section.children[0] && section.children[0].textContent === title,
+  ) || null;
+}
+
+globalThis.document = {
+  createElement: (tag) => new FakeNode(tag),
+  createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+  querySelector: (selector) => (selector.includes('refdes-token') ? { content: 'tok' } : null),
+  activeElement: null,
+  body: new FakeNode('body'),
+};
+globalThis.Event = class Event {
+  constructor(type, init = {}) { this.type = type; this.bubbles = Boolean(init.bubbles); }
+};
+globalThis.CustomEvent = class CustomEvent {
+  constructor(type, init = {}) { this.type = type; this.detail = init.detail; }
+};
+globalThis.window = { addEventListener: () => {}, dispatchEvent: () => true };
+
+function makeStorage() {
+  const store = new Map();
+  return {
+    getItem: (key) => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: (key) => store.delete(key),
+    _store: store,
+  };
+}
+globalThis.localStorage = makeStorage();
+globalThis.sessionStorage = makeStorage();
+globalThis.innerWidth = 1400;
+
+function item(handle, overrides = {}) {
+  const base = {
+    id: handle,
+    handle,
+    title: `${handle} title`,
+    type: 'requirement',
+    board: 'power',
+    workspace: null,
+    source_file: 'items/reqs.yaml',
+    source_line: 1,
+    fields: { title: `${handle} title` },
+    inherited_fields: [],
+    body: 'body text',
+    links: { outgoing: {}, incoming: {} },
+    coverage: { stage: 'open', addressed_by: [], claimed_by: [], satisfied_by: [], verified_by: [] },
+    checks: [],
+    diagnostics: [],
+    check: 'none',
+    page: `items/${handle.toLowerCase()}.html`,
+    revision: 'rev-0',
+    edit: {
+      editable: true,
+      file_revision: 'rev-0',
+      fields: {},
+      body: { editable: true },
+      links: {},
+    },
+  };
+  return Object.assign(base, overrides);
+}
+
+const ITEM = item('REQ-001', {
+  check: 'fail',
+  links: {
+    outgoing: { governs: ['BND-001'], refines: ['REQ-000', 'REQ-002'] },
+    incoming: { verified_by: ['TST-001'] },
+  },
+  coverage: { stage: 'open', addressed_by: ['REQ-009'], claimed_by: [], satisfied_by: [], verified_by: [] },
+  checks: [
+    { value_name: 'P', against: 'BND-001', ok: false, detail: 'too high', actual: '0.2' },
+    { value_name: 'Q', against: 'BND-002', ok: true },
+    { value_name: 'R', against: 'BND-003', ok: null },
+  ],
+  diagnostics: [
+    { level: 'error', code: 'check_violation', message: 'P violates BND-001' },
+    { level: 'warning', code: 'w', message: 'a warning' },
+  ],
+  edit: {
+    editable: true,
+    file_revision: 'rev-0',
+    fields: { title: { editable: true, control: 'text', value_type: 'string' } },
+    body: { editable: true },
+    links: { governs: { editable: true, target_types: ['bound'], targets: ['BND-001'] } },
+  },
+});
+
+const PLAIN = item('REQ-002', { check: 'pass', links: { outgoing: {}, incoming: {} } });
+
+const SEALED = item('LOG-001', {
+  title: 'Sealed log',
+  type: 'log',
+  external: true,
+  origin: 'vendor-x',
+  sealed: true,
+  append_only: true,
+  coverage: null,
+  body: '',
+  links: { outgoing: { follows: ['LOG-000'] }, incoming: {} },
+  edit: {
+    editable: false,
+    reason: 'a sealed entry is append-only',
+    fields: {},
+    body: { editable: false },
+    links: {},
+  },
+});
+
+const ITEMS = { 'REQ-001': ITEM, 'REQ-002': PLAIN, 'LOG-001': SEALED };
+const CANDIDATES = [
+  { handle: 'BND-001', id: 'BND-001', title: 'Bound one', type: 'bound', board: 'power' },
+  { handle: 'BND-002', id: 'BND-002', title: 'Bound two', type: 'bound', board: 'power' },
+];
+
+let posts = [];
+globalThis.fetch = async (path, init) => {
+  const p = String(path);
+  let payload = {};
+  if (p.includes('/edit')) {
+    posts.push(init && init.body ? JSON.parse(init.body) : null);
+    payload = { revision: 'rev-1' };
+  } else if (p.startsWith('/api/images')) payload = { images: [], asset_dirs: [] };
+  else if (p.includes('/sources')) payload = { files: [] };
+  else if (p.startsWith('/api/items')) payload = { items: CANDIDATES, total: CANDIDATES.length };
+  else if (p.startsWith('/api/navis')) payload = { navis: [], counts: { active: 0, archived: 0 } };
+  else if (p.includes('/calc')) payload = { spans: [], revision: 'rev-0' };
+  else {
+    const handle = decodeURIComponent(p.split('/api/item/')[1] || '').split('/')[0];
+    payload = ITEMS[handle] || PLAIN;
+  }
+  return { ok: true, status: 200, statusText: 'OK', json: async () => payload };
+};
+
+const { renderItem } = await import(url('item.js'));
+const drafts = await import(url('drafts.js'));
+
+const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const results = {};
+
+function reset() {
+  posts = [];
+  document.activeElement = null;
+  globalThis.localStorage = makeStorage();
+  globalThis.sessionStorage = makeStorage();
+  globalThis.innerWidth = 1400;
+  for (const handle of ['REQ-001', 'REQ-002', 'LOG-001']) drafts.clearDraft(handle);
+}
+
+async function run(name, fn) {
+  reset();
+  try {
+    results[name] = await fn();
+  } catch (e) {
+    results[name] = { error: String((e && e.stack) || e) };
+  }
+}
+
+async function freshItem(handle, container) {
+  const pane = container || new FakeNode('div');
+  await renderItem(pane, handle);
+  await tick(30);
+  return pane;
+}
+
+function tabState(panel) {
+  return panel.querySelectorAll('.sidepanel-tab').map((button) => ({
+    tab: button.getAttribute('data-tab'),
+    on: (button.className || '').split(/\s+/).includes('on'),
+    selected: button.getAttribute('aria-selected'),
+    label: (find(button, 'sidepanel-label') || {}).textContent || null,
+    count: (find(button, 'sidepanel-count') || {}).textContent || null,
+    countClass: (find(button, 'sidepanel-count') || {}).className || '',
+    title: button.getAttribute('title'),
+    aria: button.getAttribute('aria-label'),
+  }));
+}
+
+function paneState(panel) {
+  return allPanes(panel).map((pane) => ({
+    name: pane.getAttribute('data-pane'),
+    hidden: pane.hidden,
+  }));
+}
+
+// ---- structure and default tab
+await run('defaults', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  return {
+    hasPanel: Boolean(panel),
+    tabs: tabState(panel),
+    panes: paneState(panel),
+    rail: (panel.className || '').split(/\s+/).includes('rail'),
+    host: container.className,
+    linksEdit: Boolean(find(panel, 'links-edit')),
+    outgoing: Boolean(sectionNode(panel, 'Links')),
+    checksBlock: Boolean(sectionNode(panel, 'Checks')),
+    diagnosticsBlock: Boolean(sectionNode(panel, 'Diagnostics')),
+    coverageBlock: Boolean(sectionNode(panel, 'Coverage')),
+    openPreview: Boolean(find(panel, 'open-preview')),
+    frame: Boolean(find(panel, 'preview-frame')),
+    toggle: (() => {
+      const button = find(panel, 'sidepanel-toggle');
+      return button ? {
+        title: button.getAttribute('title'),
+        aria: button.getAttribute('aria-label'),
+        expanded: button.getAttribute('aria-expanded'),
+        icon: Boolean(button.querySelector('svg')),
+      } : null;
+    })(),
+  };
+});
+
+// ---- tab switching and persistence across a reload
+await run('switching', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  attrValue(panel, 'data-tab', 'checks').click();
+  const afterClick = { tabs: tabState(panel), panes: paneState(panel) };
+  const stored = globalThis.localStorage.getItem('refdes.sidepanel.tab');
+  // a reload: a new host, the same browser storage
+  const reloaded = await freshItem('REQ-001');
+  const panel2 = find(reloaded, 'sidepanel');
+  return {
+    afterClick,
+    stored,
+    reloadTabs: tabState(panel2),
+    reloadPanes: paneState(panel2),
+  };
+});
+
+// ---- collapse/expand, rail click, and persistence
+await run('collapse', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  const toggle = find(panel, 'sidepanel-toggle');
+  toggle.click();
+  const collapsed = {
+    rail: (panel.className || '').split(/\s+/).includes('rail'),
+    host: container.className,
+    title: toggle.getAttribute('title'),
+    aria: toggle.getAttribute('aria-label'),
+    expanded: toggle.getAttribute('aria-expanded'),
+    stored: globalThis.localStorage.getItem('refdes.sidepanel.collapsed'),
+  };
+  // clicking a rail icon opens the panel on that tab
+  attrValue(panel, 'data-tab', 'coverage').click();
+  const opened = {
+    rail: (panel.className || '').split(/\s+/).includes('rail'),
+    host: container.className,
+    tabs: tabState(panel),
+    panes: paneState(panel),
+    stored: globalThis.localStorage.getItem('refdes.sidepanel.collapsed'),
+    title: toggle.getAttribute('title'),
+  };
+  // collapse again, then a reload keeps the rail
+  toggle.click();
+  const reloaded = await freshItem('REQ-001');
+  const panel2 = find(reloaded, 'sidepanel');
+  return {
+    collapsed,
+    opened,
+    reloadRail: (panel2.className || '').split(/\s+/).includes('rail'),
+    reloadHost: reloaded.className,
+  };
+});
+
+// ---- below 1200 px the fresh page starts as a rail; an expand lasts the page
+await run('narrow', async () => {
+  globalThis.innerWidth = 1100;
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  const started = {
+    rail: (panel.className || '').split(/\s+/).includes('rail'),
+    host: container.className,
+  };
+  attrValue(panel, 'data-tab', 'coverage').click(); // a rail icon opens it
+  const expanded = {
+    rail: (panel.className || '').split(/\s+/).includes('rail'),
+    tabs: tabState(panel),
+  };
+  await renderItem(container, 'REQ-001'); // a revision re-render, same page
+  await tick(30);
+  const panel2 = find(container, 'sidepanel');
+  const rerendered = {
+    rail: (panel2.className || '').split(/\s+/).includes('rail'),
+    tabs: tabState(panel2),
+  };
+  const reloaded = await freshItem('REQ-001'); // the same narrow width, a reload
+  const panel3 = find(reloaded, 'sidepanel');
+  return {
+    started,
+    expanded,
+    rerendered,
+    reloadRail: (panel3.className || '').split(/\s+/).includes('rail'),
+  };
+});
+
+// ---- the preview iframe is lazy
+await run('lazyPreview', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  const before = Boolean(find(panel, 'preview-frame'));
+  attrValue(panel, 'data-tab', 'preview').click();
+  const frame = find(panel, 'preview-frame');
+  const after = frame ? { src: frame.src, title: frame.getAttribute('title') } : null;
+  attrValue(panel, 'data-tab', 'coverage').click();
+  attrValue(panel, 'data-tab', 'preview').click();
+  return {
+    before,
+    after,
+    frames: panel.querySelectorAll('.preview-frame').length,
+    openHref: (find(panel, 'open-preview') || {}).href || null,
+  };
+});
+
+await run('lazyPreviewCollapsed', async () => {
+  globalThis.localStorage.setItem('refdes.sidepanel.tab', 'preview');
+  globalThis.localStorage.setItem('refdes.sidepanel.collapsed', '1');
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  const collapsed = {
+    rail: (panel.className || '').split(/\s+/).includes('rail'),
+    frame: Boolean(find(panel, 'preview-frame')),
+  };
+  find(panel, 'sidepanel-toggle').click(); // expand
+  return {
+    collapsed,
+    framesAfterExpand: panel.querySelectorAll('.preview-frame').length,
+    openHref: (find(panel, 'open-preview') || {}).href || null,
+  };
+});
+
+// ---- a re-render keeps the open tab, rail state, scroll and picker focus
+await run('rerender', async () => {
+  const container = await freshItem('REQ-001');
+  let panel = find(container, 'sidepanel');
+  attrValue(panel, 'data-tab', 'coverage').click();
+  const scroller = attrValue(panel, 'data-scroll-key', 'sidepanel-body');
+  scroller.scrollTop = 123;
+  await renderItem(container, 'REQ-001');
+  await tick(30);
+  panel = find(container, 'sidepanel');
+  const otherTab = {
+    tabs: tabState(panel),
+    scrollTop: attrValue(panel, 'data-scroll-key', 'sidepanel-body').scrollTop,
+  };
+  // focus in the link pickers survives too
+  attrValue(panel, 'data-tab', 'links').click();
+  const filter = find(panel, 'link-filter');
+  filter.focus();
+  const key = filter.getAttribute('data-edit-key');
+  await renderItem(container, 'REQ-001');
+  await tick(30);
+  panel = find(container, 'sidepanel');
+  return {
+    otherTab,
+    key,
+    tabsAfterFocus: tabState(panel),
+    focusKey: document.activeElement ? document.activeElement.getAttribute('data-edit-key') : null,
+    scrollAfterFocus: attrValue(panel, 'data-scroll-key', 'sidepanel-body').scrollTop,
+  };
+});
+
+// ---- read-only items keep every block in the tabs
+await run('readOnly', async () => {
+  const container = await freshItem('LOG-001');
+  const panel = find(container, 'sidepanel');
+  return {
+    tabs: tabState(panel).map((tab) => tab.label),
+    panes: paneState(panel),
+    linksEdit: Boolean(find(panel, 'links-edit')),
+    outgoing: (sectionNode(panel, 'Links') || {}).textContent || null,
+    coverage: (sectionNode(panel, 'Coverage') || {}).textContent || null,
+    checks: (sectionNode(panel, 'Checks') || {}).textContent || null,
+    diagnostics: (sectionNode(panel, 'Diagnostics') || {}).textContent || null,
+    openPreview: Boolean(find(panel, 'open-preview')),
+  };
+});
+
+// ---- a link add inside the Links tab still reaches the one Save bar
+await run('linkSave', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  const linksPane = allPanes(panel).find((pane) => pane.getAttribute('data-pane') === 'links');
+  const add = findAll(panel, 'link-add').find((button) => !button.disabled);
+  const inLinks = Boolean(linksPane.querySelector('.link-add'));
+  if (!add) throw new Error('no enabled link add button rendered inside the panel');
+  add.click();
+  await tick(5);
+  const beforeSave = {
+    text: (find(find(container, 'savebar'), 'edit-status') || {}).textContent || null,
+    hidden: find(container, 'savebar').hidden,
+    inLinks,
+    posts: posts.length,
+  };
+  find(container, 'save').click();
+  await tick(80);
+  return {
+    beforeSave,
+    ops: posts.map((one) => (one ? one.op : null)),
+    dirty: drafts.isDirty(drafts.getDraft('REQ-001')),
+  };
+});
+
+console.log(JSON.stringify(results));
+"""
+
+
+_NODE_RESULT = None
+
+
+def _run_harness():
+    global _NODE_RESULT
+    if _NODE_RESULT is not None:
+        return _NODE_RESULT
+    script = HARNESS.replace("__STATIC__", json.dumps(STATIC.replace(os.sep, "/")))
+    proc = subprocess.run(
+        [NODE, "--input-type=module", "-e", script],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=NODE_TIMEOUT_S,
+        check=False,
+    )
+    assert proc.returncode == 0, f"node harness failed:\n{proc.stderr}"
+    _NODE_RESULT = json.loads(proc.stdout.strip().splitlines()[-1])
+    return _NODE_RESULT
+
+
+def _scenario(name):
+    result = _run_harness()[name]
+    assert "error" not in result, f"scenario {name!r} failed:\n{result.get('error')}"
+    return result
+
+
+skip = pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
+
+
+@skip
+def test_the_panel_has_the_four_tabs_and_opens_on_links():
+    r = _scenario("defaults")
+    assert r["hasPanel"] is True
+    assert [tab["label"] for tab in r["tabs"]] == ["Links", "Checks", "Coverage", "Preview"]
+    assert [tab["tab"] for tab in r["tabs"] if tab["on"]] == ["links"]
+    assert {pane["name"]: pane["hidden"] for pane in r["panes"]} == {
+        "links": False, "checks": True, "coverage": True, "preview": True,
+    }
+    assert r["rail"] is False
+    assert "sidepanel-host" in r["host"].split()
+    assert "sidepanel-railed" not in r["host"].split()
+    # every block still renders, now inside the panel
+    assert r["linksEdit"] is True
+    assert r["outgoing"] is True
+    assert r["checksBlock"] is True
+    assert r["diagnosticsBlock"] is True
+    assert r["coverageBlock"] is True
+    assert r["openPreview"] is True
+    # the preview iframe is built only when its tab is shown
+    assert r["frame"] is False
+    assert r["toggle"]["title"] == "Collapse the panel"
+    assert r["toggle"]["aria"] == "Collapse the panel"
+    assert r["toggle"]["expanded"] == "true"
+    assert r["toggle"]["icon"] is True
+
+
+@skip
+def test_the_checks_label_counts_only_failing_checks():
+    r = _scenario("defaults")
+    checks = next(tab for tab in r["tabs"] if tab["tab"] == "checks")
+    # one ok:false check; the ok:null check and the check_violation diagnostic
+    # (which duplicates that failing check) are not counted twice.
+    assert checks["count"] == "1", checks
+    assert "bad" in checks["countClass"].split()
+    links = next(tab for tab in r["tabs"] if tab["tab"] == "links")
+    assert links["count"] == "3", links
+    assert "bad" not in links["countClass"].split()
+
+
+@skip
+def test_switching_tabs_persists_the_open_tab_across_a_reload():
+    r = _scenario("switching")
+    on = [tab["tab"] for tab in r["afterClick"]["tabs"] if tab["on"]]
+    assert on == ["checks"]
+    hidden = {pane["name"]: pane["hidden"] for pane in r["afterClick"]["panes"]}
+    assert hidden["checks"] is False and hidden["links"] is True
+    assert r["stored"] == "checks"
+    assert [tab["tab"] for tab in r["reloadTabs"] if tab["on"]] == ["checks"]
+    assert {pane["name"]: pane["hidden"] for pane in r["reloadPanes"]}["checks"] is False
+
+
+@skip
+def test_collapse_expand_and_rail_icons_persist():
+    r = _scenario("collapse")
+    assert r["collapsed"]["rail"] is True
+    assert "sidepanel-railed" in r["collapsed"]["host"].split()
+    assert r["collapsed"]["title"] == "Expand the panel"
+    assert r["collapsed"]["aria"] == "Expand the panel"
+    assert r["collapsed"]["expanded"] == "false"
+    assert r["collapsed"]["stored"] == "1"
+    # a rail icon opens the panel on its tab
+    assert r["opened"]["rail"] is False
+    assert "sidepanel-railed" not in r["opened"]["host"].split()
+    assert [tab["tab"] for tab in r["opened"]["tabs"] if tab["on"]] == ["coverage"]
+    assert {pane["name"]: pane["hidden"] for pane in r["opened"]["panes"]}["coverage"] is False
+    assert r["opened"]["stored"] == "0"
+    assert r["opened"]["title"] == "Collapse the panel"
+    # collapsed again, then a reload starts as a rail
+    assert r["reloadRail"] is True
+    assert "sidepanel-railed" in r["reloadHost"].split()
+
+
+@skip
+def test_below_1200px_starts_as_a_rail_and_an_expand_lasts_the_page():
+    r = _scenario("narrow")
+    assert r["started"]["rail"] is True
+    assert "sidepanel-railed" in r["started"]["host"].split()
+    assert r["expanded"]["rail"] is False
+    assert [tab["tab"] for tab in r["expanded"]["tabs"] if tab["on"]] == ["coverage"]
+    # a revision re-render is still the same page: the expand wins
+    assert r["rerendered"]["rail"] is False
+    assert [tab["tab"] for tab in r["rerendered"]["tabs"] if tab["on"]] == ["coverage"]
+    # a reload at the narrow width goes back to the rail
+    assert r["reloadRail"] is True
+
+
+@skip
+def test_the_preview_iframe_is_lazy():
+    r = _scenario("lazyPreview")
+    assert r["before"] is False
+    assert r["after"] is not None
+    assert r["after"]["src"] == "/preview/items%2Freq-001.html", r["after"]
+    assert r["after"]["title"] == "Rendered preview of this item"
+    assert r["frames"] == 1
+    assert r["openHref"] == "/preview/items%2Freq-001.html"
+
+
+@skip
+def test_a_collapsed_panel_does_not_load_the_preview_until_expanded():
+    r = _scenario("lazyPreviewCollapsed")
+    assert r["collapsed"]["rail"] is True
+    assert r["collapsed"]["frame"] is False
+    assert r["framesAfterExpand"] == 1
+    assert r["openHref"] == "/preview/items%2Freq-001.html"
+
+
+@skip
+def test_a_rerender_keeps_the_tab_rail_scroll_and_picker_focus():
+    r = _scenario("rerender")
+    assert [tab["tab"] for tab in r["otherTab"]["tabs"] if tab["on"]] == ["coverage"]
+    assert r["otherTab"]["scrollTop"] == 123
+    assert r["key"] == "sidepanel:link-filter:0"
+    assert [tab["tab"] for tab in r["tabsAfterFocus"] if tab["on"]] == ["links"]
+    assert r["focusKey"] == "sidepanel:link-filter:0"
+    assert r["scrollAfterFocus"] == 123
+
+
+@skip
+def test_read_only_items_keep_every_block_in_the_tabs():
+    r = _scenario("readOnly")
+    assert r["tabs"] == ["Links", "Checks", "Coverage", "Preview"]
+    assert r["linksEdit"] is False
+    assert "Outgoing" in r["outgoing"] and "Incoming" in r["outgoing"]
+    assert "not coverable" in r["coverage"]
+    assert "Checks" in r["checks"]
+    assert "Diagnostics" in r["diagnostics"]
+    assert r["openPreview"] is True
+
+
+@skip
+def test_a_link_add_in_the_tab_reaches_the_save_bar_and_saves():
+    r = _scenario("linkSave")
+    assert r["beforeSave"]["inLinks"] is True
+    assert r["beforeSave"]["hidden"] is False
+    assert r["beforeSave"]["text"] == "Unsaved: 1 link change"
+    assert r["beforeSave"]["posts"] == 0
+    assert "add_link" in r["ops"], r["ops"]
+    assert r["dirty"] is False
+
+
+def test_the_sidepanel_stylesheet_is_linked_after_style():
+    with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as fh:
+        html = fh.read()
+    assert html.index("/edit/static/style.css") < html.index("/edit/static/sidepanel.css")
+
+
+def test_the_item_view_builds_the_panel_and_homes_it_off_an_item():
+    with open(os.path.join(STATIC, "item.js"), encoding="utf-8") as fh:
+        item = fh.read()
+    with open(os.path.join(STATIC, "app.js"), encoding="utf-8") as fh:
+        app = fh.read()
+    assert "from './sidepanel.js'" in item
+    assert "createSidePanel(container, item" in item
+    assert app.count("homeSidePanel(detailPane)") >= 2

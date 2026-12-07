@@ -1,19 +1,17 @@
-"""The editable link pickers sit directly under the field table, above the
-body -- not at the bottom of the Edit block.
+"""The editable link pickers moved from above the body into the side panel's
+Links tab (W4a; they were mounted between the field table and the body by an
+earlier slice).
 
-The link picker used to be appended inside editor.js's Edit section (after the
-Save/Discard bar and the messages), so adding a relation meant scrolling past
-the whole body first. The item view now mounts ``editor.linksSection`` between
-the field table and the Body section (item.js), the same way it mounts the
-image/source pickers and the live-calc panel. Behaviour is unchanged: the
-section is still built by links.js, still a draft op covered by the one Save,
-and a read-only item still renders no section at all.
+docs/design/editor-compact-layout.md D8 replaces everything that used to sit
+below the body with the docked side panel, and D9 puts the link editor in its
+Links tab. The item view now passes ``editor.linksSection`` to
+``sidepanel.js`` instead of appending it directly, so the picker is inside the
+panel's Links pane -- after the body in document order -- and a read-only item
+still renders no picker at all.
 
 Same posture as test_editor_font_setting.py: no browser, the REAL served
-modules under node -- item.js's renderItem over editor.js/links.js and the
-real drafts.js -- with a small DOM stub. Red before the change: links-edit was
-inside editor.node (after the body and the Save bar); green after: its top-level
-index sits between the fields table and the Body section.
+modules under node -- item.js's renderItem over editor.js/links.js/sidepanel.js
+and the real drafts.js -- with a small DOM stub.
 """
 
 from __future__ import annotations
@@ -257,6 +255,16 @@ function topLevelIndex(container, node) {
   return cursor ? container.children.indexOf(cursor) : -1;
 }
 
+// Whether an ancestor between `node` and `container` carries `cls`.
+function insideClass(node, container, cls) {
+  let cursor = node;
+  while (cursor && cursor !== container) {
+    if ((cursor.className || '').split(/\s+/).includes(cls)) return true;
+    cursor = cursor.parentNode;
+  }
+  return false;
+}
+
 const results = {};
 
 {
@@ -274,6 +282,7 @@ const results = {};
     tableIndex: table ? topLevelIndex(container, table) : -1,
     linksIndex: links ? topLevelIndex(container, links) : -1,
     bodyIndex: area ? topLevelIndex(container, area) : -1,
+    inPanel: links ? insideClass(links, container, 'sidepanel-pane') : false,
     // the Edit block's Save bar still exists, just no longer around the picker
     saveInBody: find(container, 'save') ? topLevelIndex(container, find(container, 'save')) : -1,
   };
@@ -295,7 +304,7 @@ console.log(JSON.stringify(results));
 
 
 @pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
-def test_the_link_pickers_sit_between_the_field_table_and_the_body():
+def test_the_link_pickers_live_in_the_side_panels_links_tab():
     script = HARNESS.replace("__STATIC__", json.dumps(STATIC.replace(os.sep, "/")))
     proc = subprocess.run(
         [NODE, "--input-type=module", "-e", script],
@@ -311,13 +320,13 @@ def test_the_link_pickers_sit_between_the_field_table_and_the_body():
     page = results["editable"]
     assert page["hasTable"] and page["hasLinks"] and page["hasBody"], page
     assert page["linksHeading"] == "Links"
-    assert page["tableIndex"] < page["linksIndex"], (
-        "the editable link pickers render above the field table instead of under it"
+    assert page["inPanel"] is True, (
+        "the editable link pickers are not inside the side panel's Links tab: "
+        f"linksIndex={page['linksIndex']} bodyIndex={page['bodyIndex']}"
     )
-    assert page["linksIndex"] < page["bodyIndex"], (
-        "the editable link pickers still render below the body (the old Edit-block "
-        f"position): table={page['tableIndex']} links={page['linksIndex']} "
-        f"body={page['bodyIndex']}"
+    assert page["bodyIndex"] < page["linksIndex"], (
+        "the side panel must follow the body it now sits beside: "
+        f"body={page['bodyIndex']} panel={page['linksIndex']}"
     )
 
     read_only = results["readOnly"]
