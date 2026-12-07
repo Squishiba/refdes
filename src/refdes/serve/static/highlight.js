@@ -22,6 +22,7 @@ const KNOWN_LIMIT = 5000;
 let knownIds = null;
 let knownFetch = null;
 let knownSeq = 0;
+let knownStale = false; // a rebuild landed; the next mount must refetch
 const layers = new Set();
 
 // A reference is known when its id, its display half or its composite key is
@@ -41,6 +42,7 @@ function renderLayers() {
 
 export function setKnownIds(ids) {
   knownSeq += 1; // a response already in flight must not overwrite this
+  knownStale = false;
   knownIds = new Set();
   for (const id of ids || []) {
     const text = id == null ? '' : String(id).trim();
@@ -74,8 +76,12 @@ function applyKnownIds(payload) {
 // `force` is the rebuild path: fetch again even though a set is loaded. The
 // old set stays until the response lands, so no reference flashes red, and a
 // stale response is ignored when a newer request has started (`knownSeq`).
+// A rebuild with no body mounted marks the set stale instead, so the next
+// mount fetches rather than reusing ids from before the rebuild.
 function loadKnownIds(force = false) {
+  if (knownStale) force = true;
   if (!force && (knownIds || knownFetch)) return knownFetch;
+  knownStale = false;
   const seq = ++knownSeq;
   knownFetch = api(`/api/items?limit=${KNOWN_LIMIT}`)
     .then((payload) => { if (seq === knownSeq) applyKnownIds(payload); })
@@ -84,10 +90,12 @@ function loadKnownIds(force = false) {
   return knownFetch;
 }
 
-// A rebuild can mint an item, which is an id-set change: refetch, so a
-// reference to the new item turns blue without a page reload.
+// A rebuild can mint an item, which is an id-set change: refetch (now if a
+// body is open, else on the next mount), so a reference to the new item turns
+// blue without a page reload.
 if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('refdes:rebuilt', () => {
+    knownStale = true;
     if (layers.size) loadKnownIds(true);
   });
 }

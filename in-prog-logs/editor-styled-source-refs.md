@@ -79,10 +79,19 @@ truncated page (`items.length < payload.total`) now sets no id set, so nothing
 is painted red. Docs and the changelog now say plainly that this is a second
 `/api/items?limit=5000` request (the list itself asks for 500).
 
+A second review round found the rebuild-when-no-body-is-mounted hole: the
+listener only fetched when `layers.size`, so creating an item with the item
+view closed left the set stale and the next mount reused it. The listener now
+marks the set stale on every rebuild and the next mount forces the fetch
+(immediately if a body is open). Tests also pin each composite half alone,
+`#field`/`|label`/unknown-with-fragment variants, the handle half, a zero
+fetch ceiling across input events, and refs.css after highlight.css.
+
 `tests/test_editor_styled_refs_ids.py` pins the fetch lifecycle with a fresh
-module per case: not-loaded, success, truncated, rebuild, out-of-order,
-malformed-retry and network-retry. The rebuild case was shown red against the
-old listener (`NEW-2` stayed red after the rebuild) and green after the fix.
+module per case: not-loaded, success, truncated, rebuild, rebuild-with-no-
+layer, out-of-order, malformed-retry and network-retry. Both rebuild cases
+were shown red against the old listener (`NEW-2` stayed red) and green after
+the fix.
 
 Chromium: with the page open on REQ-001, `[[REQ-009]]` was red; writing a new
 REQ-009 item file on disk made the serve rebuild and the ref turn blue with

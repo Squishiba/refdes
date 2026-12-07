@@ -201,10 +201,39 @@ await (async () => {
 await (async () => {
   const { mod } = await fresh();
   itemsQueue = [{ items: [{ id: 'NEW-1', handle: 'h1', key: 'k1' }], total: 1 }];
-  const area = areaWith('[[NEW-1]] [[NOPE-1]] [[k1]]');
+  const area = areaWith('[[NEW-1]] [[NOPE-1]] [[k1]] [[h1]]');
   mod.mountHighlight(area);
   await flush();
   results.success = badTexts(innerOf(area));
+  // Several input events redraw the copy but must not re-query the id list.
+  const callsBefore = itemCalls;
+  for (let k = 0; k < 5; k += 1) {
+    area.value += ' more';
+    area.dispatch('input');
+  }
+  await flush();
+  results.inputFetches = itemCalls - callsBefore;
+})();
+
+// -- each half of a composite on its own: display known/key unknown and the
+//    other way round (the full set in `success` holds both halves)
+await (async () => {
+  const { mod } = await fresh();
+  itemsQueue = [{ items: [{ id: 'DISP-1' }, { key: 'KEY-ONLY' }], total: 2 }];
+  const area = areaWith('[[DISP-1@no-key]] [[NO-DISP@KEY-ONLY]] [[NOPE-1@NO-KEY]]');
+  mod.mountHighlight(area);
+  await flush();
+  results.compositeHalves = badTexts(innerOf(area));
+})();
+
+// -- server reference syntax variants: #field and |label stay resolvable
+await (async () => {
+  const { mod } = await fresh();
+  itemsQueue = [{ items: [{ id: 'NEW-1' }], total: 1 }];
+  const area = areaWith('[[NEW-1#title]] [[NEW-1|label]] [[NOPE-1#x]]');
+  mod.mountHighlight(area);
+  await flush();
+  results.variants = badTexts(innerOf(area));
 })();
 
 // -- truncated: cannot prove what is missing, so nothing is red
@@ -231,6 +260,25 @@ await (async () => {
   results.rebuildDuring = badTexts(innerOf(area)); // old set kept: still red, no flash
   await flush();
   results.rebuildAfter = badTexts(innerOf(area)); // NEW-2 now blue
+})();
+
+// -- a rebuild with no body mounted: the set is stale, so the next mount
+//    refetches instead of reusing ids from before the rebuild
+await (async () => {
+  const { mod, win } = await fresh();
+  itemsQueue = [{ items: [{ id: 'NEW-1' }], total: 1 }];
+  const first = areaWith('[[NEW-1]]');
+  mod.mountHighlight(first);
+  await flush();
+  first._refdesHighlight.detach();           // no body mounted now
+  itemsQueue = [{ items: [{ id: 'NEW-1' }, { id: 'NEW-2' }], total: 2 }];
+  win.dispatchEvent({ type: 'refdes:rebuilt' });
+  await flush();
+  const second = areaWith('[[NEW-1]] [[NEW-2]]');
+  mod.mountHighlight(second);
+  results.noLayerMountBefore = badTexts(innerOf(second)); // old set until it lands
+  await flush();
+  results.noLayerMountAfter = badTexts(innerOf(second));
 })();
 
 // -- out of order: an older response resolving last must not win
@@ -319,7 +367,20 @@ def test_the_id_set_fetch_lifecycle(tmp_path):
     )
 
     assert results["success"] == ["NOPE-1"], (
-        "a full response makes only the absent id red: " + repr(results["success"])
+        "a full response makes only the absent id red (id, key and handle all "
+        "count as known): " + repr(results["success"])
+    )
+    assert results["inputFetches"] == 0, (
+        "typing must redraw the copy but never re-query the id list: "
+        + repr(results["inputFetches"])
+    )
+    assert results["compositeHalves"] == ["NOPE-1@NO-KEY"], (
+        "a composite resolves by its display half or its key half alone: "
+        + repr(results["compositeHalves"])
+    )
+    assert results["variants"] == ["NOPE-1#x"], (
+        "a #field or |label reference resolves by its id: "
+        + repr(results["variants"])
     )
     assert results["truncated"] == [], (
         "a truncated page cannot prove an id is absent, so nothing is red: "
@@ -333,6 +394,13 @@ def test_the_id_set_fetch_lifecycle(tmp_path):
     assert results["rebuildAfter"] == [], (
         "a rebuild must turn the newly created item's reference blue: "
         + repr(results["rebuildAfter"])
+    )
+
+    assert results["noLayerMountBefore"] == ["NEW-2"], results["noLayerMountBefore"]
+    assert results["noLayerMountAfter"] == [], (
+        "a rebuild while no body is mounted must mark the set stale, so the "
+        "next mount refetches instead of painting the new id red: "
+        + repr(results["noLayerMountAfter"])
     )
 
     assert results["outOfOrderAfterNew"] == ["NEW-3"], results["outOfOrderAfterNew"]

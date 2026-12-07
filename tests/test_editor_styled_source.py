@@ -1,4 +1,4 @@
-"""Styled source behind the body textarea (design D11, slice W7a).
+"""Styled source behind the body textarea (design D11, slices W7a and W7b).
 
 Same posture as the other served-editor harnesses: the REAL modules under
 node with a small DOM stub, no browser. Three layers are covered:
@@ -534,7 +534,7 @@ def test_styled_source_tokeniser_and_layer(tmp_path):
     assert tok("> ") and "hl-qmk" in tok("> ")[0]["cls"].split(), "a quote marker is blue"
     strong = tok("strong")
     assert strong and "hl-bold" in strong[0]["cls"].split() and "hl-quote" in strong[0]["cls"].split(), (
-        "quote text is italic and keeps inline styling: " + repr(strong)
+        "quote text carries the quote class and keeps inline styling: " + repr(strong)
     )
     fenced = tok("const x = [[NOPE-1]]; **not bold**")
     assert fenced and fenced[0]["cls"] == "hl-codeblk", (
@@ -594,6 +594,9 @@ def test_the_styled_source_is_wired_into_the_body_only():
     assert html.index('href="/edit/static/highlight.css"') > html.index('href="/edit/static/style.css"')
     assert 'href="/edit/static/refs.css"' in html
     assert html.index('href="/edit/static/refs.css"') > html.index('href="/edit/static/style.css"')
+    assert html.index('href="/edit/static/refs.css"') > html.index('href="/edit/static/highlight.css"'), (
+        "refs.css paints the W7b classes and must load after highlight.css"
+    )
 
     with open(os.path.join(STATIC, "live-calc.js"), encoding="utf-8") as fh:
         calc = fh.read()
