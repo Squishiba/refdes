@@ -322,12 +322,13 @@ export async function renderItem(container, handle) {
   container.appendChild(body);
   container.appendChild(editor.node);
 
-  // D8: everything that used to sit below the body moves into the side
-  // panel's tabs. The pickers are still links.js's (W5 replaces them); the
-  // link lists, coverage, checks and diagnostics are the same blocks. The
-  // preview iframe is built lazily by the factory when its tab is first shown,
-  // so a hidden panel never loads the preview page. The live calc column stays
-  // beside the textarea (W6).
+  // D8/D9: everything that used to sit below the body moves into the side
+  // panel's tabs. An editable item's Links tab is the W5 editor (outgoing
+  // rows and incoming links); a read-only item keeps the plain outgoing and
+  // incoming lists, since it has no editable verbs. The link lists, coverage,
+  // checks and diagnostics are the same blocks. The preview iframe is built
+  // lazily by the factory when its tab is first shown, so a hidden panel never
+  // loads the preview page. The live calc column stays beside the textarea (W6).
   const links = section('Links');
   links.appendChild(el('h3', null, 'Outgoing'));
   links.appendChild(linkList(item.links.outgoing));
@@ -342,7 +343,7 @@ export async function renderItem(container, handle) {
   open.target = '_blank';
   open.rel = 'noopener';
   const panel = createSidePanel(container, item, {
-    links: [editor.linksSection, links],
+    links: editor.linksSection ? [editor.linksSection] : [links],
     checks: [checksBlock(item.checks), diagnosticsBlock(item.diagnostics)],
     coverage: [coverageBlock(item.coverage)],
     openPreview: open,

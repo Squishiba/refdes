@@ -371,7 +371,10 @@ await run('defaults', async () => {
     rail: (panel.className || '').split(/\s+/).includes('rail'),
     host: container.className,
     linksEdit: Boolean(find(panel, 'links-edit')),
-    outgoing: Boolean(sectionNode(panel, 'Links')),
+    // W5: an editable item's Links tab is the D9 editor, not the old
+    // detail-block list; it has an Outgoing group heading and an Incoming one.
+    outgoing: findAll(panel, 'link-group-head').some((n) => n.textContent === 'Outgoing'),
+    incoming: findAll(panel, 'link-group-head').some((n) => n.textContent === 'Incoming'),
     checksBlock: Boolean(sectionNode(panel, 'Checks')),
     diagnosticsBlock: Boolean(sectionNode(panel, 'Diagnostics')),
     coverageBlock: Boolean(sectionNode(panel, 'Coverage')),
@@ -523,9 +526,9 @@ await run('rerender', async () => {
     tabs: tabState(panel),
     scrollTop: attrValue(panel, 'data-scroll-key', 'sidepanel-body').scrollTop,
   };
-  // focus in the link pickers survives too
+  // focus in the link editor's type-ahead survives too
   attrValue(panel, 'data-tab', 'links').click();
-  const filter = find(panel, 'link-filter');
+  const filter = find(panel, 'link-search');
   filter.focus();
   const key = filter.getAttribute('data-edit-key');
   await renderItem(container, 'REQ-001');
@@ -561,10 +564,18 @@ await run('linkSave', async () => {
   const container = await freshItem('REQ-001');
   const panel = find(container, 'sidepanel');
   const linksPane = allPanes(panel).find((pane) => pane.getAttribute('data-pane') === 'links');
-  const add = findAll(panel, 'link-add').find((button) => !button.disabled);
-  const inLinks = Boolean(linksPane.querySelector('.link-add'));
-  if (!add) throw new Error('no enabled link add button rendered inside the panel');
+  const add = find(panel, 'link-add-btn');
+  const inLinks = Boolean(linksPane.querySelector('.link-add-btn'));
+  if (!add) throw new Error('no link add button rendered inside the panel');
   add.click();
+  const search = find(panel, 'link-search');
+  search.value = 'BND-002';
+  search.fire('input');
+  const pick = findAll(panel, 'link-option').find(
+    (option) => !(option.className || '').split(/\s+/).includes('dim')
+  );
+  if (!pick) throw new Error('no pickable link option rendered inside the panel');
+  pick.click();
   await tick(5);
   const beforeSave = {
     text: (find(find(container, 'savebar'), 'edit-status') || {}).textContent || null,
@@ -727,9 +738,9 @@ def test_a_rerender_keeps_the_tab_rail_scroll_and_picker_focus():
     r = _scenario("rerender")
     assert [tab["tab"] for tab in r["otherTab"]["tabs"] if tab["on"]] == ["coverage"]
     assert r["otherTab"]["scrollTop"] == 123
-    assert r["key"] == "sidepanel:link-filter:0"
+    assert r["key"] == "link-search:governs"
     assert [tab["tab"] for tab in r["tabsAfterFocus"] if tab["on"]] == ["links"]
-    assert r["focusKey"] == "sidepanel:link-filter:0"
+    assert r["focusKey"] == "link-search:governs"
     assert r["scrollAfterFocus"] == 123
 
 

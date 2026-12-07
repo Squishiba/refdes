@@ -95,7 +95,10 @@ class FakeNode {
   removeEventListener(type, fn) {
     this.listeners[type] = (this.listeners[type] || []).filter((f) => f !== fn);
   }
-  click() { for (const fn of this.listeners.click || []) fn({}); }
+  fire(type, event = {}) {
+    for (const fn of this.listeners[type] || []) fn(Object.assign({ type, target: this }, event));
+  }
+  click() { this.fire('click'); }
   setSelectionRange() {}
   focus() {}
   select() {}
@@ -209,9 +212,15 @@ function editorFor(handle) {
 
 // the candidate add button whose row labels this target
 function candidateAdd(editor, label) {
-  return findAll(editor.linksSection, 'link-add').find((b) =>
-    (b._parent.textContent || '').startsWith(label)
+  find(editor.linksSection, 'link-add-btn').click();
+  const input = find(editor.linksSection, 'link-search');
+  input.value = label;
+  input.fire('input');
+  const option = findAll(editor.linksSection, 'link-option').find(
+    (row) => (find(row, 'link-opt-id') || {}).textContent === label
   );
+  if (!option) throw new Error(`no pickable candidate ${label}`);
+  return option;
 }
 
 const results = {};
