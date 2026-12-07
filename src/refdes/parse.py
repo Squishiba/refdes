@@ -998,7 +998,7 @@ def _reject_scalar_collection(
         return
     if fspec.type not in NON_SCALAR_FIELD_TYPES:
         return
-    preview = repr(value)
+    preview = dates_mod.describe_value(value)
     if len(preview) > 60:
         preview = preview[:57] + "..."
     # Say the comma part only when there is one: for `tags: power` a substring

@@ -152,10 +152,22 @@ def test_citation_page_names_the_value_as_written(tmp_path):
 def test_list_entry_names_the_value_as_written(tmp_path):
     project = _build(
         tmp_path,
-        f"items:\n  - id: NOTE-001\n    type: note\n    title: t\n    tags: [{DATE}]\n"
+        f"items:\n  - id: NOTE-001\n    type: note\n    title: t\n    tags: [{DATE}]\n",
     )
     _assert_shows_plain(project, "is not a string")
     assert any(f"tags[0]: {DATE} is not a string" in m for m in _messages(project))
+
+
+def test_scalar_in_a_list_field_names_the_value_as_written(tmp_path):
+    project = _build(
+        tmp_path,
+        f"items:\n  - id: NOTE-001\n    type: note\n    title: t\n    tags: {DATE}\n",
+    )
+    _assert_shows_plain(project, "is a list field, but it was given")
+    assert any(
+        f"tags' is a list field, but it was given a date {DATE}" in m
+        for m in _messages(project)
+    )
 
 
 # -------------------------------------------------------------------- parse.load_items

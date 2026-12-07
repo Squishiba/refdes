@@ -30,7 +30,10 @@ Sites changed (all reproduce with the scratch projects):
 - `build.py` (validate_items): enum value, date value, `options:` entry,
   `tasks:` entry, task `state:`, citation `page:`, `list:` entry.
 - `parse.py`: link-target list entry, section type conflict, `on_change:`
-  `mode:`, `on_change fields.<f>:`, unknown `type:`.
+  `mode:`, `on_change fields.<f>:`, unknown `type:`, and the
+  scalar-into-a-collection-field preview (`tags: 2026-01-05` →
+  `it was given a date 2026-01-05`, the 60-char truncation kept). The last
+  one was the single miss in the first pass, found in review.
 - `status_links.py`: the single and the listed `supersedes:`/`selects:`
   status warnings.
 - `citations.py`: lockfile record `sha256:`, `fetched:`, `kept_copy:`,
