@@ -138,48 +138,61 @@ function linkList(links) {
 // links" in place, so a long list never reflows the header. Pending link
 // ops are made in the panel, where the line is hidden, so the line reads
 // the server's links.
-function linkSummary(container, item) {
+function linkSummary(container, item, handle) {
   const line = el('div', 'link-summary');
-  const groups = el('div', 'link-sum-groups');
-  const outgoing = (item.links && item.links.outgoing) || {};
+  const editable = Boolean(item.edit && item.edit.editable);
   const may = Object.keys((item.edit && item.edit.links) || {});
-  const verbs = [...new Set([...may, ...Object.keys(outgoing)])];
-  const empty = [];
-  const shown = [];
-  for (const verb of verbs) {
-    const targets = outgoing[verb] || [];
-    if (!targets.length) {
-      if (may.includes(verb)) empty.push(verb);
-      continue;
+  function paint() {
+    line.textContent = '';
+    const groups = el('div', 'link-sum-groups');
+    const draft = handle ? getDraft(handle) : null;
+    const outgoing = (item.links && item.links.outgoing) || {};
+    // The same arithmetic as the tab badge: server targets minus the pending
+    // removes plus the pending adds, so a collapse with an unsaved link op
+    // never shows a summary the badge already contradicts.
+    const added = (draft && draft.links && draft.links.add) || {};
+    const removed = (draft && draft.links && draft.links.remove) || {};
+    const empty = [];
+    const shown = [];
+    for (const verb of [...new Set([...may, ...Object.keys(outgoing), ...Object.keys(added), ...Object.keys(removed)])]) {
+      const off = new Set(removed[verb] || []);
+      const kept = (outgoing[verb] || []).filter((target) => !off.has(target));
+      const targets = [...kept, ...(added[verb] || []).filter((target) => !kept.includes(target))];
+      if (!targets.length) {
+        if (may.includes(verb)) empty.push(verb);
+        continue;
+      }
+      const group = el('span', 'link-sum-group');
+      group.appendChild(el('span', 'link-sum-verb', `${verb} `));
+      targets.forEach((target, at) => {
+        if (at) group.appendChild(el('span', 'link-sum-sep', ', '));
+        const id = displayHalf(target);
+        const link = el('a', 'link-sum-id', id);
+        link.href = `#/items/${encodeURIComponent(id)}`;
+        link.title = `open ${id}`;
+        group.appendChild(link);
+      });
+      shown.push(group);
     }
-    const group = el('span', 'link-sum-group');
-    group.appendChild(el('span', 'link-sum-verb', `${verb} `));
-    targets.forEach((target, at) => {
-      if (at) group.appendChild(el('span', 'link-sum-sep', ', '));
-      const id = displayHalf(target);
-      const link = el('a', 'link-sum-id', id);
-      link.href = `#/items/${encodeURIComponent(id)}`;
-      link.title = `open ${id}`;
-      group.appendChild(link);
+    if (empty.length) shown.push(el('span', 'link-sum-none', `${empty.join(', ')}: none`));
+    shown.forEach((piece, at) => {
+      if (at) groups.appendChild(el('span', 'link-sum-sep', ' · '));
+      groups.appendChild(piece);
     });
-    shown.push(group);
+    line.appendChild(groups);
+    if (shown.length) line.appendChild(el('span', 'link-sum-sep', ' · '));
+    const edit = el('a', 'link-sum-edit', editable && may.length ? 'edit links' : 'show links');
+    edit.href = '#';
+    edit.setAttribute('title', 'Open the side panel on the Links tab');
+    edit.addEventListener('click', (event) => {
+      if (event && event.preventDefault) event.preventDefault();
+      container.dispatchEvent(new CustomEvent(EDIT_LINKS_EVENT, { detail: {} }));
+    });
+    line.appendChild(edit);
+    line.title = line.textContent;
   }
-  if (empty.length) shown.push(el('span', 'link-sum-none', `${empty.join(', ')}: none`));
-  shown.forEach((piece, at) => {
-    if (at) groups.appendChild(el('span', 'link-sum-sep', ' · '));
-    groups.appendChild(piece);
-  });
-  line.appendChild(groups);
-  if (shown.length) line.appendChild(el('span', 'link-sum-sep', ' · '));
-  const edit = el('a', 'link-sum-edit', 'edit links');
-  edit.href = '#';
-  edit.setAttribute('title', 'Open the side panel on the Links tab');
-  edit.addEventListener('click', (event) => {
-    if (event && event.preventDefault) event.preventDefault();
-    container.dispatchEvent(new CustomEvent(EDIT_LINKS_EVENT, { detail: {} }));
-  });
-  line.appendChild(edit);
-  line.title = line.textContent;
+  paint();
+  line.paint = paint;
   return line;
 }
 
@@ -323,7 +336,7 @@ export async function renderItem(container, handle) {
   metaText(`check: ${check}`, check === 'fail' ? 'bad' : check === 'pass' ? 'ok' : check === 'unknown' ? 'warn' : '');
   metaText(`${item.source_file}:${item.source_line}`, 'item-source muted');
   head.appendChild(meta);
-  const summary = linkSummary(container, item);
+  const summary = linkSummary(container, item, item.handle);
   summary.hidden = !isRailed(container);
   head.appendChild(summary);
   // one listener per pane answers the panel's rail events for the CURRENT
@@ -334,7 +347,11 @@ export async function renderItem(container, handle) {
     container.addEventListener(RAIL_EVENT, (event) => {
       const line = container._refdesLinkSummary;
       const collapsed = Boolean(event && event.detail && event.detail.collapsed);
-      if (line) line.hidden = !collapsed;
+      if (!line) return;
+      // a draft change repaints too: the rail's line must tell the same story
+      // as the badge it sits next to
+      if (line.paint) line.paint();
+      line.hidden = !collapsed;
     });
   }
   if (item.sealed && item.append_only && item.id) {

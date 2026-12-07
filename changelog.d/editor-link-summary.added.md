@@ -2,7 +2,8 @@
   summarises the outgoing links: `governed_by BND-THM-001 · part_of, refines:
   none · edit links`. The ids open their item, verbs the item may use with
   nothing on them group as `…: none`, and **edit links** opens the panel on
-  its Links tab. The line is one row (a long list clips with an ellipsis and
+  its Links tab (an item with no editable link verbs reads **show links**).
+  The line is one row (a long list clips with an ellipsis and
   **edit links** stays in place), absent while the panel is open, and it
   follows every collapse and expand at once.
 - Fixed: the rail now marks which tab is open (the accent edge was left

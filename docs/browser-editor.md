@@ -39,7 +39,8 @@ the panel is a rail, one line under the header's metadata summarises the
 outgoing links — `governed_by BND-THM-001 · part_of, refines: none ·
 edit links`: verbs with targets list their ids (each opens that item), verbs
 the item may use with nothing on them group as `…: none`, and **edit links**
-opens the panel on Links. The line is one row: a long list clips with an
+opens the panel on Links (an item with no editable link verbs says **show
+links** instead). The line is one row: a long list clips with an
 ellipsis and **edit links** stays in place. The line is absent while the
 panel is open. The filters and the item list share one left column: a search box on
 top, then one scope row, then a scrolling list. The scope row reads `In [any

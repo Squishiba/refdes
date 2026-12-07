@@ -114,6 +114,17 @@ class FakeNode {
   }
   fire(type, event = {}) { this.dispatchEvent(Object.assign({ type }, event)); }
   click() { this.fire('click'); }
+  // A real browser clamps scrollTop to the scrollable range on assignment and
+  // reads the clamped value back. Nodes without layout numbers (scrollHeight/
+  // clientHeight unset) keep the plain property so other harnesses are stable.
+  get scrollTop() { return this._scrollTop; }
+  set scrollTop(value) {
+    const max = typeof this.scrollHeight === 'number' && typeof this.clientHeight === 'number'
+      ? Math.max(0, this.scrollHeight - this.clientHeight)
+      : null;
+    this._scrollTop = max === null ? value : Math.max(0, Math.min(value, max));
+  }
+
   focus() { globalThis.document.activeElement = this; }
   select() {}
   setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
@@ -324,6 +335,7 @@ globalThis.fetch = async (path, init) => {
 const { renderItem } = await import(url('item.js'));
 const drafts = await import(url('drafts.js'));
 const { restoreScroll } = await import(url('update.js'));
+const { homeSidePanel } = await import(url('sidepanel.js'));
 
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const results = {};
@@ -437,6 +449,7 @@ await run('collapse', async () => {
     title: toggle.getAttribute('title'),
     aria: toggle.getAttribute('aria-label'),
     expanded: toggle.getAttribute('aria-expanded'),
+    tabs: tabState(panel),
     stored: globalThis.localStorage.getItem('refdes.sidepanel.collapsed'),
   };
   // clicking a rail icon opens the panel on that tab
@@ -677,6 +690,37 @@ await run('summaryReadOnly', async () => {
   return { text: find(container, 'link-summary').textContent };
 });
 
+// ---- the rail's summary line follows the draft (pending adds/removes)
+await run('summaryPending', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  find(panel, 'sidepanel-toggle').click(); // rail: the line is visible
+  const line = () => find(container, 'link-summary').textContent;
+  const start = line();
+  drafts.draftLinkAdd('REQ-001', 'governs', 'BND-002');
+  const added = line();
+  drafts.draftLinkRemove('REQ-001', 'governs', 'BND-001');
+  const removed = line();
+  drafts.draftLinkCancel('REQ-001', 'governs', 'BND-002');
+  drafts.draftLinkCancel('REQ-001', 'governs', 'BND-001');
+  return { start, added, removed, undone: line() };
+});
+
+// ---- homing the item tears the panel's draft subscription down
+await run('teardown', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  find(panel, 'sidepanel-toggle').click();
+  const linksCount = () => tabState(panel).find((tab) => tab.tab === 'links').count;
+  const start = linksCount();
+  drafts.draftLinkAdd('REQ-001', 'governs', 'BND-002');
+  const withDraft = linksCount();
+  homeSidePanel(container);
+  drafts.draftLinkAdd('REQ-001', 'refines', 'BND-002');
+  const afterHome = linksCount(); // dead subscription: the count must not move
+  return { start, withDraft, afterHome };
+});
+
 // ---- the Links count follows pending (unsaved) link ops, no re-render
 await run('pendingCounts', async () => {
   const container = await freshItem('REQ-001');
@@ -684,8 +728,17 @@ await run('pendingCounts', async () => {
   panel.setAttribute('data-marker', '1'); // no full render may replace this panel
   const linksCount = () => tabState(panel).find((tab) => tab.tab === 'links').count;
   const start = linksCount();
-  const add = findAll(panel, 'link-add').find((button) => !button.disabled);
+  // W5: an add is popup -> type -> click the (unlinked) option.
+  const add = findAll(panel, 'link-add-btn').find(
+    (button) => (button.getAttribute('title') || '').includes('governs'),
+  );
   add.click();
+  const input = findAll(panel, 'link-search').find(
+    (node) => (node.getAttribute('data-edit-key') || '').includes('governs'),
+  );
+  input.value = 'BND';
+  input.fire('input');
+  findAll(panel, 'link-option').find((option) => !(option.className || '').includes('dim')).click();
   const afterAdd = linksCount();
   const remove = findAll(panel, 'link-remove')[0];
   remove.click();
@@ -713,29 +766,41 @@ await run('scrollGuard', async () => {
   node.clientHeight = 100;
   container.appendChild(node);
   restoreScroll(container, [{ key: 'pane', top: 80 }]);
-  const first = node.scrollTop;
-  node.scrollTop = 12; // the reader scrolls away right after the rebuild
-  node.fire('scroll');
+  const first = node.scrollTop; // clamped: the target is not reachable yet
   node.scrollHeight = 500; // the late rows arrive
   flushMutations();
-  const kept = node.scrollTop;
-  // a reader who does NOT scroll keeps the re-applies until reachable
+  const restored = node.scrollTop; // the loop must have re-applied: clamped 0 is not a reader
+  // a reader who scrolls right after the rebuild is not yanked back
   const pane2 = new FakeNode('div');
   pane2.setAttribute('data-scroll-key', 'pane2');
   pane2.scrollHeight = 100;
   pane2.clientHeight = 100;
   const container2 = new FakeNode('div');
   container2.appendChild(pane2);
-  restoreScroll(container2, [{ key: 'pane2', top: 60 }]);
-  pane2.scrollHeight = 500;
-  flushMutations();
-  const held = pane2.scrollTop;
-  // once the target is reachable the observer is done: later scrolls stand
+  restoreScroll(container2, [{ key: 'pane2', top: 80 }]);
   pane2.scrollHeight = 200;
-  pane2.scrollTop = 30;
+  pane2.scrollTop = 12; // the reader scrolls away
   pane2.fire('scroll');
+  pane2.scrollHeight = 500; // late rows arrive under the reader
   flushMutations();
-  return { first, kept, held, afterReach: pane2.scrollTop };
+  const kept = pane2.scrollTop;
+  // a reader who does NOT scroll keeps the re-applies until reachable
+  const pane3 = new FakeNode('div');
+  pane3.setAttribute('data-scroll-key', 'pane3');
+  pane3.scrollHeight = 100;
+  pane3.clientHeight = 100;
+  const container3 = new FakeNode('div');
+  container3.appendChild(pane3);
+  restoreScroll(container3, [{ key: 'pane3', top: 60 }]);
+  pane3.scrollHeight = 500;
+  flushMutations();
+  const held = pane3.scrollTop;
+  // once the target is reachable the observer is done: later scrolls stand
+  pane3.scrollHeight = 200;
+  pane3.scrollTop = 30;
+  pane3.fire('scroll');
+  flushMutations();
+  return { first, restored, kept, held, afterReach: pane3.scrollTop };
 });
 
 // ---- the Links tab keeps ONE "Links" heading
@@ -841,6 +906,10 @@ def test_collapse_expand_and_rail_icons_persist():
     assert r["collapsed"]["aria"] == "Expand the panel"
     assert r["collapsed"]["expanded"] == "false"
     assert r["collapsed"]["stored"] == "1"
+    # a rail hides the labels, so every tab keeps a tooltip and a name
+    for tab in r["collapsed"]["tabs"]:
+        assert tab["title"], tab
+        assert tab["aria"], tab
     # a rail icon opens the panel on its tab
     assert r["opened"]["rail"] is False
     assert "sidepanel-railed" not in r["opened"]["host"].split()
@@ -971,7 +1040,7 @@ def test_the_summary_line_lists_targets_and_the_empty_verbs():
     assert r["groups"] == "governs BND-001 · refines REQ-000, REQ-002", r["groups"]
     assert r["text"] == "governs BND-001 · refines REQ-000, REQ-002 · edit links"
     assert r["plainHidden"] is True
-    assert r["plainText"] == "edit links"
+    assert r["plainText"] == "show links"
 
 
 @skip
@@ -1000,7 +1069,24 @@ def test_edit_links_opens_the_panel_on_the_links_tab():
 @skip
 def test_a_read_only_item_gets_a_summary_line_too():
     r = _scenario("summaryReadOnly")
-    assert r["text"] == "follows LOG-000 · edit links", r["text"]
+    assert r["text"] == "follows LOG-000 · show links", r["text"]
+
+
+@skip
+def test_the_rail_summary_follows_the_draft():
+    r = _scenario("summaryPending")
+    assert r["start"] == "governs BND-001 · refines REQ-000, REQ-002 · edit links", r["start"]
+    assert r["added"] == "governs BND-001, BND-002 · refines REQ-000, REQ-002 · edit links", r["added"]
+    assert r["removed"] == "governs BND-002 · refines REQ-000, REQ-002 · edit links", r["removed"]
+    assert r["undone"] == r["start"], r["undone"]
+
+
+@skip
+def test_homing_the_item_tears_the_panel_draft_subscription_down():
+    r = _scenario("teardown")
+    assert r["start"] == "3", r
+    assert r["withDraft"] == "4", r
+    assert r["afterHome"] == "4", r
 
 
 @skip
@@ -1015,9 +1101,10 @@ def test_the_links_count_follows_pending_link_ops_without_a_render():
 
 
 @skip
-def test_restore_scroll_stops_re_applying_once_the_reader_scrolls():
+def test_restore_scroll_restores_late_and_leaves_a_scrolling_reader():
     r = _scenario("scrollGuard")
-    assert r["first"] == 80
+    assert r["first"] == 0, r  # clamped: the target is not reachable yet
+    assert r["restored"] == 80, r  # late rows arriving must restore the position
     assert r["kept"] == 12, r  # the rebuild must not yank the reader back
     assert r["held"] == 60, r  # a reader who stays keeps the re-applies
     assert r["afterReach"] == 30, r

@@ -92,6 +92,10 @@ export function isRailed(host) {
 }
 
 export function homeSidePanel(host) {
+  if (host._refdesPanelDrafts) {
+    host._refdesPanelDrafts();
+    host._refdesPanelDrafts = null;
+  }
   toggleClass(host, 'sidepanel-host', false);
   toggleClass(host, 'sidepanel-railed', false);
 }
@@ -147,6 +151,10 @@ export function createSidePanel(host, item, parts = {}) {
     const glyph = icon(name);
     if (glyph) button.appendChild(glyph);
     button.appendChild(el('span', 'sidepanel-label', label));
+    // the rail hides the label and the svg is aria-hidden: every tab keeps
+    // its name and tooltip; links/checks get the counted text on top
+    button.setAttribute('title', label);
+    button.setAttribute('aria-label', label);
     if (counts[name] !== undefined) {
       const node = el('span', 'sidepanel-count', '');
       countNodes.set(name, node);
@@ -229,15 +237,24 @@ export function createSidePanel(host, item, parts = {}) {
     tabs.appendChild(button);
   }
   paintTabCounts();
+  // one subscription per pane: a re-render replaces the panel's (and a panel
+  // built without a handle leaves none), so the draft's listener list never
+  // grows across revisions and never keeps a dead panel's paint alive
+  if (host._refdesPanelDrafts) host._refdesPanelDrafts();
+  host._refdesPanelDrafts = null;
   if (handle) {
     const unsubscribe = onDraftChange((changed) => {
       if (changed !== handle) return;
       counts.links = outgoingCount(item, getDraft(handle));
       paintTabCounts();
+      // the rail's summary line rides the same event: the newest paint
+      // recomputes it from the draft the badge just moved (the minimal DOM
+      // stubs of some harnesses have no event dispatch; the panel itself
+      // has already repainted in that case)
+      if (host.dispatchEvent) {
+        host.dispatchEvent(new CustomEvent(RAIL_EVENT, { detail: { collapsed: state.collapsed } }));
+      }
     });
-    // one subscription per pane: a re-render replaces the panel's, so the
-    // draft's listener list never grows across revisions
-    if (host._refdesPanelDrafts) host._refdesPanelDrafts();
     host._refdesPanelDrafts = unsubscribe;
   }
   // The summary line's "edit links" opens this panel on its Links tab. The

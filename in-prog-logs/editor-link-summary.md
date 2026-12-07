@@ -79,3 +79,35 @@ rebuild mid-scroll) — node test only. Full JSON: `.scratch/pptr/run-w4b.json`.
   after the full run (the rename is an identifier-only edit).
 - ruff: JS files are not ruff inputs (running it on them parses Python);
   the touched Python test file is clean.
+
+## Merge of main (W5 link editor) and the two review rounds
+
+- CI never scheduled runs for the PR head while it was in conflict; no
+  nudge commits (an empty one was dropped by force-push). Merging
+  `origin/main` fixed scheduling. Conflicts: item.js kept W5's
+  `links: editor.linksSection ? [editor.linksSection] : [links]` plus the
+  `handle` line; the harness `defaults` scenario took main's
+  `link-group-head` probes; docs kept both browser paragraphs.
+- Findings vs W5: the badge count (c) rides the same `draftLink*` ops, and
+  the links pane carries exactly one "Links" heading (d). The `pendingCounts`
+  scenario drives the new popup (`link-add-btn` -> `link-search` -> option).
+- Round 1: `restoreScroll` compared `scrollTop` against the REQUESTED offset,
+  so a browser's clamp on the first apply read as "reader scrolled" and lost
+  the late-row restore; `applied` is now the value READ BACK after each
+  assignment, and the harness FakeNode clamps `scrollTop` to
+  scrollHeight-clientHeight when layout numbers exist.
+- Round 2: `makeTab` restores title/aria-label on all four tabs (links/checks
+  get the counted text over them); `homeSidePanel` (and a rebuild with no
+  handle) tears down `host._refdesPanelDrafts`; the summary line repaints on
+  every rail event, so it follows the draft the badge moved; read-only and
+  verb-less items read "show links" instead of "edit links".
+- Chromium (Chromium 1400x900 / 1400x420, worktree code served from
+  `.scratch/pptr/proj`): late rows restore the snapshot (700 -> clamped 183
+  after a short rebuild -> back to 183 when rows arrive, `run-scroll.json`);
+  a real wheel move right after the rebuild is NOT yanked (23 stays 23 after
+  late rows). The W4b driver regression on the W5 build passed: rail text,
+  id click, one Links heading, empty-verb line, rail accent, badge 0->1 via
+  the new add popup, 1100 px first-paint line.
+- Full suite before push: 6587 passed / 2 skipped. The first full run failed
+  one live-calc harness: its DOM stub has no `dispatchEvent`, so the rail
+  event dispatch is now guarded (the panel repaints in that case anyway).

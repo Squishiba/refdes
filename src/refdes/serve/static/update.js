@@ -79,11 +79,12 @@ export function restoreScroll(container, snaps) {
     // stop as soon as the target is actually reachable (or after a short
     // bound). Reachability is scrollHeight, not scrollTop: before layout the
     // browser may still echo the assigned value while the old height is in
-    // force. A reader who scrolls away in the meantime is left where they
-    // scrolled: a position that is no longer the one we applied is a reader,
-    // not a layout echo, and re-applying would yank them back.
+    // force. `applied` is what the last assignment READ BACK (a browser
+    // clamps an unreachable offset to the current range), never the requested
+    // offset: a mismatch against that read-back is a reader who scrolled,
+    // and re-applying would yank them back.
     let timer = null;
-    let applied = top;
+    let applied = node.scrollTop;
     const stop = () => {
       observer.disconnect();
       clearTimeout(timer);
@@ -94,7 +95,8 @@ export function restoreScroll(container, snaps) {
         stop();
         return;
       }
-      node.scrollTop = applied = top;
+      node.scrollTop = top;
+      applied = node.scrollTop;
       if (node.scrollHeight - node.clientHeight >= top) stop();
     };
     const readerScrolled = () => {
