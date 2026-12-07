@@ -101,5 +101,8 @@ lines under src/ (budget 350).
 
 ## Review rounds
 
-None yet at the time of writing; this log will not be extended with per-round
-sections.
+#514 was approved 3/3; then #510 (styled source) merged first, so main was
+merged in (plain merge): index.html kept both `highlight.css` and
+`linkedit.css`, docs kept both descriptions, item.js's auto-merge kept the
+highlight layer plus the W5 mount, and the full suite and one Chromium
+add+remove+save pass were re-run.

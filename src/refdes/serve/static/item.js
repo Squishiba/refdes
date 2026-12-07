@@ -195,6 +195,11 @@ export function destroyLiveCalc(container) {
   for (const node of container.querySelectorAll('.live-calc')) {
     if (node._refdesLiveCalc) node._refdesLiveCalc.destroy();
   }
+  // D11's styled-source layer owns textarea listeners and observers too: tear
+  // it down with the view (a re-render re-mounts it on the carried textarea).
+  for (const node of container.querySelectorAll('.hl-layer')) {
+    if (node._refdesHighlight) node._refdesHighlight.detach();
+  }
 }
 
 export async function renderItem(container, handle) {
@@ -294,7 +299,9 @@ export async function renderItem(container, handle) {
       box.appendChild(boxHead);
       const cols = el('div', 'body-box-cols');
       const source = el('div', 'body-box-source');
-      source.appendChild(bodyArea);
+      // editor.js mounts D11's highlight layer around the textarea; append
+      // that wrapper (the textarea itself when no layer was built).
+      source.appendChild(bodyArea._refdesLayer || bodyArea);
       cols.appendChild(source);
       cols.appendChild(liveCalc.divider);
       const column = el('div', 'body-box-calc');
@@ -306,7 +313,7 @@ export async function renderItem(container, handle) {
       if (liveCalc.notes) body.appendChild(liveCalc.notes);
       liveCalc.bindLayout({ box, source, column, area: bodyArea });
     } else {
-      body.appendChild(bodyArea);
+      body.appendChild(bodyArea._refdesLayer || bodyArea);
     }
     // The image picker inserts into that textarea, so it belongs beside it
     // rather than in the Edit block below (editor.js builds it; the draft it
