@@ -106,34 +106,26 @@ function openableUrl(url) {
 const CALC_STATUS = {
   ok: 'up to date', stale: 'stale', new: 'no stored result', error: 'error',
 };
-
-// The /calc row carries name, status, computed and message only
-// (build._preview_inline_span), so the card's "text says ..." comes from the
-// server's own stale message rather than a re-parse of the expression.
+// The /calc row carries name/status/computed/message only, so "text says ..."
+// is read from the server's stale message (greedy: a stored literal may hold a
+// comma); the expression/unit are split from the span text for display only.
 function calcStored(row) {
-  const m = /stored result says (.*?), now computes /.exec((row && row.message) || '');
+  const m = /stored result says (.*), now computes /.exec((row && row.message) || '');
   return m ? m[1] : '';
 }
-
-// The expression and unit on the card are the span's own source text, split at
-// the calc delimiters for display only: the browser still evaluates nothing and
-// invents no server field. This is W8b's deliberate difference from the mockup,
-// whose toy evaluator handed expr/unit/stored to the card directly.
 function calcExprUnit(text) {
   let body = String(text == null ? '' : text);
   const colon = body.indexOf(':=');
   if (colon >= 0) body = body.slice(colon + 2);
-  const eq = body.lastIndexOf('=');
+  const eq = body.lastIndexOf(' = '); // the server's result separator, not `==`
   if (eq >= 0) body = body.slice(0, eq);
   const bar = body.indexOf('|');
   const expr = (bar >= 0 ? body.slice(0, bar) : body).trim();
   const unit = bar >= 0 ? body.slice(bar + 1).trim() : '';
   return { expr, unit };
 }
-
-// `ctx.area` is the mounted textarea (live-calc's controller is reachable from
-// it), `ctx.hide` closes the card on Fill. The row rides the band span as
-// `_calcRow` from the same response that drew it; no request per hover.
+// The row rides the band span as `_calcRow` from the same response that drew it;
+// `ctx.area` reaches live-calc and `ctx.hide` closes the card on Fill.
 function fillCalcCard(cardNode, span, ctx) {
   const row = span && span._calcRow;
   if (!row) return false;
@@ -150,7 +142,8 @@ function fillCalcCard(cardNode, span, ctx) {
     value.appendChild(document.createTextNode(`= ${row.computed}`));
     if (kind === 'stale') {
       const stored = calcStored(row);
-      if (stored) value.appendChild(el('span', 'hovercard-calc-stored', `   text says ${stored}`));
+      // Margin, not leading spaces: white-space collapses in the value line.
+      if (stored) value.appendChild(el('span', 'hovercard-calc-stored', `text says ${stored}`));
     }
   }
   cardNode.appendChild(value);
@@ -584,6 +577,7 @@ function createLayer(area, layer, inner) {
   let resize = null;
   let styleWatch = null;
   let hotCalcId = null; // the paired calc span/row id currently outlined
+  let hoverClearTimer = null; // grace after the pointer leaves a calc span
 
   // Copy the textarea's font/padding/border; the right pad absorbs the border
   // and scrollbar so a scrollbar never moves a wrap.
@@ -611,10 +605,8 @@ function createLayer(area, layer, inner) {
     inner.style.transform = `translate(-${area.scrollLeft || 0}px, -${area.scrollTop || 0}px)`;
   }
 
-  // W8b's cross-highlight: one id is "hot"; the band in the copy and the
-  // result row live-calc owns are both painted from it. The id (not a node) is
-  // what survives a rebuild of either side (design D12: "the highlight survives
-  // a live calc re-render").
+  // W8b cross-highlight: one id is "hot"; both the band and live-calc's result
+  // row are painted from it, so it survives a rebuild of either side (D12).
   function paintBandsHot() {
     let found = false;
     for (const span of inner.children || []) {
@@ -629,31 +621,40 @@ function createLayer(area, layer, inner) {
     const live = area._refdesLiveCalc;
     if (live && typeof live.paintCalcHot === 'function') live.paintCalcHot(id);
   }
-  // After a rebuild: re-apply the outline by id. If the hovered span is gone
-  // (deleted or edited away), clear both sides rather than leave a stale half.
-  function paintCalcHot() {
+  function paintCalcHot() { // re-apply after a rebuild; clear if the span vanished
     if (hotCalcId === null) return;
-    if (!paintBandsHot()) {
-      hotCalcId = null;
-      paintHotRows(null);
-      // The hovered span was deleted or edited away: its card has no anchor.
-      if (card && typeof card.hide === 'function') card.hide();
-    } else {
-      paintHotRows(hotCalcId);
-    }
+    if (paintBandsHot()) { paintHotRows(hotCalcId); return; }
+    hotCalcId = null;
+    paintHotRows(null);
+    if (card && typeof card.hide === 'function') card.hide();
   }
   const calcHotId = () => hotCalcId;
-  // From a result-row hover: outline the band. live-calc paints its own row
-  // only when this returns true, so a span with no offsets lights neither side.
-  function setCalcHot(id) {
+  function cancelHoverClear() {
+    if (hoverClearTimer !== null) { clearTimeout(hoverClearTimer); hoverClearTimer = null; }
+  }
+  // The outline is its own pointer state (D12: outline on hover, card after the
+  // delay). A miss keeps it for the card's short grace so the pointer can reach
+  // the card or the row; entering either cancels it.
+  function scheduleHoverClear() {
+    cancelHoverClear();
+    hoverClearTimer = setTimeout(() => { hoverClearTimer = null; clearHoverOutline(); }, 200);
+  }
+  function clearHoverOutline() { // force both sides down and reset row pointer state
+    hotCalcId = null;
+    paintBandsHot();
+    const live = area._refdesLiveCalc;
+    if (live && typeof live.resetCalcHot === 'function') live.resetCalcHot();
+    else paintHotRows(null);
+  }
+  function setCalcHot(id) { // row hover; rows paint only if a band exists
+    cancelHoverClear();
     hotCalcId = id == null ? null : String(id);
     const found = paintBandsHot();
-    // A row whose span has no band (no offsets) lights nothing, and leaves no
-    // stale id to repaint later.
     if (!found) hotCalcId = null;
     return found;
   }
   function clearCalcHot() {
+    cancelHoverClear();
     hotCalcId = null;
     paintBandsHot();
     paintHotRows(null);
@@ -661,16 +662,16 @@ function createLayer(area, layer, inner) {
   function showCalcHot(span) {
     const id = calcIdOf(span);
     if (id === null) return;
+    cancelHoverClear();
     hotCalcId = id;
     paintBandsHot();
-    paintHotRows(hotCalcId);
+    paintHotRows(id);
   }
   function hideCalcHot(span) {
     if (calcIdOf(span) === null) return;
     const live = area._refdesLiveCalc;
-    // Moving from the span into a result row hands the outline to that row's
-    // own hover; do not clear it out from under the pointer.
     if (live && typeof live.pointerInRows === 'function' && live.pointerInRows()) return;
+    cancelHoverClear();
     hotCalcId = null;
     paintBandsHot();
     paintHotRows(null);
@@ -719,6 +720,16 @@ function createLayer(area, layer, inner) {
     }
     return null;
   }
+  // The immediate span-side outline hit-test (D12: the outline, like the row
+  // side's mouseenter, appears on hover; only the card waits for the delay).
+  function calcSpanAt(x, y) {
+    for (const span of inner.children || []) {
+      if (!(span.className || '').split(/\s+/).includes('hl-calc')) continue;
+      const rects = span.getClientRects ? span.getClientRects() : [];
+      for (const r of rects) if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return span;
+    }
+    return null;
+  }
   // A calc span gets its own card (and cross-highlight); a reference or link
   // keeps W8a's card unchanged. The callbacks are assigned after the literal so
   // the static CSP lint's inline-handler pattern does not mistake the keys for
@@ -757,7 +768,21 @@ function createLayer(area, layer, inner) {
     if (typeof location !== 'undefined') location.hash = `#/items/${encodeURIComponent(row.handle || row.id)}`;
   };
 
-  const handleInput = () => render(false), handleScroll = () => sync(), handleResize = () => render(false);
+  // Immediate span-side hover outline (the card still waits for its delay); a
+  // miss uses the card's short grace, cancelled by entering the card or a row.
+  const handleCalcMove = (event) => {
+    const span = calcSpanAt(event.clientX, event.clientY);
+    if (!span) { if (hotCalcId !== null) scheduleHoverClear(); return; }
+    if (calcIdOf(span) !== hotCalcId) showCalcHot(span); else cancelHoverClear();
+  };
+  const handleCalcLeave = scheduleHoverClear;
+  const handleCalcForceClose = () => { cancelHoverClear(); clearHoverOutline(); };
+  const handleCalcEscape = (event) => { if (event && event.key === 'Escape') handleCalcForceClose(); };
+  // Typing and scrolling force the outline down too, through the listeners this
+  // layer already owns (no extra textarea listeners).
+  const handleInput = () => { handleCalcForceClose(); render(false); };
+  const handleScroll = () => { handleCalcForceClose(); sync(); };
+  const handleResize = () => render(false);
   const ctrl = {
     node: layer,
     render,
@@ -774,13 +799,23 @@ function createLayer(area, layer, inner) {
     calcHotId,
     detach() {
       layers.delete(ctrl);
+      cancelHoverClear();
       card.destroy(); // never leave a card behind when the item view goes
       if (area.removeEventListener) {
         area.removeEventListener('input', handleInput);
         area.removeEventListener('scroll', handleScroll);
         area.removeEventListener('mousedown', handleCtrlClick);
+        area.removeEventListener('mousemove', handleCalcMove);
+        area.removeEventListener('mouseleave', handleCalcLeave);
       }
-      if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('resize', handleResize);
+      if (card.node && card.node.removeEventListener) {
+        card.node.removeEventListener('mouseenter', cancelHoverClear);
+        card.node.removeEventListener('mouseleave', scheduleHoverClear);
+      }
+      if (typeof window !== 'undefined' && window.removeEventListener) {
+        window.removeEventListener('resize', handleResize);
+        window.removeEventListener('keydown', handleCalcEscape);
+      }
       if (resize) resize.disconnect();
       if (styleWatch) styleWatch.disconnect();
       if (area._refdesHighlight === ctrl) area._refdesHighlight = null;
@@ -791,7 +826,14 @@ function createLayer(area, layer, inner) {
     area.addEventListener('input', handleInput);
     area.addEventListener('scroll', handleScroll);
     area.addEventListener('mousedown', handleCtrlClick);
+    area.addEventListener('mousemove', handleCalcMove);
+    area.addEventListener('mouseleave', handleCalcLeave);
   }
+  if (card.node && card.node.addEventListener) {
+    card.node.addEventListener('mouseenter', cancelHoverClear);
+    card.node.addEventListener('mouseleave', scheduleHoverClear);
+  }
+  if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('keydown', handleCalcEscape);
   if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', handleResize);
   if (typeof ResizeObserver === 'function') {
     resize = new ResizeObserver(handleResize);

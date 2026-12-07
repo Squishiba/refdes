@@ -37,16 +37,14 @@ export function statusKind(span) {
   if (span.status === 'error' && /stored result missing/i.test(span.message || '')) return 'new';
   return 'error';
 }
-// The one Fill gate (§3.5): a stale row with a full result pair. renderRows,
-// the hover card and applySpan's caller all read it here, so having a button
-// and acting on it can never disagree (W8b review: "same inputs, same answer").
+// The one Fill gate (§3.5): a stale row with a full result pair. renderRows and
+// the hover card read it here, so the button and the action cannot disagree.
 export function fillable(span) {
   return !!span && span.status === 'stale'
     && span.result_start !== undefined && span.result_end !== undefined;
 }
-// The stable identity a live-calc row and its calc span share (W8b). Line +
-// name survives a re-render and, unlike a document offset, does not move when
-// an earlier result slot on the same line grows or shrinks under a Fill.
+// The identity a row and its span share (W8b); line+name survives a re-render
+// and does not move when an earlier result slot grows or shrinks under a Fill.
 function calcRowId(span) {
   return `${span.line}:${span.name}`;
 }
@@ -261,17 +259,22 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     if (on) tokens.push(cls);
     node.className = tokens.join(' ');
   }
-  // W8b: paint the outline on the row whose id matches, or clear every row on
-  // null. highlight.js calls this after it re-applies the band half, and the
-  // row's own hover calls it directly.
+  // W8b: outline the row whose id matches (null clears all); highlight.js calls
+  // this after re-applying the band half, and the row hover calls it directly.
   function paintCalcHot(id) {
     for (const line of rowEls) {
       const on = id != null && line.dataset && String(line.dataset.calcId) === String(id);
       setClass(line, 'live-calc-hot', on);
     }
   }
-  // A result-row hover lights the pair through the highlight layer, which owns
-  // the id; when no band matches (a span with no offsets) nothing is painted.
+  // Force-close (Escape/scroll/typing): clear the row outline and pointer state
+  // a re-render can leave stale when it replaced the hovered node.
+  function resetCalcHot() {
+    pointerInsideRows = false;
+    rowHotId = null;
+    paintCalcHot(null);
+  }
+  // A row hover lights the pair through the highlight layer, which owns the id.
   function onRowEnter(line) {
     if (!line || !line.dataset || line.dataset.calcId === undefined) return;
     pointerInsideRows = true;
@@ -507,7 +510,9 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     // reading it back here clears the rows in the same paint (no flash).
     const highlight = area && area._refdesHighlight;
     const hot = highlight && typeof highlight.calcHotId === 'function' ? highlight.calcHotId() : null;
-    paintCalcHot(hot != null ? hot : rowHotId);
+    // Only an id highlight still finds a band for is painted; never fall back
+    // to rowHotId, so a row whose span has no offsets stays unlit on re-render.
+    paintCalcHot(hot);
     recompute();
   }
 
@@ -809,6 +814,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     canFill: (span) => fillable(span),
     fillSpan: (span) => applySpan(span, true),
     paintCalcHot,
+    resetCalcHot,
     pointerInRows: () => pointerInsideRows,
   };
   // The teardown sweep of the item view looks up the controller from the mounted

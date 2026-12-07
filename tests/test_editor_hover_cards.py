@@ -639,6 +639,21 @@ await (async () => {
     ids: bands.map((n) => n.dataset.calcId),
     texts: bands.map((n) => n.textContent),
   };
+  // The other half of the rule: two touching ranges with the SAME id coalesce
+  // into one band (the byte-identical invariant), unlike the different-id pair.
+  area._refdesHighlight.setCalcMarks({
+    text: area.value,
+    ranges: [
+      { start: 1, end: 3, id: '0:S', row: { name: 'S' } },
+      { start: 3, end: 5, id: '0:S', row: { name: 'S' } },
+    ],
+  });
+  const same = calcBands(area);
+  results.sameIdMerge = {
+    count: same.length,
+    ids: same.map((n) => n.dataset.calcId),
+    texts: same.map((n) => n.textContent),
+  };
 })();
 
 // -- hovering a calc span shows the calc card and outlines the span + its row
@@ -665,10 +680,18 @@ await (async () => {
   const bandA = bandById(area, '0:A');
   bandA.rects = [R(10, 10, 170, 28)];
   move(area, 30, 18);
-  await sleep(320);
+  await sleep(40);
+  // D12: the outline appears on hover, before the 250 ms card delay.
+  results.calcImmediate = {
+    hotBand: hasHotBand(area, '0:A'),
+    hotRow: hasHotRow(lc, '0:A'),
+    cardHidden: cardOf() ? cardOf().hidden : true,
+  };
+  await sleep(300);
   const card = cardOf();
   results.calcCard = {
     shown: card ? !card.hidden : false,
+    name: card ? byClass(card, 'hovercard-id').map((n) => n.textContent) : [],
     text: card ? card.textContent : '',
     fill: card ? byClass(card, 'hovercard-fill').length : 0,
   };
@@ -677,6 +700,28 @@ await (async () => {
     rowA: hasHotRow(lc, '0:A'),
     bandB: hasHotBand(area, '0:B'),
     rowB: hasHotRow(lc, '0:B'),
+  };
+})();
+
+// -- the card's name comes from the row's name (not text scraped from the
+//    stale message), pinned with a name that is not otherwise on the card
+await (async () => {
+  const text = '`Vname := 2 V | V = 2 V`';
+  const span = calcSpan(text, 'Vname := 2 V | V = 2 V', {
+    name: 'Vname', status: 'stale', computed: '2 V',
+    message: 'inline calc Vname: stored result says 2 V, now computes 2 V',
+  });
+  calcQueue = [{ revision: 'r1', spans: [span] }];
+  itemsQueue = [];
+  const { area } = await setupCalc(text);
+  const band = bandById(area, '0:Vname');
+  band.rects = [R(10, 10, 180, 28)];
+  move(area, 30, 18);
+  await sleep(340);
+  const card = cardOf();
+  results.calcCardName = {
+    ids: card ? byClass(card, 'hovercard-id').map((n) => n.textContent) : [],
+    text: card ? card.textContent : '',
   };
 })();
 
@@ -693,6 +738,8 @@ await (async () => {
     rowB: hasHotRow(lc, '0:B'),
     bandA: hasHotBand(area, '0:A'),
     rowA: hasHotRow(lc, '0:A'),
+    // D12 asks only for the outline from the results side: no card.
+    cardHidden: cardOf() ? cardOf().hidden : true,
   };
   rowB.dispatch('mouseleave');
   results.rowLeaveClears = {
@@ -712,7 +759,11 @@ await (async () => {
   spanP.result_end = spanP.result_start + 3;
   // Q is stale but has no result pair at all: not fillable.
   const spanQ = calcSpan(text, 'Q := 2 | V', { name: 'Q', status: 'stale', computed: '2 V' });
+  // R is ok AND has a full result pair, so its false gate is pinned by the
+  // status half alone (not by a missing result slot).
   const spanR = calcSpan(text, 'R := 3 | V = 3 V', { name: 'R', status: 'ok', computed: '3 V' });
+  spanR.result_start = text.indexOf('3 V', spanR.start);
+  spanR.result_end = spanR.result_start + 3;
   calcQueue = [{ revision: 'r1', spans: [spanP, spanQ, spanR] }];
   itemsQueue = [];
   const { area, lc } = await setupCalc(text);
@@ -834,6 +885,8 @@ await (async () => {
     value: area.value,
     expected: `${text.slice(0, rs)}1 V${text.slice(rs + 3)}`,
     cardHidden: cardOf() ? cardOf().hidden : true,
+    hotBands: hotBands(area).length,
+    hotRows: hotRows(area._refdesLiveCalc).length,
   };
 })();
 
@@ -960,7 +1013,7 @@ def test_reference_and_link_hover_cards(tmp_path):
     assert results["drag"] == {"hash": "#/items/OLD", "downPrevented": False, "movePrevented": False}, (
         "a plain drag across a reference never navigates and is never prevented"
     )
-    assert results["itemCalls"] == 24, (
+    assert results["itemCalls"] == 25, (
         "one id-list request per mounted body, no more: " + repr(results["itemCalls"])
     )
 
@@ -979,10 +1032,17 @@ def test_the_card_is_dom_built_and_wired():
     with open(os.path.join(STATIC, "highlight.js"), encoding="utf-8") as fh:
         highlight = fh.read()
     assert "from './hovercard.js'" in highlight
+    assert "from './live-calc.js'" in highlight
     assert "anchorAt: tokenAt" in highlight
+    assert "const card = createHoverCard(cardOptions);" in highlight
     assert "cardOptions.onShow = showCalcHot" in highlight
     assert "cardOptions.onHide = hideCalcHot" in highlight
-    assert "from './live-calc.js'" in highlight
+    # The calc/ref branch and the W8a fallback are pinned exactly, so a later
+    # edit cannot silently route a calc span through the reference card (or
+    # drop the fallback) while the looser contains-checks still pass.
+    assert ("if (d && d.calcId !== undefined) return fillCalcCard(node, span, "
+            "{ area, hide: () => card.hide() });") in highlight
+    assert "return fillHoverCard(node, span);" in highlight
     assert "card.destroy();" in highlight
     assert "innerHTML" not in highlight
 
@@ -1002,8 +1062,16 @@ def test_the_card_is_dom_built_and_wired():
     assert ".hovercard-dot.bad" in css
     with open(os.path.join(STATIC, "calc-hovercard.css"), encoding="utf-8") as fh:
         calc_css = fh.read()
-    assert ".hl-calc-hot" in calc_css
     assert ".live-calc-row.live-calc-hot" in calc_css
+    # calc-hovercard.css loads before highlight.css/hovercard.css, so the rules
+    # it collides with on those files must out-specify them without reordering.
+    assert ".hl-inner .hl-calc-hot" in calc_css, (
+        "the hot band must out-specify highlight.css's .hl-calc background"
+    )
+    for kind in ("ok", "stale", "new", "error"):
+        assert f".hovercard .hovercard-status-{kind}" in calc_css, (
+            f"the {kind} badge must out-specify hovercard.css's .hovercard-chip"
+        )
 
 
 @pytest.mark.skipif(NODE is None, reason="no node on PATH to run the served editor modules")
@@ -1017,18 +1085,33 @@ def test_calc_hover_cards_and_cross_highlighting(tmp_path):
     assert merge["count"] == 2, "two touching different-id ranges stay two bands: " + repr(merge)
     assert merge["ids"] == ["0:A", "0:B"], merge
     assert merge["texts"] == ["AB", "CD"], "each band keeps its own text: " + repr(merge)
+    same = results["sameIdMerge"]
+    assert same == {"count": 1, "ids": ["0:S"], "texts": ["ABCD"]}, (
+        "two touching same-id ranges coalesce into one band (no duplicated glyph): " + repr(same)
+    )
 
     bands = results["calcBands"]
     assert bands["count"] == 2, bands
     assert bands["ids"] == ["0:A", "0:B"], bands
     assert bands["rows"] == ["0:A", "0:B"], "each row carries the same id as its band: " + repr(bands)
 
+    immediate = results["calcImmediate"]
+    assert immediate == {"hotBand": True, "hotRow": True, "cardHidden": True}, (
+        "the outline appears on hover, before the card's quarter-second delay: " + repr(immediate)
+    )
+
     card = results["calcCard"]
     assert card["shown"] is True, "hovering a calc span shows its card"
+    assert card["name"] == ["A"], "the card's name element is the row's name: " + repr(card["name"])
     for part in ("A", "stale", "1 V", "text says 5 V", "1 V * 1"):
         assert part in card["text"], f"the calc card shows {part!r}: {card['text']!r}"
     assert "| V" in card["text"], "the card shows the expression and its unit: " + repr(card["text"])
     assert card["fill"] == 1, "a stale span with a result slot gets a Fill button"
+
+    name = results["calcCardName"]
+    assert name["ids"] == ["Vname"], (
+        "the id element is the row's distinctive name, not text from the message: " + repr(name)
+    )
 
     hot = results["calcSpanHot"]
     assert hot == {"bandA": True, "rowA": True, "bandB": False, "rowB": False}, (
@@ -1036,8 +1119,10 @@ def test_calc_hover_cards_and_cross_highlighting(tmp_path):
     )
 
     row = results["rowHover"]
-    assert row == {"bandB": True, "rowB": True, "bandA": False, "rowA": False}, (
-        "hovering a result row outlines it and its span together: " + repr(row)
+    assert row == {
+        "bandB": True, "rowB": True, "bandA": False, "rowA": False, "cardHidden": True,
+    }, (
+        "hovering a result row outlines it and its span together with no card: " + repr(row)
     )
     assert results["rowLeaveClears"] == {"hotBands": 0, "hotRows": 0}, (
         "leaving the row clears the pair: " + repr(results["rowLeaveClears"])
@@ -1084,3 +1169,6 @@ def test_calc_hover_cards_and_cross_highlighting(tmp_path):
         "Fill through the card rewrites the stored result: " + repr(fill)
     )
     assert fill["cardHidden"] is True, "Fill closes the card"
+    assert fill["hotBands"] == 0 and fill["hotRows"] == 0, (
+        "Fill clears the outline on both sides: " + repr(fill)
+    )

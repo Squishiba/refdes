@@ -52,6 +52,24 @@ the server's `code_span_ranges`, so it cannot be two calc spans. The browser
 fixture separates the two adjacent spans with one space; the no-merge property
 is tested directly with touching ranges.
 
+## Review round
+
+Both chunks returned CHANGES REQUESTED. Fixed: (1) `calc-hovercard.css` now
+out-specifies the later sheets (`.hl-inner .hl-calc-hot`,
+`.hovercard .hovercard-status-*`) since it loads right after style.css — the
+hot band fill and badge colours now actually apply (getComputedStyle confirms
+`#c2d9ff` band vs `#e3eeff` plain, `#7a5a00` stale badge); (2) spanR now has a
+real result pair so the Fill-gate's status half is isolated; (3) the span-side
+outline now fires on mousemove immediately, not on the card's onShow, with its
+own 200 ms grace and a force-close on scroll/typing/Escape that also resets
+live-calc's pointer tracking; (4) the re-render no longer falls back to
+`rowHotId`, so a no-band row stays unlit; (5) stale pointer state is reset in
+the close path; (6) tests add same-id coalescing, the immediate outline, a
+results-side no-card assertion, after-Fill outline clearing, a distinctive
+card-name assertion, and exact call-site static checks; (7) the name/value
+detail fixes (CSS margin instead of collapsed spaces, greedy stored regex,
+` = ` separator split).
+
 ## Result
 
-Done. src/ added lines ~290 (under the 350 gate).
+Done. src/ added lines ~300 (under the 350 gate).
