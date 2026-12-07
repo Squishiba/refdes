@@ -1,0 +1,17 @@
+/* W7a (design D11): the styled source. Everything here only paints -- no
+   token gets padding, margin or a border, so no glyph advance moves. The
+   copy's font and padding are copied from the textarea in highlight.js. */
+.hl-layer { position: relative; display: flex; min-width: 0; }
+.body-box .hl-layer { flex: 1; }
+.hl-copy { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.hl-inner { box-sizing: border-box; width: 100%; margin: 0; white-space: pre-wrap; overflow-wrap: break-word; word-wrap: break-word; color: #1c2630; }
+.hl-layer .body-edit { position: relative; z-index: 1; background: transparent; color: transparent; caret-color: #1c2630; }
+.hl-layer .body-edit::selection { background: rgba(31, 111, 235, 0.25); color: transparent; }
+.hl-layer .body-edit::placeholder { color: var(--muted, #8a94a0); }
+.hl-mark { color: #aab3bd; }
+.hl-bold { font-weight: 700; }
+.hl-italic { font-style: italic; }
+.hl-strike { color: #6b7683; text-decoration: line-through; }
+.hl-head { font-weight: 700; color: #1f4f8f; }
+.hl-code { color: #7a3e9d; background: #eef1f5; border-radius: 3px; }
+.hl-calc { color: #123b7a; background: #e3eeff; border-radius: 3px; }

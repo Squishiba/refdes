@@ -21,10 +21,12 @@ followed by one metadata line (type and board chips, stage, check,
 `file:line`, and the import/seal state). Fields set on the item are a
 two-column grid; fields whose value is only inherited are folded into one
 `Inherited: owner … · status … — override` line, and **override** turns them
-back into the same controls. The body textarea and its formatting bar follow,
-and one **Save** bar sticks to the bottom of the item pane while anything is
-unsaved. The filters and the item list share one left column: a search box on
-top, then one scope row, then a scrolling list. The scope row reads `In [any
+back into the same controls. The body — shown as styled markdown behind a
+see-through textarea (see [Styled source](#styled-source)) — and its
+formatting bar follow, and one **Save** bar sticks to the bottom of the item
+pane while anything is unsaved. The filters and the item list share one left
+column: a search box on top, then one scope row, then a scrolling list. The
+scope row reads `In [any
 workspace ▾] ▸ [any board ▾] ▸ [any type ▾]`. Each dropdown lists its values
 with counts; the workspace and board levels are hidden when the project has at
 most one non-null value for them (a project without workspaces starts at the
@@ -52,6 +54,19 @@ The **New item** form (see [authoring](authoring.md) for what each field
 means) shares the page.
 
 The create form has no formatting bar: the body there is a plain textarea.
+
+## Styled source
+
+The body is still a plain markdown textarea, but a highlighted copy of the
+same text sits behind it and the textarea's own text is transparent, so you
+read the styled version while typing, selecting and undoing in the textarea
+exactly as before. What is styled: **bold** and *italic* with their markers in
+light grey, ~~strikethrough~~, inline code as a grey band, calc spans as a
+blue band once the live calc response has placed them, and headings bold and
+dark blue at the same size as the rest. Everything uses one monospace font,
+size and line height, and the copy's scroll follows the textarea's, so the
+live calc rows keep their level. A read-only body (a sealed item) stays a
+plain `<pre>`. A body that ends in a newline shows that last empty line.
 
 ## Formatting buttons
 

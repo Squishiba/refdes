@@ -138,6 +138,18 @@ function spanOffsets(starts, text, span) {
   };
 }
 
+// The whole span's document offsets (the server's line-relative start/end,
+// converted exactly as spanOffsets converts the result slot). W7a's highlight
+// layer draws its blue calc band at these, so the client still interprets no
+// grammar -- it only converts the positions the route already sends.
+function spanDocOffsets(starts, text, span) {
+  const base = starts[span.line];
+  if (base === undefined || span.start === undefined || span.end === undefined) return null;
+  const next = starts[span.line + 1];
+  const line = text.slice(base, next === undefined ? text.length : next - 1);
+  return { start: base + cpToUnits(line, span.start), end: base + cpToUnits(line, span.end) };
+}
+
 // Guard 3's progress memory (round 7): the server revision last re-synced
 // for each handle. A re-sync that did not fix the baseline (a state the
 // shell's re-render cannot reach) must not fire again for the SAME dropped
@@ -436,6 +448,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     }
     footer.hidden = !truncated;
     if (truncated) footer.textContent = `showing the first ${PREVIEW_SPAN_LIMIT} spans`;
+    pushCalcMarks();
     recompute();
   }
 
@@ -443,6 +456,26 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     rows = [];
     snapshotText = null;
     renderRows(false);
+  }
+
+  // W7a's only hook into the styled source: hand highlight.js the calc bands
+  // for the text the visible rows were computed from. It draws nothing before
+  // a response arrives, and nothing once the textarea has moved past the
+  // snapshot -- the band positions are the server's, never a fresh parse.
+  function pushCalcMarks() {
+    const highlight = area && area._refdesHighlight;
+    if (!highlight || typeof highlight.setCalcMarks !== 'function') return;
+    if (snapshotText === null || area.value !== snapshotText) {
+      highlight.setCalcMarks(null);
+      return;
+    }
+    const starts = lineStarts(snapshotText);
+    const ranges = [];
+    for (const span of rows) {
+      const off = spanDocOffsets(starts, snapshotText, span);
+      if (off) ranges.push(off);
+    }
+    highlight.setCalcMarks({ text: snapshotText, ranges });
   }
 
   // The one request closure every trigger runs through — debounce, blur
@@ -498,6 +531,9 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
       snapshotText = sent;
       renderRows(payload.truncated === true);
       autoFill();
+      // A fill moves the text; re-push so bands follow it (or vanish until the
+      // next response when auto-fill already changed the snapshot).
+      pushCalcMarks();
     }).catch(() => {
       // AbortError from a supersede, and transport noise alike: silent.
       // The next debounce/flush re-requests.
@@ -588,6 +624,10 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     // One commit for the whole batch: the draft, dirty flag and mirror
     // behave exactly as for typed text (editor.js's contract).
     if (area._refdesCommit) area._refdesCommit();
+    // Case B changes .value without an input event: redraw the styled source
+    // (the snapshot no longer matches, so the calc bands clear until the next
+    // response places them again).
+    pushCalcMarks();
     // A Case B splice fires no input event, so nothing would re-request on
     // its own: schedule the recalculation the commit cannot, keeping the
     // panel (and a focused textarea's auto-fill) current with the text.
