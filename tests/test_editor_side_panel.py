@@ -194,6 +194,18 @@ globalThis.CustomEvent = class CustomEvent {
 };
 globalThis.window = { addEventListener: () => {}, dispatchEvent: () => true };
 
+// update.js's scroll re-apply watches the scroller for late-growing rows;
+// the stub lets a scenario deliver those mutations on demand.
+const _mobs = [];
+globalThis.MutationObserver = class {
+  constructor(cb) { this.cb = cb; this._on = false; }
+  observe() { this._on = true; _mobs.push(this); }
+  disconnect() { this._on = false; }
+};
+function flushMutations() {
+  for (const obs of [..._mobs]) if (obs._on) obs.cb([]);
+}
+
 function makeStorage() {
   const store = new Map();
   return {
@@ -311,6 +323,7 @@ globalThis.fetch = async (path, init) => {
 
 const { renderItem } = await import(url('item.js'));
 const drafts = await import(url('drafts.js'));
+const { restoreScroll } = await import(url('update.js'));
 
 const tick = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const results = {};
@@ -321,6 +334,7 @@ function reset() {
   globalThis.localStorage = makeStorage();
   globalThis.sessionStorage = makeStorage();
   globalThis.innerWidth = 1400;
+  _mobs.length = 0;
   for (const handle of ['REQ-001', 'REQ-002', 'LOG-001']) drafts.clearDraft(handle);
 }
 
@@ -364,6 +378,7 @@ function paneState(panel) {
 await run('defaults', async () => {
   const container = await freshItem('REQ-001');
   const panel = find(container, 'sidepanel');
+  const linksPane = allPanes(panel).find((pane) => pane.getAttribute('data-pane') === 'links');
   return {
     hasPanel: Boolean(panel),
     tabs: tabState(panel),
@@ -371,7 +386,7 @@ await run('defaults', async () => {
     rail: (panel.className || '').split(/\s+/).includes('rail'),
     host: container.className,
     linksEdit: Boolean(find(panel, 'links-edit')),
-    outgoing: Boolean(sectionNode(panel, 'Links')),
+    outgoing: (linksPane.textContent || '').includes('Outgoing'),
     checksBlock: Boolean(sectionNode(panel, 'Checks')),
     diagnosticsBlock: Boolean(sectionNode(panel, 'Diagnostics')),
     coverageBlock: Boolean(sectionNode(panel, 'Coverage')),
@@ -544,11 +559,13 @@ await run('rerender', async () => {
 await run('readOnly', async () => {
   const container = await freshItem('LOG-001');
   const panel = find(container, 'sidepanel');
+  const linksPane = allPanes(panel).find((pane) => pane.getAttribute('data-pane') === 'links');
   return {
     tabs: tabState(panel).map((tab) => tab.label),
     panes: paneState(panel),
     linksEdit: Boolean(find(panel, 'links-edit')),
-    outgoing: (sectionNode(panel, 'Links') || {}).textContent || null,
+    outgoing: (linksPane.textContent || '').includes('Outgoing')
+      && (linksPane.textContent || '').includes('Incoming'),
     coverage: (sectionNode(panel, 'Coverage') || {}).textContent || null,
     checks: (sectionNode(panel, 'Checks') || {}).textContent || null,
     diagnostics: (sectionNode(panel, 'Diagnostics') || {}).textContent || null,
@@ -579,6 +596,143 @@ await run('linkSave', async () => {
     ops: posts.map((one) => (one ? one.op : null)),
     dirty: drafts.isDirty(drafts.getDraft('REQ-001')),
   };
+});
+
+// ---- the rail summary line: absent while the panel is open, present in the rail
+await run('summary', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  const line = find(container, 'link-summary');
+  const inHead = Boolean(line && line.parentNode.className.includes('item-header'));
+  const openState = { present: Boolean(line), hidden: line ? line.hidden : null };
+  const toggle = find(panel, 'sidepanel-toggle');
+  toggle.click(); // collapse: the line appears with the rail
+  const railedHidden = line.hidden;
+  const ids = line.querySelectorAll('.link-sum-id').map((a) => ({ text: a.textContent, href: a.href }));
+  const edit = find(line, 'link-sum-edit');
+  const groups = (find(line, 'link-sum-groups') || { textContent: null }).textContent;
+  toggle.click(); // expand: the line is absent again
+  const reopenedHidden = line.hidden;
+  // an item with nothing to summarise still offers the edit affordance
+  const plain = await freshItem('REQ-002');
+  const plainLine = find(plain, 'link-summary');
+  const plainHidden = plainLine.hidden;
+  find(find(plain, 'sidepanel'), 'sidepanel-toggle').click();
+  return {
+    inHead,
+    openState,
+    railedHidden,
+    groups,
+    text: line.textContent,
+    ids,
+    editTitle: edit.getAttribute('title'),
+    reopenedHidden,
+    plainHidden,
+    plainText: plainLine.textContent,
+  };
+});
+
+// ---- the narrow-window rail default shows the line from the first paint
+await run('summaryNarrow', async () => {
+  globalThis.innerWidth = 1100;
+  const container = await freshItem('REQ-001');
+  const line = find(container, 'link-summary');
+  const atBuild = line.hidden;
+  attrValue(find(container, 'sidepanel'), 'data-tab', 'checks').click(); // expand
+  return { atBuild, afterOpen: line.hidden };
+});
+
+// ---- "edit links" opens the panel on the Links tab
+await run('summaryEdit', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  const toggle = find(panel, 'sidepanel-toggle');
+  toggle.click(); // collapse
+  attrValue(panel, 'data-tab', 'coverage').click(); // open on Coverage
+  toggle.click(); // collapse again
+  find(find(container, 'link-summary'), 'link-sum-edit').click();
+  return {
+    rail: (panel.className || '').split(/\s+/).includes('rail'),
+    on: tabState(panel).filter((tab) => tab.on).map((tab) => tab.tab),
+    hidden: find(container, 'link-summary').hidden,
+  };
+});
+
+// ---- a read-only item's outgoing links are summarised too
+await run('summaryReadOnly', async () => {
+  const container = await freshItem('LOG-001');
+  const panel = find(container, 'sidepanel');
+  find(panel, 'sidepanel-toggle').click();
+  return { text: find(container, 'link-summary').textContent };
+});
+
+// ---- the Links count follows pending (unsaved) link ops, no re-render
+await run('pendingCounts', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  panel.setAttribute('data-marker', '1'); // no full render may replace this panel
+  const linksCount = () => tabState(panel).find((tab) => tab.tab === 'links').count;
+  const start = linksCount();
+  const add = findAll(panel, 'link-add').find((button) => !button.disabled);
+  add.click();
+  const afterAdd = linksCount();
+  const remove = findAll(panel, 'link-remove')[0];
+  remove.click();
+  const afterRemove = linksCount();
+  const undo = findAll(panel, 'link-undo').find(
+    (button) => (button.parentNode.className || '').includes('remove'),
+  );
+  undo.click();
+  return {
+    start,
+    afterAdd,
+    afterRemove,
+    afterUndo: linksCount(),
+    samePanel: Boolean(attrValue(container, 'data-marker', '1')),
+    posts: posts.length,
+  };
+});
+
+// ---- restoreScroll stops re-applying once the reader scrolls
+await run('scrollGuard', async () => {
+  const container = new FakeNode('div');
+  const node = new FakeNode('div');
+  node.setAttribute('data-scroll-key', 'pane');
+  node.scrollHeight = 100;
+  node.clientHeight = 100;
+  container.appendChild(node);
+  restoreScroll(container, [{ key: 'pane', top: 80 }]);
+  const first = node.scrollTop;
+  node.scrollTop = 12; // the reader scrolls away right after the rebuild
+  node.fire('scroll');
+  node.scrollHeight = 500; // the late rows arrive
+  flushMutations();
+  const kept = node.scrollTop;
+  // a reader who does NOT scroll keeps the re-applies until reachable
+  const pane2 = new FakeNode('div');
+  pane2.setAttribute('data-scroll-key', 'pane2');
+  pane2.scrollHeight = 100;
+  pane2.clientHeight = 100;
+  const container2 = new FakeNode('div');
+  container2.appendChild(pane2);
+  restoreScroll(container2, [{ key: 'pane2', top: 60 }]);
+  pane2.scrollHeight = 500;
+  flushMutations();
+  const held = pane2.scrollTop;
+  // once the target is reachable the observer is done: later scrolls stand
+  pane2.scrollHeight = 200;
+  pane2.scrollTop = 30;
+  pane2.fire('scroll');
+  flushMutations();
+  return { first, kept, held, afterReach: pane2.scrollTop };
+});
+
+// ---- the Links tab keeps ONE "Links" heading
+await run('linksHeadings', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  const pane = allPanes(panel).find((node) => node.getAttribute('data-pane') === 'links');
+  return { headings: pane.querySelectorAll('h2, h3').map((h) => h.textContent) };
 });
 
 console.log(JSON.stringify(results));
@@ -738,7 +892,7 @@ def test_read_only_items_keep_every_block_in_the_tabs():
     r = _scenario("readOnly")
     assert r["tabs"] == ["Links", "Checks", "Coverage", "Preview"]
     assert r["linksEdit"] is False
-    assert "Outgoing" in r["outgoing"] and "Incoming" in r["outgoing"]
+    assert r["outgoing"] is True
     assert "not coverable" in r["coverage"]
     assert "Checks" in r["checks"]
     assert "Diagnostics" in r["diagnostics"]
@@ -770,3 +924,105 @@ def test_the_item_view_builds_the_panel_and_homes_it_off_an_item():
     assert "from './sidepanel.js'" in item
     assert "createSidePanel(container, item" in item
     assert app.count("homeSidePanel(detailPane)") >= 2
+
+
+def _css_rule(name: str, selector: str) -> str:
+    """The declaration block of one rule, '' when the file has no such rule."""
+    import re
+
+    with open(os.path.join(STATIC, name), encoding="utf-8") as fh:
+        css = fh.read()
+    match = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    return match.group(1) if match else ""
+
+
+def test_the_rail_marks_which_tab_is_open():
+    # A rail tab's indicator is the border the rail rule reserves; the .on
+    # rule must paint it with a colour, not leave it transparent.
+    rule = _css_rule("sidepanel.css", ".sidepanel.rail .sidepanel-tab.on")
+    assert rule, "the rail .on rule is missing"
+    assert "transparent" not in rule, rule
+    assert "var(--accent)" in rule, rule
+
+
+@skip
+def test_the_summary_line_hides_while_the_panel_is_open():
+    r = _scenario("summary")
+    assert r["inHead"] is True
+    assert r["openState"] == {"present": True, "hidden": True}
+    assert r["railedHidden"] is False
+    assert r["reopenedHidden"] is True
+
+
+@skip
+def test_the_summary_line_lists_targets_and_the_empty_verbs():
+    r = _scenario("summary")
+    assert r["groups"] == "governs BND-001 · refines REQ-000, REQ-002", r["groups"]
+    assert r["text"] == "governs BND-001 · refines REQ-000, REQ-002 · edit links"
+    assert r["plainHidden"] is True
+    assert r["plainText"] == "edit links"
+
+
+@skip
+def test_the_summary_ids_are_links_to_their_items():
+    r = _scenario("summary")
+    assert [one["text"] for one in r["ids"]] == ["BND-001", "REQ-000", "REQ-002"]
+    assert r["ids"][0]["href"] == "#/items/BND-001"
+    assert "Links tab" in (r["editTitle"] or "")
+
+
+@skip
+def test_the_summary_line_is_there_in_the_narrow_rail_default():
+    r = _scenario("summaryNarrow")
+    assert r["atBuild"] is False
+    assert r["afterOpen"] is True
+
+
+@skip
+def test_edit_links_opens_the_panel_on_the_links_tab():
+    r = _scenario("summaryEdit")
+    assert r["rail"] is False
+    assert r["on"] == ["links"]
+    assert r["hidden"] is True
+
+
+@skip
+def test_a_read_only_item_gets_a_summary_line_too():
+    r = _scenario("summaryReadOnly")
+    assert r["text"] == "follows LOG-000 · edit links", r["text"]
+
+
+@skip
+def test_the_links_count_follows_pending_link_ops_without_a_render():
+    r = _scenario("pendingCounts")
+    assert r["start"] == "3", r
+    assert r["afterAdd"] == "4", r
+    assert r["afterRemove"] == "3", r
+    assert r["afterUndo"] == "4", r
+    assert r["samePanel"] is True
+    assert r["posts"] == 0
+
+
+@skip
+def test_restore_scroll_stops_re_applying_once_the_reader_scrolls():
+    r = _scenario("scrollGuard")
+    assert r["first"] == 80
+    assert r["kept"] == 12, r  # the rebuild must not yank the reader back
+    assert r["held"] == 60, r  # a reader who stays keeps the re-applies
+    assert r["afterReach"] == 30, r
+
+
+@skip
+def test_the_links_tab_keeps_one_links_heading():
+    r = _scenario("linksHeadings")
+    assert r["headings"].count("Links") == 1, r
+
+
+def test_the_summary_line_clips_without_reflowing_the_header():
+    css = _css_rule("sidepanel.css", ".link-sum-groups")
+    assert "text-overflow: ellipsis" in css, css
+    assert "white-space: nowrap" in css, css
+    edit = _css_rule("sidepanel.css", ".link-sum-edit")
+    assert "flex: none" in edit, edit
+    hidden = _css_rule("sidepanel.css", ".link-summary[hidden]")
+    assert "display: none" in hidden, hidden

@@ -73,24 +73,36 @@ export function restoreScroll(container, snaps) {
     const top = byKey.get(node.getAttribute('data-scroll-key'));
     if (top === undefined) continue;
     node.scrollTop = top;
+    if (!top || typeof globalThis.MutationObserver !== 'function') continue;
     // The link pickers fetch their candidates after this render, so the
     // scroller can grow past this first apply. Reapply as rows arrive, then
     // stop as soon as the target is actually reachable (or after a short
     // bound). Reachability is scrollHeight, not scrollTop: before layout the
     // browser may still echo the assigned value while the old height is in
-    // force.
-    if (!top || typeof globalThis.MutationObserver !== 'function') continue;
+    // force. A reader who scrolls away in the meantime is left where they
+    // scrolled: a position that is no longer the one we applied is a reader,
+    // not a layout echo, and re-applying would yank them back.
     let timer = null;
+    let applied = top;
     const stop = () => {
       observer.disconnect();
       clearTimeout(timer);
+      node.removeEventListener('scroll', readerScrolled);
     };
     const apply = () => {
-      node.scrollTop = top;
+      if (node.scrollTop !== applied) {
+        stop();
+        return;
+      }
+      node.scrollTop = applied = top;
       if (node.scrollHeight - node.clientHeight >= top) stop();
+    };
+    const readerScrolled = () => {
+      if (node.scrollTop !== applied) stop();
     };
     const observer = new globalThis.MutationObserver(apply);
     observer.observe(node, { childList: true, subtree: true });
+    node.addEventListener('scroll', readerScrolled);
     timer = setTimeout(stop, 2000);
   }
 }

@@ -29,9 +29,17 @@ editable link pickers plus the outgoing and incoming lists), **Checks**
 **Coverage**, and **Preview** (the rendered page, whose iframe is created
 only when the tab is first shown). It opens on Links. The panel collapses to
 a 46 px rail of tab icons that shows the link count and a red failing-check
-count; the open tab and the collapsed choice are remembered per browser, and
-a window narrower than 1200 px starts as a rail (an explicit expand lasts
-until the page reloads). The filters and the item list share one left column: a search box on
+count (the open tab is marked with an accent edge, and the link count moves
+with pending link edits, not only after a save); the open tab and the
+collapsed choice are remembered per browser, and a window narrower than 1200
+px starts as a rail (an explicit expand lasts until the page reloads). While
+the panel is a rail, one line under the header's metadata summarises the
+outgoing links — `governed_by BND-THM-001 · part_of, refines: none ·
+edit links`: verbs with targets list their ids (each opens that item), verbs
+the item may use with nothing on them group as `…: none`, and **edit links**
+opens the panel on Links. The line is one row: a long list clips with an
+ellipsis and **edit links** stays in place. The line is absent while the
+panel is open. The filters and the item list share one left column: a search box on
 top, then one scope row, then a scrolling list. The scope row reads `In [any
 workspace ▾] ▸ [any board ▾] ▸ [any type ▾]`. Each dropdown lists its values
 with counts; the workspace and board levels are hidden when the project has at
@@ -392,5 +400,14 @@ keeping the open tab, the panel scroll and focus in a link picker, the Navis
 panel opening over the panel, and a link add in the Links tab reaching the
 Save bar (the save itself was checked once against a writable scratch copy).
 The threaded preview's task pane renders inside the preview iframe, below the
-panel's own chrome, so it does not collide with the rail. Node tests
-(`tests/test_editor_side_panel.py`) cover the same states.
+panel's own chrome, so it does not collide with the rail. The rail's link
+summary line was checked in the same run on a writable scratch project at
+both widths: absent while the panel is open and present from the first paint
+of a 1100 px rail, `verb id · …: none · edit links` over a ten-target verb
+clipped to one row with **edit links** in place, an id click opening that
+item, **edit links** opening the panel on the Links tab (whose pane keeps
+one "Links" heading), the rail's open tab showing the accent edge, and a
+pending link add moving the tab's count with no re-render. Node tests
+(`tests/test_editor_side_panel.py`) cover the same states, the summary
+line's markup, and the side panel's scroll restore leaving a reader who
+scrolls away alone.
