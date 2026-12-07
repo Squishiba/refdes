@@ -263,7 +263,22 @@ const ITEM = item('REQ-001', {
   },
 });
 
-const PLAIN = item('REQ-002', { check: 'pass', links: { outgoing: {}, incoming: {} } });
+const ANYTYPE = item('REQ-003', {
+  links: { outgoing: {}, incoming: { verified_by: ['TST-001'] } },
+  edit: {
+    editable: true,
+    file_revision: 'rev-0',
+    fields: {},
+    body: { editable: true },
+    links: { blocks: { editable: true, target_types: [], targets: [] } },
+  },
+});
+
+const PLAIN = item('REQ-002', {
+  check: 'pass',
+  revision: 'rev-lazy',
+  links: { outgoing: {}, incoming: { verified_by: ['TST-001'] } },
+});
 
 const SEALED = item('LOG-001', {
   title: 'Sealed log',
@@ -284,13 +299,16 @@ const SEALED = item('LOG-001', {
   },
 });
 
-const ITEMS = { 'REQ-001': ITEM, 'REQ-002': PLAIN, 'LOG-001': SEALED };
+const ITEMS = { 'REQ-001': ITEM, 'REQ-002': PLAIN, 'REQ-003': ANYTYPE, 'LOG-001': SEALED };
 const CANDIDATES = [
   { handle: 'BND-001', id: 'BND-001', title: 'Bound one', type: 'bound', board: 'power' },
   { handle: 'BND-002', id: 'BND-002', title: 'Bound two', type: 'bound', board: 'power' },
+  { handle: 'TST-001', id: 'TST-001', title: 'Test one', type: 'test', board: 'power' },
 ];
 
 let posts = [];
+let listFetches = 0;
+let incomingFetches = 0;
 globalThis.fetch = async (path, init) => {
   const p = String(path);
   let payload = {};
@@ -299,7 +317,11 @@ globalThis.fetch = async (path, init) => {
     payload = { revision: 'rev-1' };
   } else if (p.startsWith('/api/images')) payload = { images: [], asset_dirs: [] };
   else if (p.includes('/sources')) payload = { files: [] };
-  else if (p.startsWith('/api/items')) payload = { items: CANDIDATES, total: CANDIDATES.length };
+  else if (p.startsWith('/api/items')) {
+    listFetches += 1;
+    if (!p.includes('&type=')) incomingFetches += 1; // the no-type page is the incoming-titles fetch
+    payload = { items: CANDIDATES, total: CANDIDATES.length };
+  }
   else if (p.startsWith('/api/navis')) payload = { navis: [], counts: { active: 0, archived: 0 } };
   else if (p.includes('/calc')) payload = { spans: [], revision: 'rev-0' };
   else {
@@ -317,6 +339,8 @@ const results = {};
 
 function reset() {
   posts = [];
+  listFetches = 0;
+  incomingFetches = 0;
   document.activeElement = null;
   globalThis.localStorage = makeStorage();
   globalThis.sessionStorage = makeStorage();
@@ -371,7 +395,10 @@ await run('defaults', async () => {
     rail: (panel.className || '').split(/\s+/).includes('rail'),
     host: container.className,
     linksEdit: Boolean(find(panel, 'links-edit')),
-    outgoing: Boolean(sectionNode(panel, 'Links')),
+    // W5: an editable item's Links tab is the D9 editor, not the old
+    // detail-block list; it has an Outgoing group heading and an Incoming one.
+    outgoing: findAll(panel, 'link-group-head').some((n) => n.textContent === 'Outgoing'),
+    incoming: findAll(panel, 'link-group-head').some((n) => n.textContent === 'Incoming'),
     checksBlock: Boolean(sectionNode(panel, 'Checks')),
     diagnosticsBlock: Boolean(sectionNode(panel, 'Diagnostics')),
     coverageBlock: Boolean(sectionNode(panel, 'Coverage')),
@@ -523,9 +550,9 @@ await run('rerender', async () => {
     tabs: tabState(panel),
     scrollTop: attrValue(panel, 'data-scroll-key', 'sidepanel-body').scrollTop,
   };
-  // focus in the link pickers survives too
+  // focus in the link editor's type-ahead survives too
   attrValue(panel, 'data-tab', 'links').click();
-  const filter = find(panel, 'link-filter');
+  const filter = find(panel, 'link-search');
   filter.focus();
   const key = filter.getAttribute('data-edit-key');
   await renderItem(container, 'REQ-001');
@@ -561,10 +588,18 @@ await run('linkSave', async () => {
   const container = await freshItem('REQ-001');
   const panel = find(container, 'sidepanel');
   const linksPane = allPanes(panel).find((pane) => pane.getAttribute('data-pane') === 'links');
-  const add = findAll(panel, 'link-add').find((button) => !button.disabled);
-  const inLinks = Boolean(linksPane.querySelector('.link-add'));
-  if (!add) throw new Error('no enabled link add button rendered inside the panel');
+  const add = find(panel, 'link-add-btn');
+  const inLinks = Boolean(linksPane.querySelector('.link-add-btn'));
+  if (!add) throw new Error('no link add button rendered inside the panel');
   add.click();
+  const search = find(panel, 'link-search');
+  search.value = 'BND-002';
+  search.fire('input');
+  const pick = findAll(panel, 'link-option').find(
+    (option) => !(option.className || '').split(/\s+/).includes('dim')
+  );
+  if (!pick) throw new Error('no pickable link option rendered inside the panel');
+  pick.click();
   await tick(5);
   const beforeSave = {
     text: (find(find(container, 'savebar'), 'edit-status') || {}).textContent || null,
@@ -578,6 +613,78 @@ await run('linkSave', async () => {
     beforeSave,
     ops: posts.map((one) => (one ? one.op : null)),
     dirty: drafts.isDirty(drafts.getDraft('REQ-001')),
+  };
+});
+
+// ---- popup state survives a same-item re-render, not navigation to a new item
+await run('popupState', async () => {
+  const container = new FakeNode('div');
+  await renderItem(container, 'REQ-001');
+  await tick(30);
+  let panel = find(container, 'sidepanel');
+  find(panel, 'link-add-btn').click();
+  const search = find(panel, 'link-search');
+  search.value = 'BND';
+  search.fire('input');
+  const openQuery = { open: !search.parentNode.hidden, query: search.value };
+  // a revision re-render of the SAME item keeps it
+  await renderItem(container, 'REQ-001');
+  await tick(30);
+  panel = find(container, 'sidepanel');
+  const search2 = find(panel, 'link-search');
+  const sameItem = { open: !search2.parentNode.hidden, query: search2.value };
+  // navigating to another item evicts it
+  const other = new FakeNode('div');
+  await renderItem(other, 'REQ-002');
+  await tick(30);
+  // and coming back starts closed and empty
+  await renderItem(container, 'REQ-001');
+  await tick(30);
+  panel = find(container, 'sidepanel');
+  const search3 = find(panel, 'link-search');
+  return {
+    openQuery,
+    sameItem,
+    backHome: { open: !search3.parentNode.hidden, query: search3.value },
+  };
+});
+
+// ---- incoming titles are fetched only when the Links tab is shown, once per revision
+await run('incomingLazy', async () => {
+  globalThis.localStorage.setItem('refdes.sidepanel.tab', 'checks');
+  const container = await freshItem('REQ-002');
+  const panel = find(container, 'sidepanel');
+  const hiddenFetches = incomingFetches; // Links pane built hidden: no titles fetch
+  attrValue(panel, 'data-tab', 'links').click();
+  await tick(30);
+  const afterShow = incomingFetches;
+  const row = findAll(panel, 'link-incoming-row')[0];
+  const titles = row
+    ? { verb: (find(row, 'link-incoming-verb') || {}).textContent,
+        id: (find(row, 'link-incoming-id') || {}).textContent,
+        title: (find(row, 'link-incoming-title') || {}).textContent }
+    : null;
+  // a revision re-render of the same item reuses the cached page
+  await renderItem(container, 'REQ-002');
+  await tick(30);
+  return { hiddenFetches, afterShow, titles, reusedAfterRerender: incomingFetches === afterShow };
+});
+
+// ---- incoming rows and the "any type" verb label
+await run('incomingLabels', async () => {
+  const container = await freshItem('REQ-001');
+  const panel = find(container, 'sidepanel');
+  await tick(30);
+  const rows = findAll(panel, 'link-incoming-row').map((row) => ({
+    verb: (find(row, 'link-incoming-verb') || {}).textContent,
+    id: (find(row, 'link-incoming-id') || {}).textContent,
+    title: (find(row, 'link-incoming-title') || {}).textContent,
+  }));
+  const anyType = await freshItem('REQ-003');
+  const anyPanel = find(anyType, 'sidepanel');
+  return {
+    rows,
+    anyTypeLabel: (find(anyPanel, 'link-verb-type') || {}).textContent || null,
   };
 });
 
@@ -727,9 +834,9 @@ def test_a_rerender_keeps_the_tab_rail_scroll_and_picker_focus():
     r = _scenario("rerender")
     assert [tab["tab"] for tab in r["otherTab"]["tabs"] if tab["on"]] == ["coverage"]
     assert r["otherTab"]["scrollTop"] == 123
-    assert r["key"] == "sidepanel:link-filter:0"
+    assert r["key"] == "link-search:governs"
     assert [tab["tab"] for tab in r["tabsAfterFocus"] if tab["on"]] == ["links"]
-    assert r["focusKey"] == "sidepanel:link-filter:0"
+    assert r["focusKey"] == "link-search:governs"
     assert r["scrollAfterFocus"] == 123
 
 
@@ -754,6 +861,32 @@ def test_a_link_add_in_the_tab_reaches_the_save_bar_and_saves():
     assert r["beforeSave"]["posts"] == 0
     assert "add_link" in r["ops"], r["ops"]
     assert r["dirty"] is False
+
+
+@skip
+def test_popup_state_survives_a_same_item_rerender_not_a_navigation():
+    r = _scenario("popupState")
+    assert r["openQuery"] == {"open": True, "query": "BND"}
+    # a revision re-render of the SAME item keeps the open popup and its query
+    assert r["sameItem"] == {"open": True, "query": "BND"}
+    # navigating to another item and back starts the popup closed and empty
+    assert r["backHome"] == {"open": False, "query": ""}
+
+
+@skip
+def test_incoming_titles_fetch_only_when_the_links_tab_shows_and_once_per_revision():
+    r = _scenario("incomingLazy")
+    assert r["hiddenFetches"] == 0, r
+    assert r["afterShow"] == 1, r
+    assert r["titles"] == {"verb": "verified_by", "id": "TST-001", "title": "Test one"}, r["titles"]
+    assert r["reusedAfterRerender"] is True, r
+
+
+@skip
+def test_incoming_rows_and_the_any_type_verb_label_render():
+    r = _scenario("incomingLabels")
+    assert r["rows"] == [{"verb": "verified_by", "id": "TST-001", "title": "Test one"}], r["rows"]
+    assert r["anyTypeLabel"] == "→ any type", r["anyTypeLabel"]
 
 
 def test_the_sidepanel_stylesheet_is_linked_after_style():

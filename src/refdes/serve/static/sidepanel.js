@@ -131,6 +131,11 @@ export function createSidePanel(host, item, parts = {}) {
     }
   }
 
+  function revealLinks() {
+    const node = paneNodes.get('links').querySelectorAll('.links-edit')[0];
+    if (node && node.revealLinks) node.revealLinks();
+  }
+
   function activate(name) {
     state.tab = name;
     write(storage, TAB_KEY, name);
@@ -144,6 +149,7 @@ export function createSidePanel(host, item, parts = {}) {
     // The preview iframe is created only when its pane is actually shown, so a
     // rail or another tab never loads the preview page.
     if (name === 'preview' && !state.collapsed) buildPreview();
+    if (name === 'links' && !state.collapsed) revealLinks();
   }
 
   function setCollapsed(next) {
@@ -153,6 +159,7 @@ export function createSidePanel(host, item, parts = {}) {
     markHost(host, next);
     paintToggle();
     if (!next && state.tab === 'preview') buildPreview();
+    if (!next && state.tab === 'links') revealLinks();
   }
 
   const statics = [['links', 'Links', parts.links], ['checks', 'Checks', parts.checks],
@@ -169,10 +176,6 @@ export function createSidePanel(host, item, parts = {}) {
     paneNodes.set(name, pane);
     panes.appendChild(pane);
   }
-  // Focus in a link picker survives a re-render through the same
-  // data-edit-key identity update.js already uses for the form controls.
-  [...paneNodes.get('links').querySelectorAll('.link-filter')]
-    .forEach((input, at) => input.setAttribute('data-edit-key', `sidepanel:link-filter:${at}`));
   if (parts.openPreview) paneNodes.get('preview').appendChild(parts.openPreview);
 
   for (const [name, label] of statics) {
