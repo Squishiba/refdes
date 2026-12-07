@@ -5,7 +5,8 @@
   card is open the span and its result row are outlined together, and hovering
   a result row outlines it and its span together the other way (no card from
   the results side). The outline is keyed to the calc's id, so it survives a
-  debounced recompute, an auto-fill and a field edit without flickering and
+  debounced recompute and a field edit without flickering; auto-fill and
+  **Fill** rewrite the text, which clears it the same way typing does, and it
   clears when the hovered span is deleted or edited away. Cards and outlines
-  close on scroll, **Escape**, or leaving both span and card. The card omits
-  `uses` / `used by`: the `/calc` response carries no dependency data.
+  close on scroll, **Escape**, typing, or leaving both span and card. The card
+  omits `uses` / `used by`: the `/calc` response carries no dependency data.

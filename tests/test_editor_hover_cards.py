@@ -742,6 +742,7 @@ await (async () => {
     cardHidden: cardOf() ? cardOf().hidden : true,
   };
   rowB.dispatch('mouseleave');
+  await sleep(260); // the row-side clear is deferred through the same 200 ms grace
   results.rowLeaveClears = {
     hotBands: hotBands(area).length,
     hotRows: hotRows(lc).length,
@@ -788,8 +789,9 @@ await (async () => {
   };
 })();
 
-// -- the cross-highlight survives a recompute with the same span and clears
-//    when the hovered span is gone
+// -- the cross-highlight survives a genuine rebuild (an UNHOVERED span's content
+//    changes, so the bands are re-created) and clears when the hovered span is
+//    gone
 await (async () => {
   const text = '`A := 1 V * 1 | V = 5 V` `B := 2 V | V = 2 V`';
   const spanA = calcSpan(text, 'A := 1 V * 1 | V = 5 V', {
@@ -797,9 +799,16 @@ await (async () => {
     message: 'inline calc A: stored result says 5 V, now computes 1 V',
   });
   const spanB = calcSpan(text, 'B := 2 V | V = 2 V', { name: 'B', status: 'ok', computed: '2 V' });
+  // B is not hovered; its content changes with the same offsets, so calcKey
+  // differs and render() rebuilds the band DOM (the non-vacuous rebuild).
+  const spanB2 = calcSpan(text, 'B := 2 V | V = 2 V', {
+    name: 'B', status: 'stale', computed: '3 V',
+    message: 'inline calc B: stored result says 2 V, now computes 3 V',
+  });
   const same = { revision: 'r1', spans: [spanA, spanB] };
-  const gone = { revision: 'r1', spans: [spanB] };
-  calcQueue = [same, same, gone];
+  const changed = { revision: 'r1', spans: [spanA, spanB2] };
+  const gone = { revision: 'r1', spans: [spanB2] };
+  calcQueue = [same, changed, gone];
   itemsQueue = [];
   const { area, lc } = await setupCalc(text);
   const bandA = bandById(area, '0:A');
@@ -807,7 +816,7 @@ await (async () => {
   move(area, 30, 18);
   await sleep(320);
   results.recomputeHovered = { bandA: hasHotBand(area, '0:A'), rowA: hasHotRow(lc, '0:A') };
-  area.dispatch('focus');
+  area.dispatch('focus'); // the un-hovered B changes: a real band rebuild
   await flush();
   results.recomputeSame = { bandA: hasHotBand(area, '0:A'), rowA: hasHotRow(lc, '0:A') };
   area.dispatch('focus');
@@ -859,6 +868,24 @@ await (async () => {
   area.dispatch('mouseleave');
   await sleep(260);
   results.calcCloseLeave = { down: !up(), hot: hot() };
+  // Moving row -> card within the grace keeps the pair up; the card's own
+  // mouseleave then closes it.
+  await show();
+  const rowA = rowById(lc, '0:A');
+  rowA.dispatch('mouseenter');
+  rowA.dispatch('mouseleave');
+  cardOf().dispatch('mouseenter');
+  await sleep(260);
+  results.rowToCardShown = up() && hot();
+  cardOf().dispatch('mouseleave');
+  await sleep(260);
+  results.rowToCardClosed = { down: !up(), hot: hot() };
+  // Typing closes the calc outline/card like a reference card (item 1's doc
+  // claim relies on this). Do it last: the input schedules a recalculation.
+  await show(); results.calcInputShown = up() && hot();
+  area.dispatch('input');
+  results.calcCloseInput = { down: !up(), hot: hot() };
+  lc.destroy();
 })();
 
 // -- Fill works through the card and closes it
@@ -1242,12 +1269,19 @@ def test_calc_hover_cards_and_cross_highlighting(tmp_path):
         "the row that was hot before it: " + repr(no)
     )
 
-    for shown in ("calcEscapeShown", "calcScrollShown", "calcLeaveShown"):
+    for shown in ("calcEscapeShown", "calcScrollShown", "calcLeaveShown", "calcInputShown"):
         assert results[shown] is True, f"{shown}: the card and outline are up before the trigger"
-    for closed in ("calcCloseEscape", "calcCloseScroll", "calcCloseLeave"):
+    for closed in ("calcCloseEscape", "calcCloseScroll", "calcCloseLeave", "calcCloseInput"):
         assert results[closed] == {"down": True, "hot": False}, (
             f"{closed}: the trigger closes the card and clears the outline: " + repr(results[closed])
         )
+    assert results["rowToCardShown"] is True, (
+        "moving row -> card within the grace keeps the pair outlined: "
+        + repr(results["rowToCardShown"])
+    )
+    assert results["rowToCardClosed"] == {"down": True, "hot": False}, (
+        "leaving the card after a row->card move closes it: " + repr(results["rowToCardClosed"])
+    )
 
     assert results["fillButtonShown"] is True
     fill = results["fillThroughCard"]

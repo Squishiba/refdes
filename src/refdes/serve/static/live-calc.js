@@ -289,9 +289,10 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     if (rowHotId !== String(line.dataset.calcId)) return;
     pointerInsideRows = false;
     rowHotId = null;
-    paintCalcHot(null);
+    // Defer through the span side's cancelable grace (row -> card keeps it up).
     const highlight = area && area._refdesHighlight;
-    if (highlight && typeof highlight.clearCalcHot === 'function') highlight.clearCalcHot();
+    if (highlight && typeof highlight.scheduleCalcHotClear === 'function') highlight.scheduleCalcHotClear();
+    else paintCalcHot(null);
   }
   function readColumnPref() {
     try { return localStorage.getItem(COLUMN_KEY) !== 'off'; } catch (_) { return true; }

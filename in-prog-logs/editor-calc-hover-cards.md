@@ -83,6 +83,23 @@ duplicate-name same-line id collision was checked and left (diagnostic-only
 edge, server flags duplicates; not worth the lines). Red-first: removing the
 refresh call makes the field-edit card test fail on the old status.
 
+## Review round 3
+
+Fixed: docs/changelog no longer claim the outline survives auto-fill/Fill (it
+clears on the input, like typing — that behavior is intentional); the row-side
+clear now defers through the same cancelable grace as the span side, so
+row -> card within the window keeps the outline; docs now say the outline is
+independent of the card and appears on hover, card after its delay; the CSS
+comment now credits higher specificity, not link order; and the recompute test
+changes an UNHOVERED span's content so the band genuinely rebuilds (red-first:
+removing the re-apply makes `bandA` false) plus a typing-close assertion.
+
+Skipped on purpose (agreed low value): duplicate same-line name id collision
+(diagnostic-only, server flags it); `uses`/`used by` absence not pinned (honest
+omission); harness running twice / module cache (runtime only); the
+`hotRows(...)` name nit, stale module docstring scope, and brittle CSS-selector
+pins (cosmetic).
+
 ## Result
 
-Done. src/ added lines ~349 (under the 350 gate).
+Done. src/ added lines 348 (under the 350 gate).

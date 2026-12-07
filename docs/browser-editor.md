@@ -124,19 +124,22 @@ and a drag still selects text — while on a link it opens a new tab with
 on scroll, on **Escape**, on typing, and when the pointer leaves both the span
 and the card; a card does not survive the item view being replaced.
 
-Hovering a calc span (the blue band the live calc response placed) for a
-quarter of a second opens a calc card and, while it is open, outlines that span
-and its live-calc result row together. The card shows the calc's name and a
-status badge (`up to date`, `stale`, `no stored result` or `error`), the
-computed value in large type with `text says …` when the span is stale, the
-expression and its unit, and a **Fill** button exactly when the row has one
-(the same stale-plus-result-slot gate live-calc uses). Hovering a result row
-outlines the row and its calc span together, with no card (D12 asks only for
-the outline from the results side). The outline is keyed to the calc's id, not
-to a DOM node, so it survives a debounced recompute, an auto-fill and a field
-edit without flickering, and clears when the hovered span is deleted or edited
-away. The calc card and outline close on scroll, Escape and leaving both span
-and card, the same rules as the reference and link cards.
+Hovering a calc span (the blue band the live calc response placed) outlines
+that span and its live-calc result row together immediately, on hover — the
+outline is independent of the card and has its own short grace, so it stays
+while you move between the span, the card and the row. After the quarter-second
+delay a calc card opens. It shows the calc's name and a status badge (`up to
+date`, `stale`, `no stored result` or `error`), the computed value in large type
+with `text says …` when the span is stale, the expression and its unit, and a
+**Fill** button exactly when the row has one (the same stale-plus-result-slot
+gate live-calc uses). Hovering a result row outlines the row and its calc span
+together, with no card (D12 asks only for the outline from the results side).
+The outline is keyed to the calc's id, not to a DOM node, so it survives a
+debounced recompute and a field edit without flickering. Auto-fill and **Fill**
+rewrite the text, which clears it the same way typing does, and it clears when
+the hovered span is deleted or edited away. The calc card and outline close on
+scroll, Escape, typing and leaving both span and card, the same rules as the
+reference and link cards.
 
 The `/calc` row carries the name, status, computed value and message only, so
 the card reads `text says …` from the server's own stale message and shows the

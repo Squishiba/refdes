@@ -130,8 +130,7 @@ function calcExprUnit(text) {
   const expr = (bar >= 0 ? body.slice(0, bar) : body).trim();
   return { expr, unit: bar >= 0 ? body.slice(bar + 1).trim() : '' };
 }
-// The row rides the band span as `_calcRow`; ctx.area reaches live-calc and
-// ctx.hide closes the card on Fill.
+// The row rides the band span as `_calcRow`; ctx.hide closes the card on Fill.
 function fillCalcCard(cardNode, span, ctx) {
   const row = span && span._calcRow;
   if (!row) return false;
@@ -594,8 +593,7 @@ function createLayer(area, layer, inner) {
     inner.style.transform = `translate(-${area.scrollLeft || 0}px, -${area.scrollTop || 0}px)`;
   }
 
-  // W8b cross-highlight: one id is "hot"; band and row are painted from it so it
-  // survives a rebuild of either side (D12). paintCalcHot re-applies after one.
+  // W8b cross-highlight: one id is "hot"; band and row are painted from it.
   function paintBandsHot() {
     let found = false;
     for (const span of inner.children || []) {
@@ -621,8 +619,7 @@ function createLayer(area, layer, inner) {
   function cancelHoverClear() {
     if (hoverClearTimer !== null) { clearTimeout(hoverClearTimer); hoverClearTimer = null; }
   }
-  // The outline is its own pointer state (D12: outline on hover, card after the
-  // delay); a miss uses the card's grace, cancelled by entering card or row.
+  // The outline is its own pointer state; a miss uses a short cancelable grace.
   function scheduleHoverClear() {
     cancelHoverClear();
     hoverClearTimer = setTimeout(() => { hoverClearTimer = null; clearCalcHot(); }, 200);
@@ -656,8 +653,7 @@ function createLayer(area, layer, inner) {
     dropHot();
   }
   function handleCardHide(span) { openCalcId = null; hideCalcHot(span); }
-  // After a rebuild, re-render an open card from the fresh row: a field edit can
-  // change status/computed without moving the span.
+  // After a rebuild, re-render an open card from the fresh row (field edit).
   function refreshOpenCalcCard() {
     if (openCalcId === null) return;
     for (const span of inner.children || []) {
@@ -794,6 +790,7 @@ function createLayer(area, layer, inner) {
     // and reads calcHotId() after its own re-render to re-apply its half.
     setCalcHot,
     clearCalcHot,
+    scheduleCalcHotClear: scheduleHoverClear,
     calcHotId,
     detach() {
       layers.delete(ctrl);
