@@ -580,7 +580,12 @@ def test_the_styled_source_is_wired_into_the_body_only():
 
     with open(os.path.join(STATIC, "item.js"), encoding="utf-8") as fh:
         item = fh.read()
-    assert "bodyArea._refdesLayer || bodyArea" in item
+    # BOTH body mounts must place the layer wrapper: the D10 calc-column
+    # branch (source.appendChild) and the plain fallback (body.appendChild).
+    # A single substring check left the default branch unpinned.
+    assert item.count("bodyArea._refdesLayer || bodyArea") == 2
+    assert "source.appendChild(bodyArea._refdesLayer || bodyArea);" in item
+    assert "body.appendChild(bodyArea._refdesLayer || bodyArea);" in item
     assert "el('pre', 'body-text'" in item
 
     with open(os.path.join(STATIC, "index.html"), encoding="utf-8") as fh:

@@ -88,6 +88,12 @@ Chromium: with the page open on REQ-001, `[[REQ-009]]` was red; writing a new
 REQ-009 item file on disk made the serve rebuild and the ref turn blue with
 the URL unchanged (no reload). GONE-9 stayed red.
 
+A late review of W7a also asked to pin both `bodyArea._refdesLayer || bodyArea`
+mounts in `item.js` (the calc-column branch and the plain fallback), not just
+one substring. The wiring test now requires two occurrences plus each exact
+`appendChild` statement; reverting only the `source.appendChild` line made it
+fail (`assert 1 == 2`), and restoring it passes.
+
 ## Deliberate differences from the mockup
 
 - The mockup's regex only handles bare `[[ID]]`; the real build follows the
