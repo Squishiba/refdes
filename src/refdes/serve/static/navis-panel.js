@@ -235,14 +235,13 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
 
   function loadItem(itemId) {
     if (itemCache.has(itemId)) return itemCache.get(itemId);
-    const promise = (async () => {
-      try {
-        const item = await apiFn('/api/items/' + encodeURIComponent(itemId));
-        return { ok: true, item };
-      } catch (_) {
+    const promise = Promise.resolve()
+      .then(() => apiFn('/api/item/' + encodeURIComponent(itemId)))
+      .then((item) => ({ ok: true, item }))
+      .catch(() => {
+        if (itemCache.get(itemId) === promise) itemCache.delete(itemId);
         return { ok: false, item: null };
-      }
-    })();
+      });
     itemCache.set(itemId, promise);
     return promise;
   }

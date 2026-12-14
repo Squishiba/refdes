@@ -208,7 +208,7 @@ function makeApi(payload, itemHandler) {
       || path === '/api/navis/mint') {
       return {};
     }
-    if (path.startsWith('/api/items/')) {
+    if (path.startsWith('/api/item/')) {
       state.itemCalls.push(path);
       return itemHandler ? itemHandler(path, state.itemCalls.length) : {};
     }
@@ -418,8 +418,13 @@ await (async () => {
     item: 'NOTE-002', href: 'note-002.html', file: 'items/note-b.md', line: 0,
     archived: true, changed: true, orphan: true,
   };
+  let fail = true;
   const ctx = await mount(payloadOf([itemless, orphan]), async () => {
-    throw new Error('item gone');
+    if (fail) throw new Error('item gone');
+    return {
+      type: 'requirement', board: 'board-b', title: 'Recovered title',
+      body: 'Recovered body', stage: 'addressed', check: 'pass',
+    };
   });
   await openPanel(ctx);
   const il = rowByText(ctx.panel, itemless.text);
@@ -450,6 +455,22 @@ await (async () => {
     note: (find(ctx.card, 'hovercard-note') || {}).textContent || '',
     file: (find(ctx.card, 'hovercard-file') || {}).textContent || '',
     openHref: (find(ctx.card, 'hovercard-open') || {}).href || null,
+    itemCalls: ctx.state.itemCalls.slice(),
+  };
+  // a failed fetch is not cached forever: the next hover retries and succeeds
+  ctx.panel.dispatch('mouseleave');
+  await sleep(260);
+  fail = false;
+  const or2 = rowByText(ctx.panel, orphan.text);
+  or2.rects = [R(900, 300, 1180, 350)];
+  ctx.panel.dispatch('mousemove', { clientX: 1000, clientY: 320 });
+  await sleep(300);
+  await flush();
+  results.orphanRetry = {
+    shown: !ctx.card.hidden,
+    title: (find(ctx.card, 'hovercard-title') || {}).textContent || '',
+    body: (find(ctx.card, 'hovercard-body') || {}).textContent || '',
+    note: (find(ctx.card, 'hovercard-note') || {}).textContent || '',
     itemCalls: ctx.state.itemCalls.slice(),
   };
 })();
@@ -615,24 +636,24 @@ def test_navis_rows_are_hoverable(tmp_path):
     assert basic["file"] == "items/note-a.md:5", basic["file"]
     assert basic["openHref"] == "#/items/NOTE-001", basic["openHref"]
     assert "Check the bus voltage before power-on." in basic["text"], basic["text"]
-    assert basic["itemCalls"] == ["/api/items/NOTE-001"], basic["itemCalls"]
+    assert basic["itemCalls"] == ["/api/item/NOTE-001"], basic["itemCalls"]
     assert basic["left"] == "362px", "placement left of the panel: " + repr(basic["left"])
     assert basic["top"] == "100px", basic["top"]
 
     first = r["cacheFirst"]
     assert first["body"] == "body text 1", first
-    assert first["calls"] == ["/api/items/NOTE-001"], first["calls"]
+    assert first["calls"] == ["/api/item/NOTE-001"], first["calls"]
     assert any(c.split()[-1] == "warn" for c in first["dots"]), (
         "an open item with no failing check paints the amber dot: " + repr(first["dots"])
     )
     second = r["cacheSecond"]
     assert second["body"] == "body text 1", "a cached preview is reused: " + repr(second)
-    assert second["calls"] == ["/api/items/NOTE-001"], (
+    assert second["calls"] == ["/api/item/NOTE-001"], (
         "second hover on the same item does not fetch again: " + repr(second["calls"])
     )
     rebuilt = r["cacheAfterRebuild"]
     assert rebuilt["body"] == "body text 2", "refdes:rebuilt invalidates the cache: " + repr(rebuilt)
-    assert rebuilt["calls"] == ["/api/items/NOTE-001", "/api/items/NOTE-001"], rebuilt["calls"]
+    assert rebuilt["calls"] == ["/api/item/NOTE-001", "/api/item/NOTE-001"], rebuilt["calls"]
     assert any(c.split()[-1] == "bad" for c in rebuilt["dots"]), rebuilt["dots"]
 
     assert r["staleLoading"] == {"shown": True, "loading": True}, r["staleLoading"]
@@ -662,7 +683,13 @@ def test_navis_rows_are_hoverable(tmp_path):
     assert orphan["note"] == "Could not load item text.", orphan["note"]
     assert orphan["file"] == "items/note-b.md:0", orphan["file"]
     assert orphan["openHref"] == "#/items/NOTE-002", orphan["openHref"]
-    assert orphan["itemCalls"] == ["/api/items/NOTE-002"], orphan["itemCalls"]
+    assert orphan["itemCalls"] == ["/api/item/NOTE-002"], orphan["itemCalls"]
+    retry = r["orphanRetry"]
+    assert retry["shown"] is True, "a failed fetch retries on the next hover"
+    assert retry["title"] == "Recovered title", retry
+    assert retry["body"] == "Recovered body", retry
+    assert retry["note"] == "", retry
+    assert retry["itemCalls"] == ["/api/item/NOTE-002", "/api/item/NOTE-002"], retry
 
     hostile = r["hostile"]
     assert hostile["shown"] is True

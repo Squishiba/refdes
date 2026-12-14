@@ -21,9 +21,9 @@ Changes:
 Difficulties:
 - CSP lint in test_serve_static.py flags any ` onXxx:` object-literal key;
   built cardOptions then assigned `onHide` as a property like highlight.js.
-- The task explicitly specifies the fetch path `/api/items/<id>`; implemented
-  that path via the injected apiFn as required (noted the existing item route
-  spelling in serve/api.py is `/api/item/<ref>` for reviewers).
+- Item previews fetch the real server route `/api/item/<ref>` via the injected
+  apiFn; failed fetches are not cached permanently (the cache entry is dropped
+  so the next hover retries).
 
 Verification: new tests plus test_editor_navis_panel.py,
 test_editor_navis_panel_actions.py, test_editor_hover_cards.py,
