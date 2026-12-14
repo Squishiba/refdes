@@ -1,0 +1,6 @@
+Task: release the CLI as 0.7.0 (the compact browser-editor redesign, W1-W8).
+
+- release.py cli 0.7.0: tests passed, pyproject bumped, 16 fragments folded, wheel+sdist built, twine check passed.
+- CHANGELOG: added the [0.7.0] - 2026-12-13 heading and compare links by hand.
+
+Not done here: tag, PyPI upload, fresh-install check (follow the merge).

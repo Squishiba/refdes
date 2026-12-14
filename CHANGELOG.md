@@ -7,6 +7,165 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+### Added
+
+- The browser editor's body now shows a hover card for a live-calc span after a
+  quarter of a second: the calc's name and a status badge, the computed value in
+  large type (`text says …` when the span is stale), the expression and its
+  unit, and a **Fill** button exactly when the live-calc row has one. While the
+  card is open the span and its result row are outlined together, and hovering
+  a result row outlines it and its span together the other way (no card from
+  the results side). The outline is keyed to the calc's id, so it survives a
+  debounced recompute and a field edit without flickering; auto-fill and
+  **Fill** rewrite the text, which clears it the same way typing does, and it
+  clears when the hovered span is deleted or edited away. Cards and outlines
+  close on scroll, **Escape**, typing, or leaving both span and card. The card
+  omits `uses` / `used by`: the `/calc` response carries no dependency data.
+
+- The browser editor's item list now marks a row whose item has unsaved
+  changes (a small dot, tooltip and accessible name `unsaved changes`), so
+  you can see which items are still dirty after you switch away. The marker
+  appears on the first edit and clears on Save, Discard, or when the last
+  pending change is undone, updating in place without rebuilding the list,
+  and shows for a draft a reload restored from the browser tab before you
+  open that item again.
+
+- The browser editor's body now shows hover cards for `[[ID]]` references and
+  `[text](url)` links. Hovering a reference for a quarter of a second shows its
+  id, type, board, title, status dot, stage and check, an **Open** link and the
+  *Ctrl/⌘ + click to open* hint, using the rows the id list already fetched (no
+  request per hover); an unknown id says so only when the id list loaded
+  complete. A link card shows the address. **Ctrl/⌘ + click** opens a reference
+  as an item link and a link in a new tab with `noopener`, but only for `http`,
+  `https` and `mailto`; a plain click still places the caret and a drag still
+  selects text. Cards close on scroll, **Escape**, typing, or leaving the span
+  and card, and do not outlive the item view.
+
+- While the side panel is a rail, one line under the item header's metadata
+  summarises the outgoing links: `governed_by BND-THM-001 · part_of, refines:
+  none · edit links`. The ids open their item, verbs with nothing on them
+  group as `…: none` (editable verbs, plus a read-only item's own verbs),
+  and **edit links** opens the panel on
+  its Links tab (an item with no editable link verbs reads **show links**).
+  The line is one row (a long list clips with an ellipsis and
+  **edit links** stays in place), absent while the panel is open, and it
+  follows every collapse and expand at once.
+- Fixed: the rail now marks which tab is open (the accent edge was left
+  transparent); the Links count follows pending (unsaved) link adds and
+  removes immediately; and a side panel rebuild that restores the scroll
+  position no longer pulls back a reader who has started scrolling.
+
+- The browser editor's styled source now also styles `[[ID]]` references
+  (blue and underlined, with an unknown project id in red and wavy), including
+  a `DISPLAY-ID@key` composite, `#field` fragment and `|label`. `[text](url)`
+  links, Navi markers (`<!--navi: …-->`) in an amber band, fenced code blocks
+  (``` or ~~~, with nothing styled inside), `---` dividers, and blue list and
+  quote markers with italic quote text are drawn too. The id list is a second
+  `/api/items?limit=5000` request (the item list sends no limit, so the
+  server's default 500 applies), made once per page and refreshed after a
+  project rebuild — immediately with a body open, otherwise on the next
+  mount — never per keystroke; a truncated answer marks nothing unknown.
+
+- The browser editor's body now shows its markdown styled: a highlighted copy
+  sits behind the see-through textarea. Bold, italic, strikethrough, inline
+  code, calc spans and headings are drawn with the same monospace font, size
+  and line height, so the live calc rows keep their level; typing, selection,
+  undo, the formatting bar, drafts and Fill still run through the textarea. A
+  read-only body stays a plain `<pre>`.
+
+### Changed
+
+- The browser editor's item view now uses a compact header: `ID — title` with
+  the **Navis** button beside it, then one metadata line carrying the type and
+  board chips, stage, check, `file:line`, and the import/seal state.
+- Fields set on an item stay in a two-column grid; fields whose value is only
+  inherited are folded into one `Inherited: … — override` line, and
+  **override** turns them into the same controls.
+- One Save bar sticks to the bottom of the item pane and appears only while a
+  field, the body, or a link change is unsaved, naming what is pending; Save is
+  the only primary button in that bar. Drafts stay per item when you switch items.
+
+- The browser editor's filters and item list are now one left column: the filters on top, with a scrolling list of two-line rows beneath (a status dot, the id, and the type/board, then the title clamped to two lines). A **☰** button collapses the column to a 42 px rail and the browser remembers the choice. With no filter or search active, up to three recently opened items appear under **Recent** above **All items**.
+
+- The browser editor's Links tab now has a chip-style link editor: one row per
+  editable verb with its declared target type(s), the current links as chips
+  with a remove **×**, pending adds as green chips and pending removes as
+  struck-through red chips, each with an undo. **add** opens a type-ahead that
+  lists nothing until you type, caps at eight results (same board first,
+  already-linked items greyed out), and works by keyboard (arrows, Enter,
+  Escape). The incoming links are read-only `verb  ID  title` rows with
+  clickable ids.
+
+- The editor's live calc results now sit in a column beside the body text
+  (Calcpad-style) instead of a panel under the textarea. Each row is level
+  with the visual line where its calc span ends, wrapped lines included;
+  rows that would overlap stack down. A header strip shows a one-line
+  summary (`4 results · 1 stale`, or `none yet`), and a toggle hides and
+  restores the column (remembered per browser). Drag the divider to resize
+  it. The body textarea, its draft and the save path are unchanged, as are
+  the auto-fill preference, Fill button and debounce.
+
+- The browser editor's formatting bar now draws 1-bit pixel icons (24 px,
+  crisp) on the buttons that have a matching glyph: bold, italic,
+  strikethrough, code, code block, heading, bullets, numbered, quote, hr,
+  link and table, plus the refdes row's calc, image and source buttons. The
+  reference, figure, span, value and navi buttons keep their text labels.
+  Icon-only buttons keep their accessible names and gain tooltips; Save,
+  Discard and the Navis toggle keep their visible text beside their icon.
+
+- The browser editor's left column now narrows the item list with a scope row
+  of `workspace ▸ board ▸ type` dropdowns (each value shown with its count)
+  instead of the Browse tree. The workspace and board levels hide when the
+  project has only one value for them, changing a level clears lower levels
+  that no longer exist under it, and **clear** resets all three. A "needs attention" line adds one-click **failing** and **open**
+  filters, every other facet and text filter moves behind a **Filters**
+  disclosure that remembers whether it is open, and active filters show as
+  removable chips above the list.
+
+- The browser editor's item view now has a docked side panel on the right with
+  **Links**, **Checks**, **Coverage** and **Preview** tabs, opening on Links.
+  The link pickers and the outgoing/incoming lists, the checks and diagnostics,
+  coverage, and the rendered preview moved out of the old blocks below the
+  body; the live calc column and the Save bar stay where they were. The Checks
+  tab label shows the failing-check count, and the preview iframe is created
+  only when its tab is first shown.
+- The side panel collapses to a 46 px rail of tab icons with a toggle in the
+  same top-right spot, and a rail icon opens its tab. The rail shows the link
+  count and a red failing-check count. The open tab and the collapsed choice
+  are remembered per browser; a window narrower than 1200 px starts as a rail,
+  and an explicit expand lasts until the page reloads. A re-render keeps the
+  open tab, the rail state, the panel's scroll position and focus in a link
+  picker.
+
+### Fixed
+
+- `refdes check` now shows a date value as the author wrote it. YAML turns an
+  unquoted ISO date into a `date` object, so a date field in a project whose
+  `date_format:` is not ISO, an enum field holding a date-shaped word, a
+  `tags:`/`options:`/`tasks:` entry, a citation `page:`, a link target, an
+  `on_change:` mode, an item `type:`, a `supersedes:` target's status, and a
+  hand-edited lockfile record all reported `datetime.date(2026, 1, 5) is not
+  a valid date` -- a Python constructor call, not the keystroke. They now say
+  `2026-01-05`. Quoted strings keep their quotes.
+
+- The browser editor's styled source no longer paints `[[ID|x]y]]` or a
+  bare/broken `@` as a reference when the server would reject it; only a
+  composite `DISPLAY-ID@key` is kept as the deliberate extension.
+- A forced id-set refetch that fails after a rebuild is retried on the next
+  mount instead of the old set short-circuiting the retry.
+
+- The browser editor's link popup now scrolls: with many matches it is capped
+  and scrolls inside its own box (arrow-key selection scrolls the chosen row
+  into view) instead of growing off the bottom of a short window.
+- Opening a link popup, searching, then navigating to another item and back no
+  longer reopens the popup with the old search: the popup state is kept only
+  across a same-item refresh, not across item navigation.
+- The incoming-links title fetch now runs only when the Links tab is shown, and
+  its result is reused across items in the same revision, so opening items that
+  never show the Links tab no longer fetches the whole item list each time.
+
 ## [0.6.1] - 2026-12-03
 
 ### Added
@@ -7852,7 +8011,8 @@ show a node under each board holding only that board's members.
   line-ending independent.
 - Author, licence, and project URL metadata.
 
-[Unreleased]: https://github.com/Squishiba/refdes/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/Squishiba/refdes/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Squishiba/refdes/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/Squishiba/refdes/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Squishiba/refdes/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Squishiba/refdes/compare/v0.4.0...v0.5.0
