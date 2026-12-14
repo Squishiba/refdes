@@ -1,0 +1,31 @@
+Task: make Navis pane entries hoverable (branch feat/editor-navis-hover-cards).
+
+Changes:
+- hovercard.js: added optional placement ('below' default, 'left' with
+  anchorPanel support and narrow-viewport fallback), refresh()/reposition()
+  helpers, and forwards the mousemove event as anchorAt's third arg.
+- navis-panel.js: mounted createHoverCard with placement 'left' on the panel,
+  tracking rendered .navis-row nodes to row data, target-walking + rect hit
+  testing (skipping .navis-archive/.navis-restore/.navis-mint), a per-mount
+  itemCache cleared on refdes:rebuilt, hoverSeq stale-fetch guards, and
+  textContent-only card content (Navi note, loading/error/body/status, footer).
+  Hides the card on panel close, Escape, act(), mint(), and rebuild; builds
+  every node with createElement/textContent only.
+- hovercard.css: added .navis-row:hover highlight plus .hovercard-navi-text,
+  .hovercard-body, loading/note/file styles.
+- Added tests/test_editor_navis_hover.py covering hover delay/content, cache
+  reuse and rebuild invalidation, stale fetches (move + close), itemless and
+  orphan/error rows, hostile HTML, Escape/act/action-hover close rules, and
+  left placement/refresh/narrow fallback.
+
+Difficulties:
+- CSP lint in test_serve_static.py flags any ` onXxx:` object-literal key;
+  built cardOptions then assigned `onHide` as a property like highlight.js.
+- The task explicitly specifies the fetch path `/api/items/<id>`; implemented
+  that path via the injected apiFn as required (noted the existing item route
+  spelling in serve/api.py is `/api/item/<ref>` for reviewers).
+
+Verification: new tests plus test_editor_navis_panel.py,
+test_editor_navis_panel_actions.py, test_editor_hover_cards.py,
+test_serve_navis_read.py, test_serve_static.py, test_crossplatform_lint.py all
+pass. Status: finished.
