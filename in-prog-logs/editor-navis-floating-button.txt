@@ -1,0 +1,48 @@
+Task: make the Navis button float over the editor pane while scrolling
+(branch feat/editor-navis-floating-button). Finished.
+
+What changed
+- item.js: stopped re-parenting navisToggle() into .item-header-row; the
+  toggle now stays mounted on document.body where app.js's
+  mountNavisPanel(document.body, api) placed it, so style.css's fixed
+  placement makes it float over the pane. Dropped the now-unused
+  navisToggle import; kept the homeNavisToggle() safety calls (they are
+  no-ops with the toggle already on the mount root, and app.js's
+  create/empty-route calls are untouched).
+- itemheader.css: removed the `.item-header-row .navis-toggle` static
+  override (the toggle is no longer in the header) and added
+  padding-right: 120px to .item-header-row so a long heading at scroll
+  top stops short of the floating pill.
+- style.css (.navis-toggle/.navis-panel only): both read
+  `right: var(--navis-right, 12px)` with `transition: right .16s ease`
+  (matches the side panel's own .16s ease transitions); panel z-index
+  raised 10 -> 12 so it stays above the panel (z-index 6) edge region.
+- sidepanel.js: added setNavisRight(px) (guarded on documentElement and
+  style.setProperty so the minimal Node DOM stubs never throw);
+  markHost(host, collapsed) sets '58px' railed (46px rail + 12px gap) /
+  '392px' expanded (380px panel + 12px gap), homeSidePanel sets '12px'.
+  Widths verified against sidepanel.css (.sidepanel 380px, .rail 46px).
+- tests/test_editor_compact_header.py: header scenario now asserts the
+  toggle stays on the mount root and is NOT in the pane; navisFallback
+  scenario keys renamed (inPane*); new node scenario `navisRight` drives
+  createSidePanel/toggle-click/homeSidePanel and asserts the
+  --navis-right property is 392px/58px/12px; new static test
+  test_the_floating_navis_toggle_is_css_pinned checks the style.css,
+  itemheader.css and item.js rules.
+
+Notes/difficulties
+- The harness's document stub in test_editor_compact_header.py gained a
+  documentElement.style.setProperty/getPropertyValue pair (same shape as
+  FakeNode's style); the other editor harnesses were not touched and
+  rely on the guard in setNavisRight.
+- navis-panel.js's header comment still describes the item.js
+  re-parenting; navis-panel.js is owned by a parallel worker per the
+  task rules, so it was left alone. The docstring of this test file
+  records the new contract.
+
+Verification
+- PYTHONPATH=<worktree>/src pytest -q on
+  test_editor_compact_header.py, test_editor_side_panel.py,
+  test_editor_navis_panel.py, test_editor_navis_panel_actions.py,
+  test_editor_pixel_icons.py, test_serve_static.py -> 140 passed.
+- test_crossplatform_lint.py -> 26 passed.

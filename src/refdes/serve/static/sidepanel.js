@@ -74,9 +74,22 @@ function session(host, storage) {
   return host._refdesSidePanel;
 }
 
+// The Navis toggle/panel float over the editor pane (style.css reads
+// --navis-right); tell them where the pane's right edge is so they never
+// hide behind the panel. Guarded so the minimal Node DOM stubs of the
+// harnesses (no documentElement) never throw.
+function setNavisRight(px) {
+  if (typeof document !== 'undefined' && document.documentElement
+    && document.documentElement.style
+    && typeof document.documentElement.style.setProperty === 'function') {
+    document.documentElement.style.setProperty('--navis-right', px);
+  }
+}
+
 function markHost(host, collapsed) {
   toggleClass(host, 'sidepanel-host', true);
   toggleClass(host, 'sidepanel-railed', collapsed);
+  setNavisRight(collapsed ? '58px' : '392px'); // rail 46px + 12px gap / panel 380px + 12px
 }
 
 // Remove the host's space reservation (the create form and the empty selection
@@ -92,6 +105,7 @@ export function homeSidePanel(host) {
   }
   toggleClass(host, 'sidepanel-host', false);
   toggleClass(host, 'sidepanel-railed', false);
+  setNavisRight('12px'); // no panel on the create/empty views: float at the viewport edge
 }
 
 export function createSidePanel(host, item, parts = {}) {
