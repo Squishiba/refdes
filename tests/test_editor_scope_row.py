@@ -437,6 +437,49 @@ results.clicks = {
   results.activeChips.afterRemove = calls;
 }
 
+// ---- the Entry number filter ---------------------------------------------
+{
+  results.numberParams = {
+    parsedWithType: filters.parseFilters('#/items?type=log&number=42'),
+    parsedRange: filters.parseFilters('#/items?number=10-20'),
+    parsedEmpty: filters.parseFilters('#/items?type=log&number='),
+    queryWithType: filters.filterQuery({ type: 'log', number: '42' }),
+    queryRange: filters.filterQuery({ number: '10-20' }),
+  };
+}
+{
+  const { box, calls } = renderSidebar(WITH_WORKSPACES, { type: 'log', q: 'rail' });
+  const input = findAll(box, 'text-filter').find((node) => node.getAttribute('aria-label') === 'Entry number');
+  results.numberFilter = { present: input !== undefined, initial: input ? input.value : null };
+  input.value = '42';
+  input.dispatch('change');
+  input.value = '  10-20  ';
+  input.dispatch('change');
+  results.numberFilter.calls = calls;
+}
+{
+  const { box, calls } = renderSidebar(WITH_WORKSPACES, { type: 'log', number: '42' });
+  const input = findAll(box, 'text-filter').find((node) => node.getAttribute('aria-label') === 'Entry number');
+  results.numberFilter.current = input.value;
+  input.value = '';
+  input.dispatch('change');
+  results.numberFilter.afterClear = calls;
+}
+{
+  const { box, calls } = renderSidebar(WITH_WORKSPACES, { type: 'log', number: '42' });
+  const numberChip = findAll(box, 'active-chip').find((chip) => (
+    find(chip, 'active-chip-label').textContent.startsWith('number:')
+  ));
+  results.numberChip = {
+    panels: findAll(box, 'active-filters').length,
+    labels: findAll(box, 'active-chip-label').map((node) => node.textContent),
+    present: numberChip !== undefined,
+    removeLabel: numberChip ? find(numberChip, 'active-chip-remove').getAttribute('aria-label') : null,
+  };
+  if (numberChip) find(numberChip, 'active-chip-remove').click();
+  results.numberChip.afterRemove = calls;
+}
+
 // ---- the second request is unchanged -------------------------------------
 results.treeQuery = {
   empty: filters.treeQuery({}),
@@ -444,6 +487,9 @@ results.treeQuery = {
     q: 'rail', type: 'requirement', board: 'board-a', workspace: 'alpha',
     tag: 'power', file: 'items/all.yaml', stage: 'open', check: 'pass',
     blocked: 'no', links_to: 'REQ-001', linked_from: 'k1', missing_verb: 'satisfies',
+  }),
+  number: filters.treeQuery({
+    number: '10-20', type: 'log', board: 'board-a', workspace: 'alpha', q: 'rail',
   }),
 };
 
@@ -694,14 +740,14 @@ def test_the_filters_disclosure_remembers_open_or_closed(results):
 def test_the_sidebar_has_a_search_box_scope_and_every_old_facet_in_the_disclosure(results):
     got = results["sidebar"]
     assert got["hasSearch"] is True
-    assert got["searchPlaceholder"] == "title or tags"
+    assert got["searchPlaceholder"] == "id, title, or tags"
     assert got["scopeSelects"] == 3
     assert got["scopeReturned"] is True
     assert got["headings"] == [
         "Coverage stage", "Check state", "Blocked", "Tag", "Source file",
-        "Links to", "Linked from", "Missing link verb",
+        "Links to", "Linked from", "Missing link verb", "Entry number",
     ]
-    assert got["textInputs"] == 4
+    assert got["textInputs"] == 5
     assert got["hasBrowse"] == 0
 
 
@@ -755,6 +801,41 @@ def test_second_request_drops_grouping_filters_keeps_the_rest_and_limits_to_one(
         "missing_verb": ["satisfies"],
         "limit": ["1"],
     }
+    # `number` is not a grouping filter: the scope counts follow it.
+    number = parse_qs(urlsplit("http://x/" + query["number"]).query)
+    assert number == {"number": ["10-20"], "q": ["rail"], "limit": ["1"]}
+
+
+def test_the_number_filter_survives_the_hash_round_trip(results):
+    got = results["numberParams"]
+    assert got["parsedWithType"] == {"type": "log", "number": "42"}
+    assert got["parsedRange"] == {"number": "10-20"}
+    assert got["parsedEmpty"] == {"type": "log"}
+    assert parse_qs(urlsplit("http://x/" + got["queryWithType"]).query) == {
+        "type": ["log"], "number": ["42"],
+    }
+    assert parse_qs(urlsplit("http://x/" + got["queryRange"]).query) == {"number": ["10-20"]}
+
+
+def test_the_entry_number_input_shows_and_edits_the_number_filter(results):
+    got = results["numberFilter"]
+    assert got["present"] is True
+    assert got["initial"] == ""
+    assert got["calls"] == [
+        {"type": "log", "q": "rail", "number": "42"},
+        {"type": "log", "q": "rail", "number": "10-20"},
+    ]
+    assert got["current"] == "42"
+    assert got["afterClear"] == [{"type": "log"}]
+
+
+def test_the_number_filter_is_a_removable_active_chip(results):
+    got = results["numberChip"]
+    assert got["panels"] == 1
+    assert got["labels"] == ["number: 42"]
+    assert got["present"] is True
+    assert got["removeLabel"] == "Remove number filter"
+    assert got["afterRemove"] == [{"type": "log"}]
 
 
 def test_a_load_makes_exactly_two_item_requests_and_scope_uses_the_cache(results):
