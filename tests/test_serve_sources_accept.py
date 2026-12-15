@@ -1022,13 +1022,10 @@ def test_a_moved_lockfile_over_a_changed_source_file_is_refused(served, monkeypa
     assert "eff" not in lock(root)["citations"][CSV_PATH]["values"]
 
 
-def test_body_source_pairs_finds_a_source_span(tmp_path):
-    """Review chunk 3 (F2): direct coverage of the span branch of the
-    accept gate's walk. A `source()` that is a whole triggered span must
-    yield the same pair as the same call inside a fence -- `fetch` pins
-    what `citations.collect_source_uses` sees, and the gate refuses
-    exactly the pins this walk does not see (editor-source-picker.md §4).
-    The fence branch is the control: same fixture, same citation."""
+def test_body_source_pairs_finds_a_source_fence(tmp_path):
+    """Direct coverage of the accept gate's walk: `fetch` pins what
+    `citations.collect_source_uses` sees, and the gate refuses exactly the
+    pins this walk does not see (editor-source-picker.md §4)."""
     root = make_root(tmp_path)
     project = load_project(config_path=str(root / "refdes-project.yaml"))
     parse.load_items(project)
@@ -1039,12 +1036,7 @@ def test_body_source_pairs_finds_a_source_span(tmp_path):
         ("analysis/budget.csv", "eff")
     }
 
-    span_body = '`P := source("analysis/budget.csv", "eff") | W = 2 W`\n'
-    assert sources_mod.body_source_pairs(project, item, span_body) == {
-        ("analysis/budget.csv", "eff")
-    }
-
     # A path the item does not cite is not a pair (the validator's error,
-    # not the gate's): the span branch authorizes like the fence branch.
-    other_body = '`P := source("analysis/other.csv", "k") | W = 2 W`\n'
+    # not the gate's).
+    other_body = '```calc\nP = source("analysis/other.csv", "k") | W\n```\n'
     assert sources_mod.body_source_pairs(project, item, other_body) == set()

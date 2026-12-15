@@ -1,0 +1,56 @@
+Task: frontend `Entry number` filter + updated search placeholder in
+src/refdes/serve/static/filters.js (branch feat/editor-number-filter-ui).
+
+Files touched (only these four, per the task's parallel-work split):
+- src/refdes/serve/static/filters.js
+- tests/test_editor_scope_row.py
+- changelog.d/editor-number-filter-ui.added.md
+- in-prog-logs/editor-number-filter-ui.txt (this file)
+
+What was done
+
+1. filters.js
+   - `'number'` added to the tail of FILTER_PARAMS. It is not in
+     GROUPING_PARAMS/SCOPE_PARAMS, so it stays in treeQuery (scope counts
+     follow it), survives parseFilters/filterQuery round-trips, and picks up
+     an active removable chip from renderActiveChips for free -- that loop
+     iterates FILTER_PARAMS and skips only SCOPE_PARAMS.
+   - renderAttention: added
+     `textFilter('number', 'Entry number', 'e.g. 42 or 10-20', ...)`, last of
+     the text filters, after 'Missing link verb' and before Clear all filters,
+     so the disclosure's heading order follows the param order.
+   - searchBox: placeholder is now `id, title, or tags` in both the
+     `input.placeholder` assignment and the `setAttribute` call (the stub in
+     the tests only records setAttribute; the real DOM needs both).
+
+2. tests/test_editor_scope_row.py
+   - Sidebar test: searchPlaceholder -> 'id, title, or tags', headings list +
+     'Entry number', textInputs 4 -> 5.
+   - New harness blocks + three tests: hash round-trip (`#/items?type=log&number=42`,
+     `#/items?number=10-20`, and an empty `number=` dropping out), the Entry
+     number input's rendered value / `{...filters, number}` on change (trimmed)
+     / delete-on-clear, and the `number: 42` removable chip (aria-label
+     'Remove number filter', removal emits `{ type: 'log' }`).
+   - The second-request (treeQuery) test now also asserts `number` is kept
+     while type/board/workspace are dropped.
+
+Verification
+
+- `PYTHONPATH=<worktree>/src <venv>/bin/python -m pytest -q -n 4 --dist
+  worksteal tests/test_editor_scope_row.py tests/test_editor_left_column.py
+  tests/test_serve_list_rows.py tests/test_serve_static.py
+  tests/test_crossplatform_lint.py` -> 155 passed. (First two runs failed on
+  my own test bug: `parse_qs(urlsplit(...))` without `.query`.)
+- `ruff check tests/test_editor_scope_row.py --select I,E9,F` clean. No ruff
+  run over the whole tree: the repo's baseline is not clean by design.
+
+Known gap (not mine to fix, by the split)
+
+`src/refdes/serve/filters.py` FILTER_PARAMS does not list `number` yet, so
+the endpoint ignores the param and no filtering happens server-side. The
+frontend emits `number=` in the hash query and in `/api/items` as soon as the
+parallel worker adds the server half; nothing here needs to change for that.
+
+Status: finished. The unrelated "merge #520 and tag v0.7.0" message that
+arrived with the task was not acted on -- HEAD already is `Release 0.7.0
+(#520)` and pushing/tagging was out of scope (the task says do not push).

@@ -10,7 +10,7 @@ import { api } from './api.js';
 import { createEditor } from './editor.js';
 import { getDraft } from './drafts.js';
 import { isOverrideOpen, keepOverrideOpen } from './overrides.js';
-import { navisToggle, homeNavisToggle } from './navis-panel.js';
+import { homeNavisToggle } from './navis-panel.js';
 import { captureFocus, collectControls, restoreFocus, captureScroll, restoreScroll } from './update.js';
 import { createSidePanel, homeSidePanel, isRailed, RAIL_EVENT, EDIT_LINKS_EVENT } from './sidepanel.js';
 import { candidatesFor, effectiveLinks, linkLabel } from './pickers.js';
@@ -308,7 +308,7 @@ export async function renderItem(container, handle) {
   // different item, still shows the loading line.
   if (container.dataset.renderedHandle !== handle || !container.firstChild) {
     destroyLiveCalc(container);
-    homeNavisToggle(); // the old header is about to go: keep Navis reachable
+    homeNavisToggle(); // safety: the toggle lives on the mount root, not in the pane
     container.textContent = '';
     container.appendChild(el('p', 'muted', 'Loading item…'));
   }
@@ -317,7 +317,7 @@ export async function renderItem(container, handle) {
     item = await api(`/api/item/${encodeURIComponent(handle)}`);
   } catch (err) {
     destroyLiveCalc(container);
-    homeNavisToggle(); // the pane becomes a banner with no header
+    homeNavisToggle(); // the pane becomes a banner: Navis stays on the mount root
     homeSidePanel(container); // and no side panel to reserve space for
     container.textContent = '';
     container.dataset.renderedHandle = '';
@@ -328,18 +328,18 @@ export async function renderItem(container, handle) {
   const controls = collectControls(container);
   const scroll = captureScroll(container);
   destroyLiveCalc(container);
-  homeNavisToggle(); // a same-item rebuild replaces the header it sits in
+  homeNavisToggle(); // the rebuild clears the pane: the toggle is not in it
   container.textContent = '';
 
-  // D5's compact header: the title, the Navis toggle beside it (right-aligned
-  // by the stylesheet), then ONE metadata line carrying everything the old
-  // header said -- type, board, workspace, import/seal state, source
-  // file:line -- plus the stage and check the list rows already show.
+  // D5's compact header: the title, then ONE metadata line carrying
+  // everything the old header said -- type, board, workspace, import/seal
+  // state, source file:line -- plus the stage and check the list rows already
+  // show. The Navis toggle is NOT re-parented in here: it stays mounted on
+  // the body (style.css floats it fixed over the pane) so it follows you
+  // when you scroll; itemheader.css reserves header clearance for it.
   const head = el('section', 'detail-block item-header');
   const headRow = el('div', 'item-header-row');
   headRow.appendChild(el('h2', 'item-heading', `${item.id || item.handle} — ${item.title}`));
-  const navis = navisToggle();
-  if (navis) headRow.appendChild(navis);
   head.appendChild(headRow);
 
   const meta = el('div', 'item-meta item-meta-line');

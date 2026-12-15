@@ -1,0 +1,70 @@
+Task: browser editor UI for LLM review prompt copy & YAML review import
+(new `review.js` ES module, mounted by `create.js`; tests; changelog).
+Branch: feat/editor-review-ui. Scope kept to the five files named in the
+task; `api.py`/`index.html`/`style.css` untouched (parallel workers own
+them; the integrator wires `/api/review/template` + `/api/review/import`
+over `src/refdes/review.py`).
+
+## What was built
+
+- `src/refdes/serve/static/review.js` — `createReviewPanel({ boards,
+  workspaces, initialBoard, initialWorkspace, apiFn = sharedApi,
+  onImported })` returns a `<details class="review-panel">` (summary
+  "LLM Review (template & import)"), built with createElement/textContent
+  only (dom.js `el`), no innerHTML. Scope selects reuse the create.js
+  "(file default)"-with-empty-value option pattern and are only rendered
+  when the lists are non-empty. Step 1 button loads
+  `GET /api/review/template?board=&workspace=`, fills the read-only
+  `.review-prompt` textarea, copies via `navigator.clipboard.writeText`
+  when present, and falls back to the "select and copy from the box"
+  status. Template loads carry a sequence counter so a late answer for a
+  superseded scope can never stale-write the box. Step 2: `.review-input`
+  textarea, optional `.review-destination`, *Validate* (`dry_run: true`)
+  and *Import review* (`dry_run: false`) POSTing to
+  `/api/review/import`. Validate banner previews id/task_count/
+  destination; import banner carries a link to `#/items/<id>`, clears the
+  input, calls `onImported(res)`. Errors from `payload.errors[]` /
+  `payload.error` / `err.message` render as literal text lines in
+  `.review-messages` (`role="alert"`) and the paste is preserved. Empty
+  paste refused client-side before any request; both buttons disable
+  while a request is in flight.
+- `src/refdes/serve/static/create.js` — appends the panel below the
+  Create button inside `build(schema)`, `onImported` navigates to the
+  created item. No existing control/class/behavior touched.
+
+## Difficulties
+
+- `test_serve_static.py::test_no_inline_handlers_or_dynamic_code_in_served_js`
+  failed on both new/changed files: the CSP regex
+  `\son[a-z]+\s*[:=]` (case-insensitive) reads `onImported =` (the
+  destructuring default) and `onImported:` (the call-site property) as
+  inline event handlers. Fixed without renaming the public option:
+  review.js destructures `onImported` bare (no default; undefined is the
+  no-op), create.js dot-assigns `reviewOptions.onImported`. Both sites
+  carry a comment naming the lint so nobody "cleans up" the shape.
+- The Node harness stubs `apiFn` directly (it sits above `api.js`), so
+  `init.body` is the object, not a JSON string — an early stub version
+  `JSON.parse`d it and every import "failed".
+
+## Tests
+
+- `tests/test_editor_review_ui.py` — one Node process (FakeNode harness,
+  DOM-faithful `textContent` assignment), seven scenarios: scoped
+  template GET + prompt box + clipboard + role=alert; clipboard
+  unavailable (graceful status, prompt still shown, no scope selects when
+  lists empty); stale template lands late; validate body
+  `{text, board, workspace, dry_run: true}` + banner + paste kept;
+  import body/link/onImported/clear; 422 hostile-`<script>` errors render
+  literally with no SCRIPT node and the paste kept; empty paste fires
+  nothing; double-submit disabled in flight; and the create.js mount
+  (panel below Create, form intact, Create still posts exactly once).
+- Required set all green: test_editor_review_ui,
+  test_editor_create_preview_sequence, test_editor_create_workspace,
+  test_serve_create, test_serve_static, test_crossplatform_lint —
+  193 passed (`-n 4 --dist worksteal`).
+
+## Status
+
+Finished. Not pushed. The panel is inert end-to-end until the integrator
+wires the two `/api/review/*` endpoints in `api.py` (the UI renders the
+fetch's error message cleanly until then).

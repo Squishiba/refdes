@@ -4,12 +4,11 @@
    header/table rules into the compact shapes without editing them. */
 
 .item-header { margin-bottom: 12px; }
-.item-header-row { display: flex; align-items: flex-start; gap: 10px; }
+/* The Navis toggle floats fixed over the pane (style.css .navis-toggle), so
+   the header only reserves clearance for it: a long heading at scroll top
+   stops short of the pill. */
+.item-header-row { display: flex; align-items: flex-start; gap: 10px; padding-right: 120px; }
 .item-header .item-heading { flex: 1; min-width: 0; margin: 0; font-size: 18px; overflow-wrap: anywhere; }
-/* The Navis toggle is mounted on the body by app.js; item.js re-parents the
-   one node into this header. Undo style.css's fixed top-right placement only
-   here, so a page with no item still shows it where it always was. */
-.item-header-row .navis-toggle { position: static; top: auto; right: auto; flex: none; }
 
 .item-header .item-meta-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; margin-top: 2px; font-size: 12px; }
 .item-chip { padding: 1px 7px; border: 1px solid var(--line); border-radius: 10px; font-size: 12px; background: #fff; }

@@ -9,18 +9,23 @@
 // module produces is a plain string -- server text arrives control-stripped
 // and capped, so the glue's textContent render is inert by construction.
 //
-// buildSaveRequest({ref, revision, pendingTicks})
+// buildSaveRequest({ref, revision, pendingTicks, notes})
 //   -> {ok: true, path, body}  the captured W5b.2 request: path names the
 //      ref as ONE percent-encoded segment, body is {ticks, expected_revision}
-//      with the tick pairs COPIED (the built request is a snapshot).
+//      with the tick pairs COPIED (the built request is a snapshot). A tick
+//      is [taskId, state], [taskId, {state, note}] or [taskId, {note}] (a
+//      note-only response to a review point: the row keeps its state); the
+//      optional notes mapping ({taskId: noteText}) attaches a note to a tick
+//      that does not carry its own, and names the note-only ticks.
 //   -> {ok: false, reason}     a local refusal, reason a plain string:
 //      nothing the route would 400 on ever leaves the pane.
 // planSaveResponse({status, body}) -> {kind, message, ...} with kinds
 //   saved / conflict / refused / invalid / forbidden / error; the caller
 //   keeps the draft on every kind but "saved".
-// conflictChoices({revision, pendingTicks, current})
+// conflictChoices({revision, pendingTicks, current, notes})
 //   -> {keepTheirs, keepMine, copyOut}  Q3(a)'s ratified three, and nothing
-//      that merges: keep-mine re-stamps MY pairs on the current revision.
+//      that merges: keep-mine re-stamps MY pairs on the current revision,
+//      and MY drafted notes for rows the current tip still has.
 // describeConflict({pendingTicks, current})
 //   -> [{taskId, mine, theirs, differs}]  the current tip's list against
 //      the ticks, current order first, vanished pending rows appended.
@@ -58,13 +63,24 @@ function cleanServerText(value) {
   return out.slice(0, MESSAGE_CAP);
 }
 
+function stateOf(spec) {
+  // the state a pending entry names: the plain string of W5b.2, or the
+  // `state` key of the note-carrying mapping form
+  if (typeof spec === 'string') return spec;
+  if (isPlain(spec) && typeof spec.state === 'string') return spec.state;
+  return null;
+}
+
 function pendingPairs(pendingTicks) {
-  // The [taskId, state] pairs, shape-filtered, in the caller's order.
+  // The [taskId, state] pairs, shape-filtered, in the caller's order. A
+  // mapping entry contributes its state (the note is not a state: the
+  // conflict compares states, and the notes ride separately).
   const pairs = [];
   if (Array.isArray(pendingTicks)) {
     for (const entry of pendingTicks) {
       if (Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string') {
-        pairs.push([entry[0], entry[1]]);
+        const state = stateOf(entry[1]);
+        if (state !== null) pairs.push([entry[0], state]);
       }
     }
   }
@@ -82,6 +98,32 @@ function currentRows(current) {
   return out;
 }
 
+function noteById(notes) {
+  // the optional {taskId: noteText} mapping as a Map: task ids are user
+  // data (`__proto__` is an ordinary key), so a bare object index is never
+  // the read. Undefined/null (the common call from a note-free pane) is an
+  // empty Map; a non-object is a local refusal.
+  if (notes === undefined || notes === null) return { ok: true, map: new Map() };
+  if (!isPlain(notes)) return { ok: false, reason: 'notes is a task id to note text mapping' };
+  const map = new Map();
+  for (const id of Object.keys(notes)) {
+    if (typeof notes[id] !== 'string') return { ok: false, reason: 'a pending note is plain text' };
+    map.set(id, notes[id]);
+  }
+  return { ok: true, map };
+}
+
+function tickOut(id, state, note) {
+  // the wire pair for one row: the plain [id, state] pair of W5b.2 whenever
+  // no note rides along (the shape the route has always taken), the mapping
+  // form only when a note does (the route forwards the pair verbatim).
+  if (note === null) return [id, state === null ? '' : state];
+  const spec = {};
+  if (state !== null) spec.state = state;
+  spec.note = note;
+  return [id, spec];
+}
+
 export function buildSaveRequest(input) {
   const source = input || {};
   if (!isNonEmptyString(source.ref)) {
@@ -90,21 +132,61 @@ export function buildSaveRequest(input) {
   if (!isNonEmptyString(source.revision)) {
     return { ok: false, reason: 'the save needs the revision the list was rendered at: reload the list before saving' };
   }
-  if (!Array.isArray(source.pendingTicks) || source.pendingTicks.length === 0) {
+  const notes = noteById(source.notes);
+  if (!notes.ok) return { ok: false, reason: notes.reason };
+  const pending = Array.isArray(source.pendingTicks) ? source.pendingTicks : null;
+  if (pending === null) {
+    return { ok: false, reason: 'ticks is required: a list of [task id, wanted state] pairs' };
+  }
+  if (pending.length === 0 && notes.map.size === 0) {
     return { ok: false, reason: 'there is nothing to save: no ticks are pending' };
   }
   const ticks = [];
-  for (const entry of source.pendingTicks) {
+  const ticked = new Set();
+  for (const entry of pending) {
     if (!Array.isArray(entry) || entry.length !== 2) {
       return { ok: false, reason: 'every pending tick is an id-and-state pair' };
     }
     if (!isNonEmptyString(entry[0])) {
       return { ok: false, reason: 'every pending tick names a task by a non-empty id' };
     }
-    if (typeof entry[1] !== 'string' || STATES.indexOf(entry[1]) === -1) {
+    let state = null;
+    let note = null;
+    const spec = entry[1];
+    if (typeof spec === 'string') {
+      if (STATES.indexOf(spec) === -1) {
+        return { ok: false, reason: 'a pending tick names a state outside open, done, dropped' };
+      }
+      state = spec;
+    } else if (isPlain(spec)) {
+      const hasState = spec.state !== undefined && spec.state !== null;
+      const hasNote = spec.note !== undefined && spec.note !== null;
+      if (!hasState && !hasNote) {
+        return { ok: false, reason: 'a pending tick names a state and/or a note' };
+      }
+      if (hasState) {
+        if (typeof spec.state !== 'string' || STATES.indexOf(spec.state) === -1) {
+          return { ok: false, reason: 'a pending tick names a state outside open, done, dropped' };
+        }
+        state = spec.state;
+      }
+      if (hasNote) {
+        if (typeof spec.note !== 'string') {
+          return { ok: false, reason: 'a pending note is plain text' };
+        }
+        note = spec.note;
+      }
+    } else {
       return { ok: false, reason: 'a pending tick names a state outside open, done, dropped' };
     }
-    ticks.push([entry[0], entry[1]]);
+    if (note === null && notes.map.has(entry[0])) note = notes.map.get(entry[0]);
+    ticked.add(entry[0]);
+    ticks.push(tickOut(entry[0], state, note));
+  }
+  for (const id of notes.map.keys()) {
+    // a drafted note on a row the author never ticked: a note-only answer
+    // to the review point, appended after the ticks in drafting order
+    if (!ticked.has(id)) ticks.push(tickOut(id, null, notes.map.get(id)));
   }
   return {
     ok: true,
@@ -194,6 +276,7 @@ export function conflictChoices(input) {
   const tipIds = new Set();
   for (const row of currentRows(current)) tipIds.add(row.taskId);
   const pairs = pendingPairs(source.pendingTicks);
+  const notes = noteById(source.notes);
   const ticks = [];
   const dropped = [];
   for (const pair of pairs) {
@@ -201,13 +284,24 @@ export function conflictChoices(input) {
     if (tipIds.has(pair[0])) ticks.push([pair[0], pair[1]]);
     else dropped.push(pair[0]);
   }
+  const keepNotes = Object.create(null);
+  if (notes.ok) {
+    for (const id of notes.map.keys()) {
+      // a drafted note keeps its row only: an answer to a row the file no
+      // longer has is dropped with the tick, never invented back
+      if (tipIds.has(id)) keepNotes[id] = notes.map.get(id);
+    }
+  }
   const at = isNonEmptyString(source.revision) ? source.revision : '(unknown)';
   const nowAt = isNonEmptyString(current.revision) ? current.revision : '(unknown)';
   const lines = ['Tick draft made at ' + at + ', the file is now at ' + nowAt + ':'];
   for (const pair of pairs) lines.push(pair[0] + ': ' + String(pair[1]));
+  if (notes.ok) {
+    for (const id of notes.map.keys()) lines.push(id + ' (note): ' + notes.map.get(id));
+  }
   return {
     keepTheirs: { discard: true },
-    keepMine: { revision: revision, ticks: ticks, dropped: dropped },
+    keepMine: { revision: revision, ticks: ticks, dropped: dropped, notes: keepNotes },
     copyOut: { text: lines.join('\n') },
   };
 }

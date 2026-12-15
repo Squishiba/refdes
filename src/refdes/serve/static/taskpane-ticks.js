@@ -8,7 +8,9 @@
    names, how the pane paints a draft, what the header says, when the page
    asks before leaving. This file decides nothing of its own: it reads the
    rows, answers a change, restores a stored draft on load, shows the
-   header count, offers Discard, and asks `beforeunload`. It records
+   header count, offers Discard, and asks `beforeunload`. A drafted note --
+   the row's inline answer to its own review point, drafted alongside the
+   state ticks -- rides the same draft to the same Save. It records
    nothing to the project and posts nothing itself: the Save is W5b.4c-2, so
    it lives in its own module, and this file only hands that module its
    panels. A storage that throws (blocked, private mode, full) costs
@@ -89,6 +91,18 @@ function refreshPanel(entry) {
     const label = box.closest('label');
     if (label) label.classList.toggle('refdes-taskpane-tick-pending', row.pending === true);
   });
+  // the drafted notes paint the note inputs: a drafted row shows the draft,
+  // a clean row shows the file; the row being typed in stands untouched (a
+  // refresh that resets the caret is a refresh that eats a keystroke).
+  const pendingNotes = entry.canDraft ? drafts.pendingNotes(entry.tipKey) : [];
+  const drafted = new Map(pendingNotes);
+  for (const [at, ui] of entry.noteUis.entries()) {
+    if (!ui) continue;
+    const raw = entry.rows[at];
+    const value = drafted.has(raw.taskId) ? drafted.get(raw.taskId) : ui.original;
+    if (document.activeElement !== ui.input && ui.input.value !== value) ui.input.value = value;
+    ui.toggle.textContent = drafted.has(raw.taskId) || value.trim() !== '' ? 'Edit note' : 'Note';
+  }
   const pending = entry.canDraft ? drafts.pendingCount(entry.tipKey) : 0;
   const status = indicator({
     pending,
@@ -162,6 +176,7 @@ for (const panelEl of document.querySelectorAll('.refdes-taskpane-panel')) {
     boxes,
     status,
     discard,
+    noteUis: new Map(),
   };
   panels.push(entry);
   boxes.forEach((box, at) => {
@@ -180,15 +195,54 @@ for (const panelEl of document.querySelectorAll('.refdes-taskpane-panel')) {
       drafts.setRevision(entry.tipKey, entry.revision);
       refreshPanel(entry);
     });
+    if (model.canDraft && row.draftable) {
+      // the row's inline note: a compact toggle opening a one-line input,
+      // prefilled from the file's data-refdes-task-note. Drafted alongside
+      // the state ticks, it answers the review point the row raises.
+      const original = attr(box, 'data-refdes-task-note');
+      const label = typeof box.closest === 'function' ? box.closest('label') : null;
+      const noteWrap = document.createElement('span');
+      noteWrap.className = 'refdes-taskpane-note';
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'refdes-taskpane-note-toggle';
+      toggle.textContent = 'Note';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'refdes-taskpane-note-input';
+      input.value = original;
+      input.hidden = true;
+      toggle.addEventListener('click', () => {
+        input.hidden = !input.hidden;
+        if (!input.hidden && typeof input.focus === 'function') input.focus();
+      });
+      input.addEventListener('input', () => {
+        drafts.setNote(entry.tipKey, row.taskId, input.value, original);
+        drafts.setRevision(entry.tipKey, entry.revision);
+        refreshPanel(entry);
+      });
+      noteWrap.appendChild(toggle);
+      noteWrap.appendChild(input);
+      if (label && typeof label.insertAdjacentElement === 'function') {
+        // the note rides AFTER the row's label, never inside it: a click
+        // inside a label toggles the checkbox it wraps
+        label.insertAdjacentElement('afterend', noteWrap);
+      } else {
+        panelEl.appendChild(noteWrap);
+      }
+      entry.noteUis.set(at, { input, toggle, original });
+    }
   });
   discard.addEventListener('click', () => {
     // Q8a (ratified): Discard is the explicit release. The draft never
-    // wrote a byte, so the rows return to what is RENDERED.
+    // wrote a byte, so the rows return to what is RENDERED -- the checkboxes
+    // and the note inputs alike.
     drafts.discard(entry.tipKey);
     const plan = discardPlan(rawRows);
     plan.rows.forEach((row, at) => {
       entry.boxes[at].checked = row.checked;
     });
+    for (const ui of entry.noteUis.values()) ui.input.value = ui.original;
     refreshPanel(entry);
   });
   refreshPanel(entry); // restore: a draft stored by this tab takes over the rows

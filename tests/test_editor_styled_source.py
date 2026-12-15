@@ -208,39 +208,6 @@ const results = {};
   results.headingClasses = classes(tokenize('## x'));
 }
 
-// -- calc bands land exactly on the handed offsets, and nowhere when stale
-{
-  const text = 'before `V := 2 V * 2 | V = 4 V` after';
-  const start = text.indexOf('V :=');
-  const end = start + 'V := 2 V * 2 | V = 4 V'.length;
-  const whole = tokenize(text, { text, ranges: [{ start, end }] });
-  const bands = whole.filter((t) => t.cls.split(' ').includes('hl-calc'));
-  results.bandWhole = { text: bands.map((t) => t.text).join(''), matches: join(bands) === text.slice(start, end) };
-  const part = tokenize(text, { text, ranges: [{ start: start + 4, end: start + 9 }] });
-  const parts = part.filter((t) => t.cls.split(' ').includes('hl-calc'));
-  results.bandPart = { text: join(parts), matches: join(parts) === text.slice(start + 4, start + 9) };
-  const stale = tokenize(text, { text: text + 'x', ranges: [{ start, end }] });
-  results.bandStale = stale.some((t) => t.cls.split(' ').includes('hl-calc'));
-  results.bandRoundTrip = join(whole) === text && join(part) === text;
-  // Overlapping/unsorted ranges must merge, not repeat a slice (the byte
-  // invariant: every character exactly once).
-  const over = 'x `abc` y';
-  const ov = tokenize(over, { text: over, ranges: [{ start: 4, end: 6 }, { start: 3, end: 5 }] });
-  const ovBands = ov.filter((t) => t.cls.split(' ').includes('hl-calc'));
-  results.bandOverlap = {
-    text: join(ovBands),
-    matches: join(ovBands) === 'abc',
-    roundTrip: join(ov) === over,
-  };
-  // A calc inside a heading keeps the heading's classes on the same span.
-  const headed = '# a `V := 1 V` b';
-  const hstart = headed.indexOf('V :=');
-  const hend = hstart + 'V := 1 V'.length;
-  const hcalc = tokenize(headed, { text: headed, ranges: [{ start: hstart, end: hend }] })
-    .filter((t) => t.cls.split(' ').includes('hl-calc'));
-  results.bandHeading = hcalc.map((t) => t.cls);
-}
-
 // -- the mount: layer, cache, and a rebuild on every value change
 {
   const area = areaWith('one **two**');
@@ -262,15 +229,10 @@ const results = {};
   area.dispatch('input');
   results.formatbar = marker(area) !== afterType;
   const afterBar = marker(area);
-  // Fill / a live-calc splice: .value moves and the hook clears the bands
-  area.value = area.value.replace('inserted', 'filled');
-  ctrl.setCalcMarks(null);
-  results.fill = marker(area) !== afterBar;
-  const afterFill = marker(area);
   // Discard: the shell re-renders with the stored text (no input event)
   area.value = 'one **two**';
   mountHighlight(area); // carried-over node re-adopts its layer
-  results.discard = marker(area) !== afterFill && innerOf(area).textContent === area.value;
+  results.discard = marker(area) !== afterBar && innerOf(area).textContent === area.value;
   results.carriedLayer = area._refdesLayer === area.parentNode;
   ctrl.detach();
 }
@@ -284,55 +246,6 @@ const results = {};
   area.offsetWidth = 260;
   area._refdesHighlight.render(false);
   results.widthRebuild = marker(area) !== first;
-}
-
-// -- the live-calc hook: a response's offsets become bands; a moved text clears them
-{
-  const text = 'a `V := 2 V * 2 | V = 4 V` b';
-  const area = areaWith(text);
-  mountHighlight(area);
-  const calc = createLiveCalc('DEC-HL', {
-    getRevision: () => 'rev-0', isSaving: () => false, getFields: () => ({}),
-  });
-  const box = new FakeNode('div');
-  box.className = 'body-box';
-  const source = new FakeNode('div');
-  const column = new FakeNode('div');
-  calc.bindLayout({ box, source, column, area });
-  calc.attach(area);
-  const start = text.indexOf('V :=');
-  const end = start + 'V := 2 V * 2 | V = 4 V'.length;
-  nextPayload = {
-    revision: 'rev-0',
-    spans: [{ line: 0, start, end, name: 'V', status: 'ok', computed: '4 V', message: '' }],
-  };
-  area.dispatch('focus');
-  await flush();
-  const band = innerOf(area).children.length
-    ? innerOf(area).textContent.slice(0)
-    : '';
-  const hasBand = innerOf(area).children
-    .flatMap(function walk(n) { return [n].concat((n.children || []).flatMap(walk)); })
-    .some((n) => (n.className || '').split(/\s+/).includes('hl-calc'));
-  results.hookBand = {
-    drawn: hasBand,
-    textKept: innerOf(area).textContent === text,
-    bandText: (function () {
-      const found = innerOf(area).children
-        .flatMap(function walk(n) { return [n].concat((n.children || []).flatMap(walk)); })
-        .filter((n) => (n.className || '').split(/\s+/).includes('hl-calc'));
-      return found.map((n) => n.textContent).join('');
-    })(),
-    expected: text.slice(start, end),
-  };
-  // Typing past the snapshot: no response for the new text yet, so no bands.
-  area.value = text + 'x';
-  area.dispatch('input');
-  const stillBand = innerOf(area).children
-    .flatMap(function walk(n) { return [n].concat((n.children || []).flatMap(walk)); })
-    .some((n) => (n.className || '').split(/\s+/).includes('hl-calc'));
-  results.hookStale = stillBand;
-  calc.destroy();
 }
 
 // -- a read-only body stays a <pre>: createEditor offers no body control, so
@@ -371,7 +284,7 @@ const results = {};
     + 'must not be *italic*\n'
     + '~~~\n';
   const known = new Set(['REQ-1', 'CMP-1', 'k1']);
-  const list = tokenize(text, null, known);
+  const list = tokenize(text, known);
   results.w7bRoundTrip = join(list) === text;
   results.w7b = list.map((t) => ({ text: t.text, cls: t.cls }));
   results.w7bClasses = classes(list);
@@ -446,25 +359,6 @@ def test_styled_source_tokeniser_and_layer(tmp_path):
         "an unterminated marker stays ordinary text: " + repr(un)
     )
 
-    assert results["bandWhole"]["matches"] is True, results["bandWhole"]
-    assert results["bandPart"]["matches"] is True, results["bandPart"]
-    assert results["bandStale"] is False, (
-        "a response for different text must draw no calc bands"
-    )
-    assert results["bandRoundTrip"] is True
-    assert results["bandOverlap"]["matches"] is True, (
-        "overlapping or unsorted calc ranges must merge, not repeat a slice: "
-        + repr(results["bandOverlap"])
-    )
-    assert results["bandOverlap"]["roundTrip"] is True, results["bandOverlap"]
-    assert results["bandHeading"] and all(
-        "hl-head" in cls.split() and "hl-calc" in cls.split()
-        for cls in results["bandHeading"]
-    ), (
-        "a calc band inside a heading must keep the heading's classes: "
-        + repr(results["bandHeading"])
-    )
-
     mount = results["mount"]
     assert mount["wrapped"] is True and mount["text"] == "one **two**", mount
     assert mount["copyAria"] == "true", (
@@ -474,21 +368,9 @@ def test_styled_source_tokeniser_and_layer(tmp_path):
     assert results["widthRebuild"] is True, "a width change must rebuild the copy"
     assert results["typing"] is True, "typing must rebuild the copy"
     assert results["formatbar"] is True, "a format-bar splice (one input event) must rebuild"
-    assert results["fill"] is True, "a Fill must rebuild (the calc hook redraws)"
     assert results["discard"] is True, "a discard re-render must rebuild the copy"
     assert results["carriedLayer"] is True, (
         "a carried-over textarea must re-adopt its existing layer, not stack a new one"
-    )
-
-    band = results["hookBand"]
-    assert band["drawn"] is True, "a /calc response's span must draw its blue band"
-    assert band["textKept"] is True, "the hook must not disturb the copy text"
-    assert band["bandText"] == band["expected"], (
-        "the band must cover exactly the offsets live-calc.js hands over: "
-        f"{band['bandText']!r} != {band['expected']!r}"
-    )
-    assert results["hookStale"] is False, (
-        "once the text moves past the response's snapshot, no bands are drawn"
     )
 
     # W7b: every remaining D11 token class, over one fixture, byte-identical.
@@ -596,13 +478,4 @@ def test_the_styled_source_is_wired_into_the_body_only():
     assert html.index('href="/edit/static/refs.css"') > html.index('href="/edit/static/style.css"')
     assert html.index('href="/edit/static/refs.css"') > html.index('href="/edit/static/highlight.css"'), (
         "refs.css paints the W7b classes and must load after highlight.css"
-    )
-
-    with open(os.path.join(STATIC, "live-calc.js"), encoding="utf-8") as fh:
-        calc = fh.read()
-    assert "function spanDocOffsets(" in calc
-    assert "_refdesHighlight" in calc
-    assert "setCalcMarks(" in calc
-    assert calc.count("pushCalcMarks()") >= 4, (
-        "the definition plus bands pushed on a response, on a fill, and a Case-B splice"
     )

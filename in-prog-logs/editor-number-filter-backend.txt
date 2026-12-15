@@ -1,0 +1,50 @@
+Task: backend ID search in `q` + dedicated `number` filter in
+src/refdes/serve/filters.py. Branch feat/editor-number-filter-backend.
+Scope: filters.py, new tests/test_serve_filter_number.py, changelog
+fragment, this log. JS/CSS and test_editor_scope_row.py untouched (owned
+by the parallel worker).
+
+Done:
+
+1. `q` now searches item ids: the haystack in Filters.matches is
+   `item.id or "" + title + tags` (was title + tags), matching
+   `refdes ls` (cli.py's `haystack = " ".join([item.id, item.title,
+   *tags])`). Module docstring updated to say id/title/tags and to
+   document the `number` filter semantics.
+
+2. New `number` filter (`?number=7`, `?number=10-25`, `?number=3, 7,
+   10-15`):
+   - `"number"` added to FILTER_PARAMS, so it echoes in `filters`, ANDs
+     with the other filters, cross-filters facets, and narrows `groups`.
+   - `item_number()` extracts the trailing numeric segment of
+     `item.id` via `(?:^|-)(\d+)$` -> int; None for ids with no trailing
+     number (those never match).
+   - `parse_number_spec()` parses the value into inclusive
+     (start, end) ranges: plain numbers (`7`, `007`) and ranges
+     (`010-025`); tokens are trimmed. Empty tokens, non-digits,
+     negatives, reversed ranges, `1-`, `1-2-3` all raise FilterError
+     (HTTP 400) naming the bad token.
+   - Validated in parse_filters (typos are a 400, not an empty list);
+     ranges cached per-Filters in `_number_ranges` (same lazy-derive
+     pattern as `_link_refs`), so `facet_counts`'s reconstructed
+     Filters re-parse lazily and never raise there.
+
+3. tests/test_serve_filter_number.py: 25 tests on a prefix-board-number
+   fixture (REQ-MAIN-007, LOG-MAIN-007/012/017/042/070, DEC-MAIN-105,
+   REQ-AUX-042, NOTE-AB with no number). q: full id, prefix+board,
+   number substring, case-insensitive, plus title/tag regression.
+   number: single + leading zeros, ranges, comma list, AND with
+   type/board/q, non-numeric id excluded by a full sweep, 8 malformed
+   values -> 400, facet cross-filter counts, groups narrowing.
+
+Difficulties: one fixture typo (a `links:`-style list left under
+`types.decision.fields` — hardware@3 rejects it at load); fixed by
+removing the unused link declaration. `ruff` PIE804 flagged the
+`**{...}` kwargs I used for the hyphen-free keys; auto-fixed to plain
+kwargs.
+
+Verified: pytest tests/test_serve_filter_number.py (25 passed),
+tests/test_serve_api.py + tests/test_serve_list_rows.py +
+tests/test_crossplatform_lint.py (92 passed),
+ruff check src/refdes/serve/filters.py tests/test_serve_filter_number.py
+clean. Task finished.

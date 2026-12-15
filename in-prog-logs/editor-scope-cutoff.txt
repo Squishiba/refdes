@@ -1,0 +1,78 @@
+Task: fix the cut-off board/scope filter sidebar in the browser editor (CSS only)
+Branch: fix/editor-scope-cutoff
+Files touched: src/refdes/serve/static/layout.css, src/refdes/serve/static/scope.css,
+tests/test_editor_left_column.py, changelog.d/editor-scope-cutoff.fixed.md, this log.
+
+## Symptom and cause
+
+The left column (.leftcol, 310px, `display: flex; flex-direction: column`) holds
+the sidebar (search box, scope row, attention line, Filters panel, chips) above
+the item list. Both halves were flex items with an `auto` basis:
+
+  .leftcol .sidebar { flex: 0 1 auto; min-height: 0; max-height: 55%; overflow-y: auto; }
+  .leftcol .list    { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+
+With `flex-basis: auto` the list's contribution to the flex algorithm is its
+content height — thousands of pixels on a project with many items. The column is
+height-constrained, so the algorithm shrinks the shrinkable item
+(`flex-shrink: 1` with `min-height: 0`, i.e. the sidebar) toward zero. The
+sidebar collapsed to a ~15-25px strip and the `workspace > board > type` scope
+selectors were effectively gone; worst on a short/scaled laptop viewport, where
+55% of the column is small to begin with.
+
+The selects were also clipped on their own: `.leftcol .scope select` capped at
+`max-width: 118px`, and the sidebar's direct children each added their own 8px
+horizontal padding on top of the sidebar's `padding: 8px 12px`, so the scope row
+had only ~118px to name a board, a workspace and a type in.
+
+## Changes
+
+layout.css:
+- `.leftcol .sidebar`: `flex: 0 1 auto` -> `flex: 0 0 auto`. It now keeps its
+  content height; `max-height: 55%` + `overflow-y: auto` is what caps it, which
+  is what that cap was always for. Kept `min-height: 0`.
+- `.leftcol .list`: `flex: 1 1 auto` -> `flex: 1 1 0`. The list is the flexible
+  half, so its basis is 0 and the free space is distributed to it, not taken
+  from the sidebar. Kept `min-height: 0` + `overflow-y: auto`.
+- Comments name the reason in both rules, so the `auto` basis does not come back.
+
+scope.css:
+- `.leftcol .scope select`: `max-width: 118px` -> `max-width: 100%; min-width: 0`.
+  The select is a flex item in `.scope` (which wraps), so `min-width: 0` lets it
+  shrink below its content width and `max-width: 100%` lets a long name use the
+  whole row before wrapping to the next line.
+- Horizontal padding on the sidebar's direct children (`.search-box`,
+  `.scope-block`, `.attention-line`, `.filters-panel`, `.active-filters`)
+  trimmed from 8px to 0: the sidebar already pads 8px 12px, so this is 16px of
+  width returned to the scope row. Vertical padding untouched, so the visual
+  rhythm is the same. `.search-filter` (the input's own padding) left alone.
+
+## Tests
+
+Added to tests/test_editor_left_column.py, next to the existing stylesheet tests
+and in their idiom (_strip_comments + a regex on the declaration block; new
+`_rule()` helper):
+- test_the_sidebar_cannot_be_squeezed_out_by_a_long_list: `flex: 0 0 auto` and
+  no `flex: 0 1`, plus the min-height/max-height/overflow-y it depends on.
+- test_the_list_is_the_flexible_half_with_a_zero_basis: `flex: 1 1 0`, no
+  `flex: 1 1 auto`.
+- test_the_scope_selects_use_the_row_width_instead_of_a_118px_cap: no `118px`
+  in the rule, `max-width: 100%`, `min-width: 0`.
+- test_the_sidebar_children_do_not_double_the_horizontal_padding: the five
+  child rules' padding shorthand has 0 on both horizontal sides (a
+  `_padding_sides()` helper handles the 1-4 value forms).
+
+Run (all pass, 153 tests):
+  PYTHONPATH=<worktree>/src <venv>/bin/python -m pytest -q \
+    tests/test_editor_left_column.py tests/test_editor_scope_row.py \
+    tests/test_serve_static.py tests/test_crossplatform_lint.py
+
+## Notes / not done
+
+- No JS touched: the markup (filters.js) and the query params (filters.py) are
+  unchanged; this is purely the box model.
+- Not verified in a real browser from here (no display). The shrink arithmetic
+  is what the fix rests on, and the four tests pin the declarations that
+  arithmetic needs. A visual check on a 3840x2160-scaled laptop viewport is
+  worth doing before merge.
+- Task finished.

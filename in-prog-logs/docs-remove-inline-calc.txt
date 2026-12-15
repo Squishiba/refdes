@@ -1,0 +1,93 @@
+Task: remove inline `:=` calc from docs and write the breaking changelog
+fragment (branch docs/remove-inline-calc). Docs-only pass; src/ and tests/
+untouched (parallel workers own them).
+
+What was done, file by file:
+
+docs/math.md
+- Removed the whole `## Inline calc` section (span grammar, stale-result
+  warnings, release-gate paragraph, live-panel Fill/auto-fill paragraph,
+  trigger/escape-hatch rules, scope paragraph).
+- "Referencing another item's values": dropped the YAML-list-file inline-span
+  exclusion (it only existed for spans).
+- "Reading a field": dropped "the same form works in an inline span:
+  `Rds := ...`" and the "for a span, the stale-result warning" clause.
+- All ```calc block, {{var}} interpolation, named-block, ITEM.var,
+  ITEM.$field, source(), tolerance, equation docs kept intact. The one
+  surviving "inline" (equation body "as if you had written it inline") is
+  unrelated.
+
+docs/lifecycle.md
+- Removed `inline_calc_results:` from the release_gate yaml example, its row
+  in the rules table, the "Why inline_calc_results defaults on" section, the
+  gate-rule sentence in the open_tasks/captured_edits paragraph, the
+  `pass inline_calc_results` lines in both console examples, and
+  `inline_calc_results: pass` in the baseline `gate:` example.
+- calc_hash/calc_refs baseline notes: dropped "or inline calc spans" and
+  "fenced or span".
+- KEPT the hash-format history section (formats 4-6): the format-6
+  definition (span cross-item refs in the content hash) is what old
+  hash_format 6 baselines are re-read against; it is a frozen record, and
+  its link to docs/design/inline-calc.md still resolves (doc kept).
+
+docs/checks.md
+- `value` must be defined by a `calc` block in the same item (span
+  alternative removed).
+
+docs/troubleshooting.md
+- Removed the `inline calc Vout: stored result says ...` entry entirely.
+  Adjacent calc-block entries untouched.
+
+docs/cli-reference.md
+- Removed `pass inline_calc_results` from the release example; "all eleven
+  rules" -> "all ten rules".
+- KEPT the `{{name}}` "inline calc-value attributions" preview decoration
+  bullet (line ~2360) -- that is {{var}} interpolation, not the := feature.
+
+docs/design/browser-editor.md
+- Rewrote the live-calc paragraph: `POST /api/item/<ref>/calc` evaluates the
+  draft's ```calc blocks live, Calcpad-style, rows in a column beside the
+  body, each `name = computed` row level with its equation line, column
+  wraps cleanly when resized narrower. No `:=`, no Fill, no auto-fill.
+  Historical PR/log citations kept.
+
+docs/design/inline-calc.md, docs/design/inline-calc-later.md
+- Not deleted (historical record). Top status headers updated to
+  "Status: **Removed.** Inline `name := expr = result` spans were removed
+  after 0.7.0 in favor of live-evaluated ```calc blocks and `{{var}}`
+  interpolation." + one provenance sentence each; bodies untouched.
+
+changelog.d/remove-inline-calc.breaking.md (new)
+- Per changelog.d/README.md format (bullets, no headings, `**Breaking:**`
+  lead matching existing fragments): span removal incl.
+  release_gate.inline_calc_results, the `:=` format-bar button, Fill/
+  auto-fill, pointing at ```calc blocks + {{name}}; second bullet documents
+  the Live Calc column's Calcpad-style live evaluation, row alignment, and
+  narrow-resize wrap fix.
+
+Tests (PYTHONPATH=<worktree>/src, venv-refdes):
+- No tests/test_docs* match beyond the test_docs_*/test_*_docs_* files found.
+- Ran tests/test_docs_anchors.py, test_docs_examples.py,
+  test_crossplatform_lint.py, test_standard_docs_complete.py,
+  test_lifecycle.py, test_project_settings.py: 129+ passed, all green.
+  No test greps docs/ for inline_calc_results, so the docs edits break no
+  test on this branch; the inline-calc behavior tests
+  (test_inline_calc*.py, test_lifecycle.py's gate tests) still pass because
+  Slice 1's src/ removal is NOT merged on this docs branch -- they will need
+  the parallel src/ PR.
+
+Out of scope (mentions found by the grep, files I was told not to touch --
+report to the orchestrator for the parallel docs passes):
+- docs/browser-editor.md (USER guide): `:=` format-bar button bullet, live
+  calc span/band/Fill/auto-fill/hover-card language, the blocked-save
+  example quoting "inline calc name := 0 | V". Needs the Calcpad-style
+  live-block rewrite per requirement 1's third bullet.
+- docs/markdown.md:138 "cannot trigger an inline calc span under it".
+- docs/change-tracking.md:128 (inline calc spans joining the hash -- history).
+- docs/design/editor-vscode-adapter.md (inline calc results/hover),
+  docs/design/named-calc-blocks.md:482, docs/design/index-blocks.md:56,
+  docs/design/thread-workbench.md:276, docs/design/editor-compact-layout.md
+  D10 + editor-mockup.html (span-based mockup rows).
+- in-prog-logs/ inline-calc-* logs are historical; left alone.
+
+Status: finished. Not pushed.

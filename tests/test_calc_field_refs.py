@@ -1,4 +1,4 @@
-"""Field references in calc blocks and inline spans (live inline-calc G1).
+"""Field references in calc blocks.
 
 `Rds = DEC-001.$rds_on` names one *field* of the target item -- the `$` is
 what separates the field from the target's calc value of the same name. The
@@ -6,9 +6,9 @@ field read is the saved item, not its evaluated calc env, so a field
 reference creates no dependency edge (a self-reference `ITEM.$field` in ITEM
 is not a cycle, while the bare self-reference keeps its cycle), the field
 value enters no hash, and a moved field value reaches the author through the
-computed result and the stale-span release gate. The whole right-hand side
-must be the reference (with its optional pipe unit); a field spliced into
-arithmetic is a clear error naming the two-step form.
+computed result. The whole right-hand side must be the reference (with its
+optional pipe unit); a field spliced into arithmetic is a clear error naming
+the two-step form.
 """
 
 from __future__ import annotations
@@ -87,23 +87,6 @@ def test_fence_field_reference_resolves(tmp_path):
     project = _load(tmp_path, write=False)
     assert not project.errors
     assert project.item_by_id("DEC-002").calc_values["Rds"] == "18 m\u03a9"
-
-
-def test_span_field_reference_resolves(tmp_path):
-    _write_items(
-        tmp_path,
-        {
-            "a.md": RESISTOR,
-            "b.md": _item_md(
-                "DEC-002",
-                "The FET is `Rds2 := DEC-001.$rds_on | mohm = 18 mohm` hot.\n",
-            ),
-        },
-    )
-    project = _load(tmp_path, write=False)
-    assert not project.errors
-    assert not project.warnings
-    assert project.item_by_id("DEC-002").calc_values["Rds2"] == "18 m\u03a9"
 
 
 def test_arithmetic_on_a_field_reference_works(tmp_path):
@@ -454,8 +437,7 @@ def test_field_reference_values_never_reach_the_snapshot(tmp_path):
             "a.md": RESISTOR,
             "b.md": _item_md(
                 "DEC-002",
-                "```calc\nRds = DEC-001.$rds_on | mohm\n```\n\n"
-                "Also `Rds2 := DEC-001.$rds_on | mohm = 18 mohm`.\n",
+                "```calc\nRds = DEC-001.$rds_on | mohm\n```\n",
             ),
         },
     )
@@ -472,8 +454,7 @@ def test_field_edit_moves_the_value_not_the_hashes(tmp_path):
             "a.md": RESISTOR,
             "b.md": _item_md(
                 "DEC-002",
-                "```calc\nRds = DEC-001.$rds_on | mohm\n```\n\n"
-                "Also `Rds2 := DEC-001.$rds_on | mohm = 18 mohm`.\n",
+                "```calc\nRds = DEC-001.$rds_on | mohm\n```\n",
             ),
         },
     )
@@ -496,10 +477,6 @@ def test_field_edit_moves_the_value_not_the_hashes(tmp_path):
     # reference's arithmetic text did not move, so neither hash moved.
     assert b.content_hash == hash_before
     assert build_mod.calc_hash_for(b) == calc_hash_before
-    # The stale span is the loud channel the author sees.
-    assert any("stored result" in d.message for d in project.warnings), (
-        project.warnings
-    )
 
 
 # ------------------------------------------------------------ expansion

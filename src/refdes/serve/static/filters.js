@@ -8,7 +8,7 @@ import { browserStorage } from './storage.js';
 
 export const FILTER_PARAMS = [
   'q', 'type', 'board', 'workspace', 'tag', 'file',
-  'stage', 'check', 'blocked', 'links_to', 'linked_from', 'missing_verb',
+  'stage', 'check', 'blocked', 'links_to', 'linked_from', 'missing_verb', 'number',
 ];
 
 // Facets in the Filters disclosure, in order. Type / board / workspace are not
@@ -335,6 +335,7 @@ export function renderAttention(container, payload, filters, onChange, panel, st
   panel.appendChild(textFilter('links_to', 'Links to', 'item id or key', filters, onChange));
   panel.appendChild(textFilter('linked_from', 'Linked from', 'item id or key', filters, onChange));
   panel.appendChild(textFilter('missing_verb', 'Missing link verb', 'e.g. satisfies', filters, onChange));
+  panel.appendChild(textFilter('number', 'Entry number', 'e.g. 42 or 10-20', filters, onChange));
   const clear = el('button', 'clear-filters');
   clear.type = 'button';
   clear.textContent = 'Clear all filters';
@@ -366,8 +367,8 @@ function searchBox(filters, onChange) {
   const wrap = el('div', 'search-box');
   const input = el('input', 'text-filter search-filter');
   input.type = 'text';
-  input.placeholder = 'title or tags';
-  input.setAttribute('placeholder', 'title or tags');
+  input.placeholder = 'id, title, or tags';
+  input.setAttribute('placeholder', 'id, title, or tags');
   input.setAttribute('aria-label', 'Search');
   input.value = filters.q || '';
   input.addEventListener('change', () => {

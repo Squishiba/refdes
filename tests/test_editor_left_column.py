@@ -412,6 +412,76 @@ def test_the_left_column_and_rail_keep_the_d1_sizes():
     assert re.search(r"\.leftcol\.rail\s*\{[^}]*width:\s*42px", css)
 
 
+def _rule(css, selector):
+    """The declaration block of an exact selector, comments stripped."""
+    match = re.search(
+        r"(?<![\w.-])" + re.escape(selector) + r"\s*\{([^}]*)\}", _strip_comments(css)
+    )
+    assert match, f"no {selector} rule"
+    return match.group(1)
+
+
+def test_the_sidebar_cannot_be_squeezed_out_by_a_long_list():
+    """The board/workspace/type selectors live in the sidebar. With
+    `flex: 0 1 auto` the sidebar's basis was its content height, so a list of a
+    few thousand pixels shrank the sidebar (shrink 1, min-height 0) to a strip
+    and cut the scope row off. A zero shrink factor is the fix; the max-height
+    cap is what keeps space for the list."""
+    block = _rule(_layout_css(), ".leftcol .sidebar")
+    assert re.search(r"flex:\s*0 0 auto", block), block
+    assert not re.search(r"flex:\s*0 1", block), block
+    assert re.search(r"min-height:\s*0", block)
+    assert re.search(r"max-height:\s*55%", block)
+    assert re.search(r"overflow-y:\s*auto", block)
+
+
+def test_the_list_is_the_flexible_half_with_a_zero_basis():
+    """`flex: 1 1 auto` made the list's content height its basis, which is what
+    left nothing for the sidebar to shrink against."""
+    block = _rule(_layout_css(), ".leftcol .list")
+    assert re.search(r"flex:\s*1 1 0\b", block), block
+    assert not re.search(r"flex:\s*1 1 auto", block), block
+    assert re.search(r"min-height:\s*0", block)
+    assert re.search(r"overflow-y:\s*auto", block)
+
+
+def test_the_scope_selects_use_the_row_width_instead_of_a_118px_cap():
+    """A fixed 118px cap clipped board/workspace/type names. The selects must
+    take the row width and be allowed to shrink below their content width."""
+    block = _rule(_stylesheet("scope.css"), ".leftcol .scope select")
+    assert "118px" not in block, block
+    assert re.search(r"max-width:\s*100%", block), block
+    assert re.search(r"min-width:\s*0", block), block
+
+
+def test_the_sidebar_children_do_not_double_the_horizontal_padding():
+    """.leftcol .sidebar pads 8px 12px; a child adding its own 8px cost the
+    scope row 16px of width for no visual gain."""
+    css = _strip_comments(_stylesheet("scope.css"))
+    for selector in (
+        ".leftcol .search-box",
+        ".leftcol .scope-block",
+        ".leftcol .attention-line",
+        ".leftcol .filters-panel",
+        ".leftcol .active-filters",
+    ):
+        block = _rule(css, selector)
+        padding = re.search(r"padding:\s*([^;}]+)", block)
+        assert padding, f"{selector} has no padding: {block}"
+        sides = _padding_sides(padding.group(1))
+        assert sides[0] in {"0", "0px"} and sides[1] in {"0", "0px"}, (selector, sides)
+
+
+def _padding_sides(value):
+    """(left, right) from a CSS padding shorthand."""
+    sides = value.split()
+    if len(sides) == 4:
+        return sides[3], sides[1]
+    if len(sides) >= 2:
+        return sides[1], sides[1]
+    return sides[0], sides[0]
+
+
 def test_the_shell_wires_the_one_left_column():
     """The node harness drives layout.js directly; nothing would notice if the
     page stopped giving it a column to collapse (index.html) or stopped calling

@@ -304,15 +304,9 @@ def hash_in_format(item: Item, project: Project, hash_format: int) -> str | None
     ``hash_format`` (docs/design/keys.md §5(c)), or ``None`` if
     ``hash_format`` isn't one this build understands.
 
-    Not literally "what hash-format would compute": for an author-written
-    composite inline-calc span target, the reconstruction strips the
-    composite (that reading), while the old code hashed the span text as
-    written too -- which is why the "does this stored hash still describe
-    this item's current content" comparisons do NOT use this alone. They
-    test membership in hashes_in_format() below: this hash plus the
-    as-written span reading legacy formats also assigned. This function
-    remains the value side: the message text key_restore shows, and the
-    payload tests pin.
+    Inline calc spans were removed, so each format has a single reading and
+    this is the value side used by hashes_in_format() below: the message text
+    key_restore shows, and the payload tests pin.
     """
     from . import build as build_mod
 
@@ -348,17 +342,8 @@ def hashes_in_format(item: Item, project: Project, hash_format: int) -> set[str]
     for a format this build cannot reconstruct.
 
     One shared set, for the same reason hash_in_format is one shared
-    function: the four migration sites must not drift. The set is a single
-    hash except for an inline calc span whose cross-item target is a
-    composite: formats <= 5 hashed that text as written, slice-2 expansion
-    writes composites into span targets that were authored bare, and only
-    the comparison side can tell "not edited" from "expanded" -- so it
-    accepts the stripped reading only for composites faithful to the
-    expansion (key half belongs to the item the display half names), plus
-    the as-written reading always (the full analysis lives on
-    build.hash_for_format_variants, which computes them). A key-half-only
-    edit fails the faithfulness gate and a body edit moves the as-written
-    reading, so an edited entry is still reported as edited.
+    function: the four migration sites must not drift. Inline calc spans
+    were removed, so each supported format yields a single-element set.
     """
     from . import build as build_mod
 

@@ -441,9 +441,10 @@ def _run_harness():
 
 EXPECTED_ICON_NAMES = [
     "add", "bold", "bullets", "calc", "checks", "code", "codeblock", "collapse",
-    "coverage", "discard", "expand", "filter", "heading", "hr", "image", "italic",
-    "link", "links", "navis", "numbered", "preview", "quote", "save", "search",
-    "source", "strike", "table",
+    "copy", "coverage", "discard", "expand", "filter", "heading", "hr", "image",
+    "import", "italic", "link", "links", "navis", "note", "number", "numbered",
+    "preview", "quote", "review", "save", "search", "source", "strike", "table",
+    "validate",
 ]
 
 EXPECTED_MAP = {
@@ -518,7 +519,7 @@ def test_the_editor_buttons_carry_their_icon_and_keep_their_name():
         assert bar[op]["title"], f"{op!r} button lost its title tooltip"
         assert bar[op]["text"] == "", f"{op!r} button should show the icon, not text: {bar[op]!r}"
 
-    text_ops = ["reference", "figure", "span", "value", "navi"]
+    text_ops = ["reference", "figure", "value", "navi"]
     for op in text_ops:
         assert op in bar, f"format bar lost its {op!r} button"
         assert not bar[op]["hasIcon"], f"{op!r} has no matching icon and must keep its text"

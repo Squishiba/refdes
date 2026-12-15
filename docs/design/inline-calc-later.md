@@ -1,11 +1,12 @@
 # Inline calc later: not under review; direction notes only
 
-**Not under review; direction notes only.** These are the deferred ideas from
-the earlier 839-line proposal. None is implemented or required to ship the
-[first slice](inline-calc.md) — with one exception since: the *Live editor
-updates* note has been implemented, and its status line below records the
-decisions it landed with. Syntax, defaults, and examples here are leads for
-later design, not decisions made by that slice.
+Status: **Removed.** Inline `name := expr = result` spans were removed after
+0.7.0 in favor of live-evaluated ```` ```calc ```` blocks and `{{var}}`
+interpolation. **Not under review; direction notes only.** These are the
+deferred ideas from the earlier 839-line proposal, recorded for provenance:
+the span feature they extend was removed, so none of them is a live lead any
+more. The *Live editor updates* note below records what shipped (PRs #386,
+#387, #388) before the removal.
 
 ## Result-writing command
 

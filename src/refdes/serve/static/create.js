@@ -11,6 +11,7 @@
 import { api } from './api.js';
 import { fieldControlNode } from './controls.js';
 import { el } from './dom.js';
+import { createReviewPanel } from './review.js';
 
 function row(label, node) {
   const wrap = el('div', 'create-row');
@@ -109,6 +110,18 @@ export function createForm(initial = {}) {
     block.appendChild(row('Destination', destInput));
     block.appendChild(fieldsBox);
     block.appendChild(create);
+    const reviewOptions = {
+      boards: schema.boards || [],
+      workspaces: schema.workspaces || [],
+      initialBoard: initial.board || '',
+      initialWorkspace: initial.workspace || '',
+    };
+    // Dot-assigned, not `onImported:` in the literal: the served-JS CSP lint
+    // reads a whitespace-preceded ` on...:` as an inline event handler.
+    reviewOptions.onImported = (res) => {
+      if (res && res.id) location.hash = `#/items/${encodeURIComponent(res.id)}`;
+    };
+    block.appendChild(createReviewPanel(reviewOptions));
 
     function currentSpec() {
       return byName[typeSelect.value];

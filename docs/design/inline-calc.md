@@ -1,14 +1,9 @@
-Status: **Implemented.** The source form, parser, evaluator, and
-`check`/`build` diagnostics are implemented (slice 1, #333), as are the honest
-stale-result messages (#341), the grammar fixes (#351), and the §2 release gate
-(#345). The §3 hash, dependency-scan, and `source()` discovery changes
-(HASH_FORMAT 6, slice 2 -- span cross-item references entering the content
-hash, the cross-item and `source()` dependency scans, and the composite-key
-refresh; the `calc_hash` probe extension shipped with the slice and is not a
-format-gated payload change) landed in #347. The owner
-decided the four open questions on 2026-10-17, and on 2026-10-19 decided the
-hash-format change despite the baseline/seal risk named in section 3; the
-decisions are recorded under each question below.
+Status: **Removed.** Inline `name := expr = result` spans were removed after
+0.7.0 in favor of live-evaluated ```` ```calc ```` blocks and `{{var}}`
+interpolation. The rest of this document is the design record as it landed
+(slice 1 #333, the release gate #345, HASH_FORMAT 6 with slice 2 #347 —
+decisions of 2026-10-17 and 2026-10-19 recorded under each question below);
+the span syntax it specifies is no longer recognized by the parser.
 Later directions are parked in [inline-calc-later.md](inline-calc-later.md).
 
 # Inline calc: stored results in item prose

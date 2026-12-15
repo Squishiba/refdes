@@ -354,10 +354,9 @@ release 'rev-b' blocked -- not stamped:
   pass     unaccepted_workspace_moves
   skipped  open_tasks
   skipped  captured_edits
-  pass     inline_calc_results
 ```
 
-The list is always all eleven rules, printed in the order above;
+The list is always all ten rules, printed in the order above;
 `release_gate:` in `refdes-project.yaml` (see
 [lifecycle](lifecycle.md#the-readiness-gate)) decides which run and which
 print `skipped`. Fix what's listed and run it again. On success, a nudge to

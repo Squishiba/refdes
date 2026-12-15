@@ -12,8 +12,7 @@ diagnostics, the read-only CLI and the `index` payload. Nothing here
 mints a key, writes a file, or reads an archive record.
 
 Inertness is the whole point of the comment form (§4): the marker is
-invisible in every standard Markdown renderer, it cannot trigger inline
-calc (comments suppress spans, `inline_calc.py:1-4`), and fenced code,
+invisible in every standard Markdown renderer, and fenced code,
 indented code blocks, inline code spans (including ones that close on a
 later line) and open HTML comments carry it as literal text.
 
@@ -30,7 +29,7 @@ position by position, classifying every byte of a content line as live
 text (a marker opener is visible there) or inert (code spans, link
 destinations/titles/labels, emphasis markup, escapes, container
 prefixes). The marker/comment state machine runs body-wide over those
-ranges with the contract `inline_calc` enforces: an opener is visible
+ranges: an opener is visible
 only in live text, a closer is visible in every raw byte (a code span
 cannot hide a ``-->``). Marker spans are therefore exact raw ranges --
 no token text is ever searched back into the source (the substring
@@ -727,7 +726,7 @@ def _walk(children, ctx, ranges):
             raise NavisMappingError(f"inline token {t!r} cannot be walked")
 
 
-# ---- the marker/comment state machine (per inline token, inline_calc contract) ----
+# ---- the marker/comment state machine (per inline token) ----
 
 
 def _machine(norm_lines, token_ranges):
@@ -738,9 +737,7 @@ def _machine(norm_lines, token_ranges):
     Openers (``<!--navi:`` and ``<!--``) and closers (``-->``) are visible
     only in live text ranges: a closer consumed by a construct -- inside a
     code span, a fence, an open comment, behind a backslash escape -- is
-    inert bytes, exactly the contract `inline_calc._scan_body` enforces for
-    inline calc spans, so the two lexical layers agree about who owns a
-    ``-->``. A ``<!--navi:`` that closes on a LATER line OF ITS OWN TOKEN
+    inert bytes, so the lexical layers agree about who owns a ``-->``. A ``<!--navi:`` that closes on a LATER line OF ITS OWN TOKEN
     is a warning naming the opening line (its bytes stay on the page as
     the escaped comment the renderer shows).
 
@@ -1198,9 +1195,9 @@ def strip_markers(body: str) -> str:
 
 def marker_line(item: Item, line_offset: int) -> int:
     """The absolute 1-indexed source line of the marker at `line_offset`
-    in `item`'s body -- the `inline_calc`/calc-fence line rule (falls back
-    to the item's own line when the body has no cheap per-line position,
-    e.g. a list file's `body:` key)."""
+    in `item`'s body -- the calc-fence line rule (falls back to the item's
+    own line when the body has no cheap per-line position, e.g. a list
+    file's `body:` key)."""
     if item.body_line is not None:
         return item.body_line + line_offset
     return item.source_line

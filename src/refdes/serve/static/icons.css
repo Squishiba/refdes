@@ -17,10 +17,12 @@
   justify-content: center;
 }
 
-/* Save / Discard and the Navis toggle keep their text beside the icon. */
+/* Save / Discard, the Navis toggle, and review/task buttons keep text beside the icon. */
 .btn.save,
 .btn.discard,
-.navis-toggle {
+.navis-toggle,
+.review-btn,
+.review-summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;

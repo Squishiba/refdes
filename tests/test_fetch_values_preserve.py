@@ -7,7 +7,7 @@
 clean, the author's key is gone.
 
 The DECISION this file pins, stated in full in `in-prog-logs/fetch-values-
-preserve.md`: the pruning of a key no `source()` span references is deliberate
+preserve.md`: the pruning of a key no `source()` call references is deliberate
 and documented, so it stays.
 
 * `citations.py:2347-2351` -- `_refresh_pinned_sources` pops the whole `values`
@@ -68,7 +68,7 @@ ITEM = (
     '```calc\nV = source("datasheet.csv", "V") | V\n```\n'
 )
 # The hand-inserted key the probe used: well-formed (so the lockfile stays
-# readable and `check` says nothing about it) and named by no `source()` span.
+# readable and `check` says nothing about it) and named by no `source()` call.
 ORPHAN_KEY = "Q"
 ORPHAN_VALUE = "9.0"
 DROP_MARKER = "dropped"
@@ -168,7 +168,7 @@ def test_update_reports_the_values_key_it_removes(tmp_path, capsys):
     assert _fetch(config, "--path", PATH, "--update") == 0
     out = _out(capsys)
     assert _drop_lines(out), f"no report line named {PATH} {ORPHAN_KEY}; got:\n{out}"
-    # The record keeps exactly the keys a span references -- the documented
+    # The record keeps exactly the keys a calc line references -- the documented
     # shape (module docstring). KEEP-FLIPS: under "keep unreferenced keys",
     # this is the assertion that changes; the one above does not.
     assert set(_record(tmp_path)["values"]) == {"V"}
@@ -190,7 +190,7 @@ def test_plain_fetch_reports_the_values_key_it_removes(tmp_path, capsys):
 
 
 def test_update_refreshes_the_recognised_pin_and_reports_the_orphan(tmp_path, capsys):
-    """No regression of the normal update: the pin a span DOES reference is
+    """No regression of the normal update: the pin a calc line DOES reference is
     refreshed to the changed bytes, its diff line still printed, and the
     unrelated key's removal is reported in the same run."""
     config = _setup(tmp_path)
@@ -234,7 +234,7 @@ def test_check_stays_clean_with_the_extra_key_present_and_after_the_drop(
 ):
     """The report is a report, not a finding: `check` is clean while the
     hand-inserted key sits in the lockfile (it is inert -- nothing reads a key
-    no span names), clean again after the reported removal, and the span keeps
+    no calc line names), clean again after the reported removal, and the calc line keeps
     computing from the pin."""
     config = _setup(tmp_path)
     assert _fetch(config, "--path", PATH) == 0
@@ -250,7 +250,7 @@ def test_check_stays_clean_with_the_extra_key_present_and_after_the_drop(
 
     assert cli_mod.main(["-c", config, "check"]) == 0
     assert "0 errors" in capsys.readouterr().out
-    # The span still computes from the pin (rendered at the project's sigfigs).
+    # The calc line still computes from the pin (rendered at the project's sigfigs).
     assert _project(config).item_by_id("DEC-001").calc_values["V"] == "5 V"
 
 

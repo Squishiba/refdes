@@ -607,7 +607,7 @@ def scan_body(body: str) -> tuple[list[navis.Navi], list[tuple[int, str]]]:
     """``([Navi...], [(line_offset, message)...])`` for one item body.
 
     `line_offset` is 0-indexed within the body (add `Item.body_line` for
-    the absolute source line, the `inline_calc` pattern). Malformed
+    the absolute source line, the calc line-offset pattern). Malformed
     markers -- empty text, a key-shaped head outside the key alphabet --
     and a marker that spans two lines are returned as (offset, message)
     and never become Navis; an unclosed `<!--navi:` is not a malformed
