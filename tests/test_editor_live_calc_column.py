@@ -1,20 +1,25 @@
-"""The live calc results column beside the body (design D10, slice W6).
+"""The live calc results column (Calcpad-style, ```calc fences only), driven
+under node with the REAL ``live-calc.js`` controller and a DOM stub that can
+measure: every node has a layout rect, mirror markers answer ``getClientRects``
+from a test-controlled table, ``ResizeObserver``/``MutationObserver``/
+``requestAnimationFrame`` are recorded, and the divider drag runs through the
+document.
 
-Same posture as ``test_editor_live_calc.py``: no browser, the REAL served
-modules under node with a small DOM stub. Two layers are covered:
+Two layers are covered:
 
-- the placement/mapping helpers ``live-calc.js`` exports: the four row kinds
-  the real three-status server rows map onto, the one-line summary, the D10
-  width clamp, and the stacked row tops (a wrapped span ends on its last
-  visual line; two spans on one line stack);
-- the controller mounted with the box pieces ``item.js`` supplies (the
-  harness re-creates that small DOM and calls ``bindLayout``; item.js's own
-  appendChild wiring is asserted in ``test_serve_static.py``): the
-  empty-state hint and summary, the show/hide toggle's localStorage
-  persistence, and the default column width the body box gets.
-
-Row *pixel* positions are measured in a real browser (the wrap mirror needs
-layout); this harness pins the algorithm they ride on.
+- the pure helpers ``live-calc.js`` exports: the two row kinds the server
+  statuses map onto, the one-line summary, the width clamp, the stacked row
+  tops and the wrapped-span end;
+- the mounted controller: the empty-state fence hint, the ok row's
+  `name = computed` triple and the error row's chip/name/diag triple, the
+  wrap-mirror line placement (a wrapped line places its row on its LAST
+  visual line; same-line rows stack by height), the rows track's minHeight,
+  the freeze-while-stale and scroll sync, the font-change re-place, the
+  ResizeObserver on BOTH box and column, the divider drag (width applied,
+  rows re-measured through requestAnimationFrame), and the show/hide
+  localStorage persistence;
+- and (in Python) that ``livecalc.css`` cannot clip a row: rows wrap, the
+  column scrolls vertically, the headline wraps, the diagnostics wrap.
 """
 
 from __future__ import annotations
@@ -45,16 +50,9 @@ HARNESS = r"""
 const STATIC = __STATIC__;
 const url = (name) => `file://${STATIC}/${name}`;
 
-const TEXT = 'A wrapped calc `V_long := 3.3 V * 1.2 A | W = 3.96 W`'
-  + '\ntwo `V1 := 2 V * 2 = 4 V` and `V2 := 3 V * 2 = 6 V`';
+const TEXT = '```calc\nV_long = a * long * expression * that * wraps = 3.96 W\nV1 = 2 V\nbad = 1 V + 2 A\n```';
 
 // ---------- storage stubs
-const sessionStore = new Map();
-globalThis.sessionStorage = {
-  getItem: (k) => (sessionStore.has(k) ? sessionStore.get(k) : null),
-  setItem: (k, v) => sessionStore.set(k, String(v)),
-  removeItem: (k) => sessionStore.delete(k),
-};
 const localStore = new Map();
 globalThis.localStorage = {
   getItem: (k) => (localStore.has(k) ? localStore.get(k) : null),
@@ -93,6 +91,10 @@ class FakeNode {
   }
   get firstChild() { return this.children[0] || null; }
   appendChild(child) { child._parent = this; this.children.push(child); return child; }
+  remove() {
+    const parent = this._parent;
+    if (parent) parent.children = parent.children.filter((c) => c !== this);
+  }
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null; }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
@@ -104,11 +106,12 @@ class FakeNode {
     for (const fn of this.listeners[type] || []) fn(detail);
   }
   click() { this.dispatch('click'); }
+  focus() { globalThis.document.activeElement = this; }
   getBoundingClientRect() { return this.rect; }
   getClientRects() {
     // The test presets a wrapped/last-rect table by the mirror marker's row.
     const table = globalThis.__rowRects || {};
-    const key = this.dataset.calcRow;
+    const key = this.dataset && this.dataset.calcRow;
     if (key !== undefined && table[key]) return table[key];
     return [this.rect];
   }
@@ -125,6 +128,8 @@ function findAll(node, cls) {
 }
 function find(node, cls) { return findAll(node, cls)[0] || null; }
 
+// The divider drag listens on the document: record and fire from the test.
+const docListeners = {};
 globalThis.document = {
   createElement: (tag) => new FakeNode(tag),
   createElementNS: (ns, tag) => new FakeNode(tag),
@@ -132,10 +137,21 @@ globalThis.document = {
   querySelector: (sel) => (sel.includes('refdes-token') ? { content: 'tok' } : null),
   activeElement: null,
   body: new FakeNode('body'),
+  addEventListener: (type, fn) => { (docListeners[type] ||= []).push(fn); },
+  removeEventListener: (type, fn) => {
+    docListeners[type] = (docListeners[type] || []).filter((f) => f !== fn);
+  },
+};
+globalThis.__fireDoc = (type, event = {}) => {
+  for (const fn of docListeners[type] || []) {
+    fn(Object.assign({ type, target: globalThis.document, preventDefault() {} }, event));
+  }
+};
+globalThis.window = {
   addEventListener: () => {},
   removeEventListener: () => {},
+  dispatchEvent: () => true,
 };
-globalThis.window = { addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false };
 globalThis.__cs = {
   font: '13px monospace', fontFamily: 'monospace', fontSize: '13px',
   lineHeight: '20px', letterSpacing: 'normal', tabSize: '4',
@@ -145,21 +161,63 @@ globalThis.getComputedStyle = () => globalThis.__cs;
 
 const flushMicro = async () => { for (let i = 0; i < 40; i += 1) await Promise.resolve(); };
 
+// ---------- fake timers (the debounce is pinned, never real-waited)
+let now = 0;
+let timerSeq = 0;
+const timers = new Map();
+globalThis.setTimeout = (fn, ms) => { const id = ++timerSeq; timers.set(id, { at: now + ms, fn }); return id; };
+globalThis.clearTimeout = (id) => { timers.delete(id); };
+async function advance(ms) {
+  now += ms;
+  for (;;) {
+    const due = [...timers.entries()].filter(([, t]) => t.at <= now).sort((a, b) => a[1].at - b[1].at);
+    if (!due.length) break;
+    for (const [id, t] of due) {
+      timers.delete(id);
+      t.fn();
+      await flushMicro();
+    }
+  }
+  await flushMicro();
+}
+
 // A style mutation on the textarea is how fontsetting.js applies a font
 // change (it writes --refdes-editor-* inline): the controller observes it so
 // the rows re-place. The fake records the observer so the test can fire it.
-const observers = [];
+const mutationObservers = [];
 globalThis.MutationObserver = class {
-  constructor(cb) { this.cb = cb; this.disconnected = false; observers.push(this); }
+  constructor(cb) { this.cb = cb; this.disconnected = false; mutationObservers.push(this); }
   observe(node, opts) { this.node = node; this.opts = opts; }
   disconnect() { this.disconnected = true; }
   fire() { this.cb([]); }
 };
 
-// ---------- fetch: /calc resolves with the fixture rows on demand
-let nextPayload = { revision: 'rev-0', spans: [] };
+// The column must re-measure when EITHER the box (default width) or the
+// calc column (its own re-wrap) resizes: the fake records what was observed.
+const resizeObservers = [];
+globalThis.ResizeObserver = class {
+  constructor(cb) { this.cb = cb; this.nodes = []; this.disconnected = false; resizeObservers.push(this); }
+  observe(node) { this.nodes.push(node); }
+  disconnect() { this.disconnected = true; }
+  fire() { this.cb([]); }
+};
+
+// The drag re-measures AFTER the browser reflows: a synchronous rAF stub
+// makes that ordering observable.
+let rafCalls = 0;
+globalThis.requestAnimationFrame = (cb) => { rafCalls += 1; cb(0); return rafCalls; };
+
+// ---------- fetch: /calc resolves with the fixture rows at once
+let fetchCount = 0;
+let nextPayload = { revision: 'rev-0', rows: [] };
 globalThis.fetch = async (path, init) => {
   if (path.includes('/calc')) {
+    fetchCount += 1;
+    const call = { signal: init && init.signal, body: JSON.parse(init.body) };
+    if (call.signal) {
+      call.signal.addEventListener('abort', () => { call.aborted = true; });
+      if (call.signal.aborted) call.aborted = true;
+    }
     return { ok: true, status: 200, statusText: 'OK', json: async () => nextPayload };
   }
   return { ok: true, status: 200, statusText: 'OK', json: async () => ({}) };
@@ -167,7 +225,7 @@ globalThis.fetch = async (path, init) => {
 
 const mod = await import(url('live-calc.js'));
 const { createLiveCalc, statusKind, summaryText, defaultColumnWidth,
-  clampColumnWidth, stackRowTops, spanEndTop } = mod;
+  clampColumnWidth, stackRowTops, spanEndTop, hasCalcSyntax } = mod;
 
 function areaWith(value) {
   const area = new FakeNode('textarea');
@@ -198,16 +256,15 @@ const results = {};
 {
   results.statusKind = {
     ok: statusKind({ status: 'ok' }),
-    stale: statusKind({ status: 'stale' }),
-    error: statusKind({ status: 'error', message: 'inline calc V: unknown name x' }),
-    notStored: statusKind({ status: 'error', message: "inline calc V: stored result missing; write '= <quantity>'" }),
+    error: statusKind({ status: 'error', message: 'cannot add V and A' }),
+    other: statusKind({ status: 'anything-else' }),
   };
   results.summary = {
     none: summaryText([]),
     one: summaryText([{ status: 'ok' }]),
-    plural: summaryText([{ status: 'ok' }, { status: 'stale' }, { status: 'ok' }, { status: 'stale' }]),
-    errors: summaryText([{ status: 'ok' }, { status: 'error', message: 'bad' }, { status: 'error', message: 'bad' }]),
-    notStored: summaryText([{ status: 'error', message: 'stored result missing; write ...' }]),
+    plural: summaryText([{ status: 'ok' }, { status: 'ok' }, { status: 'ok' }]),
+    errors: summaryText([{ status: 'ok' }, { status: 'error' }, { status: 'error' }]),
+    allErrors: summaryText([{ status: 'error' }]),
   };
   results.widths = {
     small: defaultColumnWidth(400),
@@ -221,100 +278,185 @@ const results = {};
     wrapped: spanEndTop([{ top: 0 }, { top: 20 }]),
     single: spanEndTop([{ top: 7 }]),
     empty: spanEndTop([]),
-    // a wrapped calc ends on its last line (20); two calcs on the next line
-    // share that line's top (40) and stack by row height.
+    // a wrapped line ends on its second visual line (20); the two rows on
+    // the next line share that line's top (40) and stack by row height.
     stacked: stackRowTops([20, 40, 40], [20, 20, 20]),
     overlap: stackRowTops([0, 0], [20, 24]),
   };
+  results.gate = {
+    fence: hasCalcSyntax('```calc\nV = 1 V\n```'),
+    inline: hasCalcSyntax('V := 1 V = 2 V'),
+  };
 }
 
-// -- empty state + summary, then the rows mount beside the body
+// -- empty state + summary on a body with no fence (the inline := is inert)
 {
-  const area = areaWith('No calc marker here.');
+  const area = areaWith('No fence here, only `Vbad := 2 V * 2 = 5 V`.');
   const ctrl = controller();
   const { box } = mount(ctrl, area);
-  ctrl.attach(area); // open flush: pre-gate fires no request, clears to empty
+  const before = fetchCount;
+  ctrl.attach(area); // open flush: the pre-gate fires no request, shows the hint
   await flushMicro();
   const hint = find(ctrl.empty, 'live-calc-hint');
+  const code = hint && hint.children.find((c) => c.tagName === 'CODE');
   const title = find(ctrl.head, 'live-calc-strip-title');
   results.empty = {
+    noRequest: fetchCount === before,
     emptyShown: ctrl.empty.hidden === false,
     panelHidden: ctrl.node.hidden === true,
     summary: find(ctrl.head, 'live-calc-summary').textContent,
     defaultWidth: box.style.getPropertyValue('--livecalc-width'),
-    hintCode: Boolean(hint && hint.children.some((c) => c.tagName === 'CODE')),
+    hintHasFence: Boolean(code && code.textContent.includes('```calc')),
+    hintHasVout: Boolean(code && code.textContent.includes('V_out = 3.3 V')),
+    hintHasPout: Boolean(code && code.textContent.includes('P_out = V_out * 1.2 A | W')),
     stripIcon: Boolean(title && title.children.some((c) => c.tagName === 'SVG')),
+    toggleLabel: find(ctrl.head, 'live-calc-show').textContent,
   };
   ctrl.destroy();
 }
 
-// -- a wrapped calc line plus two calcs on one line: real controller row
-//    placement (the mirror's last-rect tops feed the stack)
+// -- rows render (Calcpad triples) and ride the mirrored line tops
 {
   const area = areaWith(TEXT);
   const ctrl = controller();
   mount(ctrl, area);
-  ctrl.attach(area);
-  const l0 = TEXT.split('\n')[0];
-  const l1 = TEXT.split('\n')[1];
-  const mark = (lineIndex, lineText, needle) => {
-    const at = lineText.indexOf(needle);
-    return { line: lineIndex, start: at, end: at + needle.length };
-  };
-  const spanLong = { ...mark(0, l0, '`V_long := 3.3 V * 1.2 A | W = 3.96 W`'), name: 'V_long', status: 'ok', computed: '3.96 W', message: '' };
-  const span1 = { ...mark(1, l1, '`V1 := 2 V * 2 = 4 V`'), name: 'V1', status: 'stale', computed: '4 V', message: 'inline calc V1: stored result says 5 V' };
-  span1.result_start = l1.indexOf('4 V');
-  span1.result_end = span1.result_start + 3;
-  const span2 = { ...mark(1, l1, '`V2 := 3 V * 2 = 6 V`'), name: 'V2', status: 'stale', computed: '6 V', message: 'inline calc V2: stored result says 7 V' };
-  span2.result_start = l1.indexOf('6 V');
-  span2.result_end = span2.result_start + 3;
-  // The mirror returns the VISUAL rects: row 0 wraps onto a second line, rows
-  // 1 and 2 share the next line.
+  // The mirror returns the VISUAL rects: the V_long line wraps onto a second
+  // line; V1 and the error row share the next line.
   globalThis.__rowRects = {
     0: [{ top: 0 }, { top: 20 }],
     1: [{ top: 40 }],
-    2: [{ top: 40 }],
+    3: [{ top: 60 }],
   };
-  nextPayload = { revision: 'rev-0', spans: [spanLong, span1, span2] };
-  area.dispatch('focus'); // the focus flush is the trigger
+  nextPayload = {
+    revision: 'rev-0',
+    rows: [
+      { line: 1, name: 'V_long', expr: 'a * ...', unit: 'W', status: 'ok', computed: '3.96 W', message: '' },
+      { line: 2, name: 'V1', expr: '2 V', unit: '', status: 'ok', computed: '4 V', message: '' },
+      { line: 2, name: 'V1b', expr: '2 V', unit: '', status: 'ok', computed: '4 V', message: '' },
+      { line: 3, name: 'bad', expr: '1 V + 2 A', unit: '', status: 'error', computed: '', message: 'cannot add V and A' },
+    ],
+  };
+  ctrl.attach(area); // open flush
   await flushMicro();
   const rowEls = findAll(ctrl.node, 'live-calc-row');
+  const okRow = rowEls[0];
+  const errRow = rowEls[3];
+  const rowsTrack = find(ctrl.node, 'live-calc-rows');
   results.rows = {
     count: rowEls.length,
     tops: rowEls.map((r) => r.style.top),
-    heights: rowEls.map((r) => r.offsetHeight),
+    minHeight: rowsTrack.style.minHeight,
     kinds: rowEls.map((r) => r.className),
+    okTexts: okRow.children.map((c) => c.className),
+    okContent: okRow.children.map((c) => c.textContent),
+    errTexts: errRow.children.map((c) => c.className),
+    errContent: errRow.children.map((c) => c.textContent),
+    errTitle: errRow.title,
     summary: find(ctrl.head, 'live-calc-summary').textContent,
     emptyHidden: ctrl.empty.hidden === true,
-    fills: findAll(ctrl.node, 'live-calc-fill').length,
-    staleDelta: findAll(ctrl.node, 'live-calc-delta').length,
+    panelHidden: ctrl.node.hidden === true,
   };
-  // A font change rewraps the text: the style mutation must re-place the rows.
-  const observer = observers.find((o) => o.node === area && !o.disconnected);
+
+  // A wrapped error row is TALLER: the next stacked top and the scrollable
+  // track height must follow the measured height, not a fixed line.
+  rowEls[3].offsetHeight = 40;
+  const styleObserver = mutationObservers.find((o) => o.node === area && !o.disconnected);
+  if (styleObserver) styleObserver.fire();
+  results.taller = {
+    observed: Boolean(styleObserver),
+    attributes: styleObserver ? styleObserver.opts.attributes === true : false,
+    tops: findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top),
+    minHeight: find(ctrl.node, 'live-calc-rows').style.minHeight,
+  };
+
+  // A font change (an inline style mutation on the textarea) rewraps the
+  // text: the rows re-place and follow the body font.
   globalThis.__cs = Object.assign({}, globalThis.__cs, { font: '20px monospace', fontSize: '20px', lineHeight: '30px' });
-  globalThis.__rowRects = { 0: [{ top: 0 }, { top: 20 }], 1: [{ top: 80 }], 2: [{ top: 100 }] };
-  if (observer) observer.fire();
+  globalThis.__rowRects = {
+    0: [{ top: 0 }, { top: 30 }],
+    1: [{ top: 80 }],
+    3: [{ top: 100 }],
+  };
+  if (styleObserver) styleObserver.fire();
   results.fontChange = {
-    observed: Boolean(observer),
-    attributes: observer ? observer.opts.attributes === true : false,
     tops: findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top),
     fonts: findAll(ctrl.node, 'live-calc-row').map((r) => r.style.font),
   };
-  const rowsTrack = find(ctrl.node, 'live-calc-rows');
+
+  // Typing past the snapshot FREEZES the placement (never hides); scrolling
+  // the textarea moves the frozen rows in step.
   const topsBefore = findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top);
   area.value += ' x';
-  area.dispatch('input'); // schedule + recompute: freeze, do not hide
+  area.dispatch('input');
   const frozenTops = findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top);
-  const visibleWhileStale = rowsTrack.style.visibility || 'visible';
+  const rowsTrack2 = find(ctrl.node, 'live-calc-rows');
+  const visibleWhileStale = rowsTrack2.style.visibility || 'visible';
   area.scrollTop = 40;
-  area.dispatch('scroll'); // scroll sync must run while frozen
-  const scrollTransform = rowsTrack.style.transform;
-  // The response lands on the next flush and re-places the frozen rows.
-  globalThis.__rowRects = { 0: [{ top: 60 }], 1: [{ top: 120 }], 2: [{ top: 140 }] };
-  area.dispatch('focus');
+  area.dispatch('scroll');
+  const scrollTransform = rowsTrack2.style.transform;
+  // Typing on to a body WITHOUT a fence clears the panel on the next run.
+  area.value = 'plain prose, no fence at all';
+  area.dispatch('input');
+  await advance(400);
+  results.stalePlacement = {
+    topsBefore,
+    frozenTops,
+    visibleWhileStale,
+    scrollTransform,
+    clearedRows: findAll(ctrl.node, 'live-calc-row').length,
+    clearedHidden: ctrl.node.hidden === true,
+  };
+  globalThis.__rowRects = null;
+  ctrl.destroy();
+}
+
+// -- the ResizeObserver watches BOTH the box and the calc column, and its
+//    callback re-places the rows
+{
+  const area = areaWith(TEXT);
+  const ctrl = controller();
+  const { box, column } = mount(ctrl, area);
+  // (keys: the mirror marker's first-row index, set by the controller)
+  globalThis.__rowRects = { 0: [{ top: 10 }], 1: [{ top: 40 }], 2: [{ top: 60 }] };
+  nextPayload = {
+    revision: 'rev-0',
+    rows: [
+      { line: 1, name: 'V_long', status: 'ok', computed: '3.96 W' },
+      { line: 2, name: 'V1', status: 'ok', computed: '4 V' },
+      { line: 3, name: 'bad', status: 'error', computed: '', message: 'cannot add V and A' },
+    ],
+  };
+  ctrl.attach(area);
   await flushMicro();
+  const observer = resizeObservers.find((o) => !o.disconnected);
+  const observed = observer ? { box: observer.nodes.includes(box), column: observer.nodes.includes(column) } : null;
+  const topsBefore = findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top);
+  globalThis.__rowRects = { 0: [{ top: 15 }], 1: [{ top: 45 }], 2: [{ top: 65 }] };
+  if (observer) observer.fire();
   const topsAfter = findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top);
-  results.stalePlacement = { topsBefore, frozenTops, visibleWhileStale, scrollTransform, topsAfter };
+
+  // -- the divider drag: width applied, rows re-measured through rAF, drag
+  //    ends on pointerup
+  const divider = ctrl.divider;
+  divider.dispatch('pointerdown');
+  globalThis.__rowRects = { 0: [{ top: 30 }], 1: [{ top: 60 }], 2: [{ top: 90 }] };
+  const rafBefore = rafCalls;
+  globalThis.__fireDoc('pointermove', { buttons: 1, clientX: 500 });
+  const draggedWidth = box.style.getPropertyValue('--livecalc-width');
+  const rafFired = rafCalls > rafBefore;
+  const topsDragged = findAll(ctrl.node, 'live-calc-row').map((r) => r.style.top);
+  globalThis.__fireDoc('pointerup', { buttons: 0 });
+  globalThis.__fireDoc('pointermove', { buttons: 1, clientX: 100 });
+  const widthAfterUp = box.style.getPropertyValue('--livecalc-width');
+  results.resize = {
+    observed,
+    topsBefore,
+    topsAfter,
+    draggedWidth,
+    rafFired,
+    topsDragged,
+    widthAfterUp,
+  };
   globalThis.__rowRects = null;
   ctrl.destroy();
 }
@@ -323,7 +465,7 @@ const results = {};
 {
   const area = areaWith('nothing');
   const ctrl = controller();
-  mount(ctrl, area);
+  const { box } = mount(ctrl, area);
   ctrl.attach(area);
   await flushMicro();
   const button = find(ctrl.head, 'live-calc-show');
@@ -341,6 +483,7 @@ const results = {};
   const button2 = find(ctrl2.head, 'live-calc-show');
   results.toggle = {
     before, after, stored,
+    hiddenBox: (box.className || '').split(/\s+/).includes('calc-hidden'),
     reloadHidden: (mounted2.box.className || '').split(/\s+/).includes('calc-hidden'),
     reloadText: button2.textContent,
   };
@@ -370,23 +513,16 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
     results = json.loads(proc.stdout.strip().splitlines()[-1])
 
     sk = results["statusKind"]
-    assert sk == {"ok": "ok", "stale": "stale", "error": "error", "notStored": "new"}, (
-        "the four D10 row kinds must map from the real server statuses: a "
-        "'stored result missing' error is the blue not-stored row, every other "
-        f"error stays red ({sk})"
+    assert sk == {"ok": "ok", "error": "error", "other": "ok"}, (
+        "an error row is red, everything else is a clean ok row: " + repr(sk)
     )
 
     summary = results["summary"]
     assert summary["none"] == "none yet", summary
     assert summary["one"] == "1 result", summary
-    assert summary["plural"] == "4 results · 2 stale", (
-        "the strip summary must read like D10's '4 results · 1 stale': " + repr(summary["plural"])
-    )
+    assert summary["plural"] == "3 results", summary
     assert summary["errors"] == "3 results · 2 errors", summary
-    assert summary["notStored"] == "1 result", (
-        "a not-stored-yet row is a to-do, not an error: it must not inflate the "
-        "error count (" + repr(summary["notStored"]) + ")"
-    )
+    assert summary["allErrors"] == "1 result · 1 error", summary
 
     widths = results["widths"]
     assert widths["small"] == 230 and widths["mid"] == 336 and widths["large"] == 340, (
@@ -398,48 +534,76 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
 
     tops = results["tops"]
     assert tops["wrapped"] == 20 and tops["single"] == 7 and tops["empty"] == 0, (
-        "a wrapped span must be placed on its LAST visual line: " + repr(tops)
+        "a wrapped line must be placed on its LAST visual line: " + repr(tops)
     )
     assert tops["stacked"] == [20, 40, 60], (
-        "two calcs on one visual line must stack by row height, not overlap: "
+        "two rows on one visual line must stack by row height, not overlap: "
         + repr(tops["stacked"])
     )
     assert tops["overlap"] == [0, 20], tops
 
+    gate = results["gate"]
+    assert gate["fence"] is True and gate["inline"] is False, gate
+
     empty = results["empty"]
+    assert empty["noRequest"] is True, (
+        "a body with no calc fence must cost no request (the inline := syntax is inert)"
+    )
     assert empty["emptyShown"] is True and empty["panelHidden"] is True, (
-        "an item with no calcs must show the empty-state hint while the rows "
+        "an item with no fences must show the empty-state hint while the rows "
         f"panel stays hidden: {empty}"
     )
     assert empty["summary"] == "none yet", empty
     assert empty["defaultWidth"] == "336px", (
-        f"the body box must get the D10 default width: {empty}"
+        f"the body box must get the default width: {empty}"
     )
-    assert empty["hintCode"] is True, "the empty hint's example must be a <code> element"
-    assert empty["stripIcon"] is True, "the strip title must carry the calculator icon (D10)"
+    assert empty["hintHasFence"] and empty["hintHasVout"] and empty["hintHasPout"], (
+        "the empty hint must show a ```calc fence example inside <code>: " + repr(empty)
+    )
+    assert empty["stripIcon"] is True, "the strip title must carry the calculator icon"
+    assert empty["toggleLabel"] == "Hide", empty
 
     rows = results["rows"]
-    assert rows["count"] == 3, rows
-    assert rows["tops"] == ["20px", "40px", "60px"], (
-        "rows must sit level with the visual line their span ends on, and stack "
-        f"when they would overlap: {rows['tops']}"
+    assert rows["count"] == 4, rows
+    assert rows["tops"] == ["20px", "40px", "60px", "80px"], (
+        "rows must sit level with the visual line their row's line ends on, "
+        f"and stack when they would overlap: {rows['tops']}"
     )
-    # D10: overlapping rows stack DOWN, so the second same-line row starts at
-    # least the first row's own rendered height below it.
-    assert int(rows["tops"][2][:-2]) >= int(rows["tops"][1][:-2]) + rows["heights"][1], (
-        f"same-line rows overlap instead of stacking by the row height: {rows}"
+    assert rows["minHeight"] == "100px", (
+        "the rows track must be at least as tall as the lowest stacked row: "
+        + repr(rows["minHeight"])
     )
-    fc = results["fontChange"]
-    assert fc["observed"] is True and fc["attributes"] is True, (
-        f"a font change (an inline style mutation on the textarea) must re-place "
-        f"the rows: no style observer was wired ({fc})"
+    assert rows["kinds"][0] == "live-calc-row live-calc-ok", rows["kinds"]
+    assert rows["okTexts"] == ["live-calc-name", "live-calc-eq", "live-calc-computed"], rows
+    assert rows["okContent"] == ["V_long", "=", "3.96 W"], (
+        "a Calcpad ok row reads name = computed: " + repr(rows["okContent"])
     )
-    assert fc["tops"] != rows["tops"], (
-        "the style observer fired but the rows kept their old positions: " + repr(fc)
+    assert rows["kinds"][3] == "live-calc-row live-calc-error", rows["kinds"]
+    assert rows["errTexts"] == ["calc-chip calc-chip-error", "live-calc-name", "diag diag-error"], rows
+    assert rows["errContent"] == ["error", "bad", "cannot add V and A"], rows
+    assert rows["errTitle"] == "cannot add V and A", rows
+    assert rows["summary"] == "4 results · 1 error", rows
+    assert rows["emptyHidden"] is True and rows["panelHidden"] is False, rows
+
+    taller = results["taller"]
+    assert taller["observed"] is True and taller["attributes"] is True, (
+        "a font change (an inline style mutation on the textarea) must re-place "
+        f"the rows: no style observer was wired ({taller})"
     )
-    assert fc["fonts"] and all(f == "20px monospace" for f in fc["fonts"]), (
-        "rows must follow the body font after a font change: " + repr(fc["fonts"])
+    assert taller["tops"] == ["20px", "40px", "60px", "80px"], taller
+    assert taller["minHeight"] == "120px", (
+        "the track's minHeight must follow the LOWEST stacked row's bottom "
+        f"(a wrapped row is taller): {taller['minHeight']}"
     )
+
+    fonts = results["fontChange"]
+    assert fonts["tops"] == ["30px", "80px", "100px", "120px"], (
+        "the style observer fired but the rows kept their old positions: " + repr(fonts)
+    )
+    assert fonts["fonts"] and all(f == "20px monospace" for f in fonts["fonts"]), (
+        "rows must follow the body font after a font change: " + repr(fonts)
+    )
+
     stale = results["stalePlacement"]
     assert stale["frozenTops"] == stale["topsBefore"], (
         "rows must keep their last placement while the text differs from the "
@@ -451,53 +615,127 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
     assert stale["scrollTransform"] == "translateY(-40px)", (
         "scrolling the textarea must move the frozen rows in step: " + repr(stale)
     )
-    assert stale["topsAfter"] != stale["frozenTops"], (
-        "the response must re-place the frozen rows: " + repr(stale)
+    assert stale["clearedRows"] == 0 and stale["clearedHidden"] is True, (
+        "typing on to a body without a fence must clear the panel on the next "
+        f"request (no request for a fence-less body): {stale}"
     )
-    assert rows["summary"] == "3 results · 2 stale", rows
-    assert rows["emptyHidden"] is True, "the empty hint stayed up while rows rendered"
-    assert rows["fills"] == 2, "both stale rows with a result pair must arm Fill"
-    assert rows["staleDelta"] == 2, "amber rows must say '≠ stored'"
-    assert any("live-calc-ok" in c for c in rows["kinds"]), rows["kinds"]
-    assert any("live-calc-stale" in c for c in rows["kinds"]), rows["kinds"]
+
+    resize = results["resize"]
+    assert resize["observed"] == {"box": True, "column": True}, (
+        "the ResizeObserver must watch BOTH the box and the calc column: "
+        + repr(resize["observed"])
+    )
+    assert resize["topsAfter"] == ["15px", "45px", "65px"], (
+        "a resize must re-place the rows: " + repr(resize)
+    )
+    assert resize["topsAfter"] != resize["topsBefore"], resize
+    assert resize["draggedWidth"] == "297px", (
+        "the drag must apply the clamped width: " + repr(resize["draggedWidth"])
+    )
+    assert resize["rafFired"] is True, (
+        "the drag must re-measure the rows through requestAnimationFrame, so "
+        "wrapped row heights are measured after the reflow"
+    )
+    assert resize["topsDragged"] == ["30px", "60px", "90px"], (
+        "the drag's rAF recompute must re-place the rows: " + repr(resize)
+    )
+    assert resize["widthAfterUp"] == "297px", (
+        "pointerup must end the drag: " + repr(resize)
+    )
 
     toggle = results["toggle"]
     assert toggle["before"] == "Hide" and toggle["after"] == "Show", (
         f"the show/hide toggle must flip its label: {toggle}"
     )
     assert toggle["stored"] == "off", "the column toggle must persist to localStorage"
+    assert toggle["hiddenBox"] is True, (
+        "the box must carry calc-hidden while the column is hidden: " + repr(toggle)
+    )
     assert toggle["reloadHidden"] is True and toggle["reloadText"] == "Show", (
         "a rebuilt controller must restore the hidden column: " + repr(toggle)
     )
 
 
-def test_the_column_respects_the_hidden_attribute():
-    """The panel is hidden with the `hidden` attribute; `display:flex` in
-    livecalc.css is an author rule and would otherwise beat the UA `[hidden]`
-    rule, leaking the rows track and autofill footer into the empty state."""
-    with open(os.path.join(STATIC, "livecalc.css"), encoding="utf-8") as fh:
-        css = fh.read()
+def test_the_panel_hidden_attribute_survives_the_css():
+    """The panel is hidden with the `hidden` attribute; `.body-box .live-calc`
+    is an author rule and the UA `[hidden]` rule would otherwise lose,
+    leaking the rows track into the empty state."""
+    css = _css()
     assert ".body-box .live-calc[hidden] { display: none; }" in css, (
-        "livecalc.css must re-assert [hidden] after its .body-box .live-calc "
-        "display:flex rule"
+        "livecalc.css must re-assert [hidden] after its .body-box .live-calc rule"
     )
 
 
-def test_the_rows_track_owns_the_whole_column():
-    """The results track must span the textarea's full height: nothing
-    flex:none may share its column. The autofill control lives in the strip
-    and the notes under the body box, not appended to the panel."""
+def test_the_css_cannot_clip_a_row():
+    """Every resize-clipping bug this column ever had is a nowrap somewhere:
+    the headline, the rows, and the diagnostics must all WRAP, the column
+    must scroll vertically, and no text may sit on a forced single line."""
+    css = _css()
+    rule = _rule(css, ".body-box-head")
+    assert "min-height: 30px" in rule and "height: auto" in rule, rule
+    rule = _rule(css, ".live-calc-headline")
+    assert "width: calc(var(--livecalc-width) + 6px)" in rule, rule
+    assert "flex-wrap: wrap" in rule, rule
+    rule = _rule(css, ".body-box-calc")
+    assert "overflow-y: auto" in rule, rule
+    assert "overflow-x: hidden" in rule, rule
+    rule = _rule(css, ".body-box .live-calc-row")
+    assert "flex-wrap: wrap" in rule, rule
+    assert "nowrap" not in rule, rule
+    assert "box-sizing: border-box" in rule, rule
+    rule = _rule(css, ".body-box .live-calc-name, .body-box .live-calc-computed")
+    assert "min-width: 0" in rule and "overflow-wrap: anywhere" in rule, rule
+    rule = _rule(css, ".body-box .live-calc-eq")
+    assert "flex: none" in rule, rule
+    rule = _rule(css, ".body-box .live-calc-row .diag")
+    assert "flex: 1 1 100%" in rule, rule
+    assert "white-space: normal" in rule, rule
+    assert "overflow-wrap: anywhere" in rule, rule
+    hidden = _rule(css, ".body-box.calc-hidden .live-calc-headline")
+    assert "width: auto" in hidden, hidden
+    for gone in (".live-calc-stale", ".live-calc-new", ".calc-chip-new",
+                 ".live-calc-delta", ".live-calc-fill"):
+        assert gone not in css, f"{gone} belongs to the inline-calc era and must be gone"
+    assert "#eef4fb" in css and "#1c2630" in css, (
+        "the ok row keeps the crisp Calcpad look (dark text on a light band)"
+    )
+
+
+def _css():
+    with open(os.path.join(STATIC, "livecalc.css"), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def _rule(css, selector):
+    at = css.find(selector + " {")
+    assert at != -1, f"livecalc.css lost the rule for {selector!r}"
+    end = css.index("}", at)
+    return css[at:end + 1]
+
+
+def test_the_module_is_calcpad_only():
+    """The inline `:=` layer is gone from the module: no text mutation, no
+    session fallback, no autofill, and the pre-gate is an exported fence test."""
     with open(os.path.join(STATIC, "live-calc.js"), encoding="utf-8") as fh:
         js = fh.read()
+    assert "export function hasCalcSyntax" in js
+    for gone in ("execCommand", "sessionStorage", "autofill", "result_start",
+                 "fillSpan", "pushCalcMarks", "paintCalcHot", "auto-fill"):
+        assert gone not in js, f"the inline-calc era name {gone!r} must be gone from live-calc.js"
+    assert "const PREVIEW_SPAN_LIMIT = 200" in js, (
+        "the truncation footer must keep mirroring build.PREVIEW_SPAN_LIMIT"
+    )
     assert js.count("panel.appendChild(") == 1, (
         "only the rows track may be appended to the results panel"
     )
     assert "panel.appendChild(rowsBox)" in js
-    for stray in ("panel.appendChild(header)", "panel.appendChild(footer)",
-                  "panel.appendChild(undoWarn)", "panel.appendChild(sessionOff)"):
-        assert stray not in js, f"a fixed footer still shares the column: {stray}"
-    with open(os.path.join(STATIC, "item.js"), encoding="utf-8") as fh:
-        item = fh.read()
-    assert "body.appendChild(liveCalc.notes)" in item, (
-        "the notes must be mounted under the body box, not inside the column"
+    assert "area.value = " not in js, (
+        "the panel must never write the textarea -- it is read-only to it now"
+    )
+    assert "innerHTML" not in js
+    assert "requestAnimationFrame" in js, (
+        "the drag must re-measure rows after the browser reflows"
+    )
+    assert "observe(box)" in js and "observe(column)" in js, (
+        "the ResizeObserver must watch both the box and the calc column"
     )
