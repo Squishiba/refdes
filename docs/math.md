@@ -445,6 +445,53 @@ expression is treated as independent at each occurrence, so `x - x` reports a
 non-zero width. This is exact for monotonic expressions — most power and thermal
 arithmetic — and loose otherwise.
 
+## Solving for an unknown
+
+The one line shape that runs backwards: state the answer you want and the
+bracket to look in, and ask for the value that gets you there.
+
+```calc
+Vin  = 0.8 V
+Rtop = 10 kohm
+Rbot = ? Vin * (1 + Rtop/Rbot) = 3.3 V over 1 kohm .. 1 Mohm
+```
+
+```
+Rbot = ? Vin * (1 + Rtop/Rbot) = 3.3 V over 1 kohm .. 1 Mohm   → 3.2 kΩ
+```
+
+The `?` makes the line a search: `Rbot` is the unknown, `Vin * (1 + Rtop/Rbot)`
+is the expression, `3.3 V` the target, and `1 kohm .. 1 Mohm` the range to
+search. The separator is `..`, the ASCII spelling of the `…` that tolerance
+intervals print with above, so one symbol covers both. Every other name on the
+line must be assigned above it, in source order, as on any other calc line.
+
+- **The bracket is required.** The search is a bisection, so it needs the
+  expression on opposite sides of the target at the two ends. A range that
+  contains no crossing is an error naming both ends and what the expression
+  gives at each — never an extrapolated guess.
+- **The unknown takes the low bound's unit**, so a solve line carries no
+  `| unit`: the result is `3.2 kΩ` because the range starts at `1 kohm`.
+- **The root is an ordinary calc value.** Later lines, `{{Rbot}}`, cross-item
+  references and the item's hash read it exactly as they read an assignment's
+  result, and the one-name-per-item rule applies to it.
+- The note under the row says what happened: `root search over 1 kΩ .. 1 MΩ`.
+
+`near E24` / `near E96` adds the two preferred-number values around the root
+and what the expression produces at each, labelling the one that does not
+undershoot the target:
+
+```
+root search over 1 kΩ .. 1 MΩ; E96: 3.16 kΩ gives 3.332 V (prefer), 3.3 kΩ gives 3.224 V
+```
+
+Those are presentation. The row's result stays the exact root, so a solved
+value never silently becomes a resistor you can buy.
+
+A quantity literal divided by a bare name is a unit run to the lexer
+(`10 kohm/Rbot` reads the unit `kohm/Rbot`), so write `10 kohm / Rbot`, or
+name the literal as the example above does.
+
 ## Display units
 
 Derived results collapse to named units where that is clearer:
@@ -536,6 +583,9 @@ declared as W but the expression evaluates to V/A
 sqrt() of a negative value (-1) is not a real number — the square root of a negative number has no real value; check the sign of the argument
 ln() needs a positive argument, got 0 — a logarithm is undefined at zero and for negative values
 exp() overflowed on 10000 — the result is beyond the largest number a float can hold
+the expression never reaches 3.3 V over 10 kΩ .. 1 MΩ — it gives 1.6 V at 10 kΩ and 808 mV at 1 MΩ, so it is on the same side of the target at both ends; widen the range, or check that the expression can reach the target at all
+the expression is not defined at the low bound of the range (0): ln() needs a positive argument, got 0 — a logarithm is undefined at zero and for negative values
+a solve line reads `NAME = ? expression = target over lo .. hi`: expected the word `over` before the search range
 ```
 
 Every one is a build error. There is no path by which a dimensional mistake
@@ -558,4 +608,6 @@ so there is no `asin(2)` to report on.
   torque displays as joules, and a `| N*m` assertion does not pin it back. Every
   units library has this; none solve it without a separate notion of quantity
   kind.
-- **No solving for unknowns.** Forward evaluation only. Symbolic solve is planned.
+- **Solving is numeric, one unknown at a time.** A solve line searches the
+  bracket you write for the single value that satisfies one equation. There is
+  no symbolic solve, and a root outside the written range stays hidden.

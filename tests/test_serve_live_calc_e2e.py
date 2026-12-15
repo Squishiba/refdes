@@ -142,6 +142,43 @@ def test_the_form_revision_survives_the_save_sequence_of_the_real_editor(served)
         assert calc["revision"] == rev
 
 
+def test_a_solve_row_computes_in_the_panel_and_the_build_agrees(served):
+    """The solve line needs no route change: it is an ordinary computed row, so
+    the drafted panel row and the built item's value are the same root."""
+    _app, client, root = served
+    _status, view = client.api_get("/api/item/DEC-001")
+    rev = view["edit"]["file_revision"]
+    text = (
+        "```calc\n"
+        "Vin = 0.8 V\n"
+        "Rtop = 10 kohm\n"
+        "Rbot = ? Vin * (1 + Rtop/Rbot) = 3.3 V over 1 kohm .. 1 Mohm\n"
+        "I_bot = Vin / Rbot | mA\n"
+        "```\n"
+    )
+
+    snap = snapshot_tree(root)
+    status, payload = client.api_post("/api/item/DEC-001/calc", {"text": text})
+    assert status == 200, payload
+    assert snapshot_tree(root) == snap, "a calc request wrote to the project"
+    by_name = {row["name"]: row for row in payload["rows"]}
+    assert by_name["Rbot"]["status"] == "ok", by_name["Rbot"]
+    assert by_name["Rbot"]["computed"] == "3.2 kΩ"
+    assert by_name["Rbot"]["line"] == 3
+    assert by_name["I_bot"]["computed"] == "0.25 mA"
+
+    status, saved = client.api_post(
+        "/api/item/DEC-001/edit",
+        {"op": "set_body", "text": text, "expected_revision": rev},
+    )
+    assert status == 200, saved
+    built = _build_at(root)
+    dec = next(i for i in built.local_items if i.id == "DEC-001")
+    assert dec.calc_values["Rbot"] == "3.2 kΩ"
+    assert dec.calc_values["I_bot"] == "0.25 mA"
+    assert [d.message for d in built.diagnostics if d.level == "error"] == []
+
+
 def test_editing_a_field_moves_the_panel_without_saving(served):
     _app, client, root = served
     _status, view = client.api_get("/api/item/DEC-001")

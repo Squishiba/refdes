@@ -1,0 +1,42 @@
+Task: implement solve-for-an-unknown calc lines.
+
+Started in the feat/calc-solve worktree. Objective: add `NAME = ? expr = target over lo .. hi`
+to calc blocks, with optional `near E24`/`near E96`, bisection, diagnostics,
+tests, docs, changelog fragment, and commit.
+
+Implementation:
+- Added `src/refdes/calc_solve.py` with parser, bracket setup, bisection,
+  E24/E96 flanking, and `solve_line` returning an ordinary `CalcOutcome`.
+- Hooked solve lines into `calc.evaluate_block` after duplicate-name handling
+  and before source-reference handling. The import is lazy because
+  `calc_solve` imports `calc`.
+- Successful root takes the range's low unit, assigns the name, sets origins,
+  and flows through `item.calcs`, `calc_values`, `{{name}}`, preview, serve,
+  and the normal hash path.
+
+Difficulties and decisions:
+- The design example uses `10 kohm/Rbot`. The lexer reads `kohm/Rbot` as a
+  unit run, so the solver pre-splits unknown-containing non-unit runs on
+  solve lines only. Real unit runs are left alone.
+- The design draft's E96 example lists `3.24 kohm`; that is not a standard E96
+  coefficient. The implementation uses published E24/E96 coefficient tables,
+  so the root 3.2 kohm reports the real pair 3.16 kohm and 3.30 kohm.
+- E-series text is presentation only: stored value remains the exact root.
+
+Verification:
+- Scratch probe: `.scratch/calc-solve-probe/probe.py`.
+- `PYTHONPATH=/home/jorb/.paseo/worktrees/16msma8v/feat-calc-solve/src /home/jorb/work/venv-refdes/bin/python -m pytest -q -n 4 --dist worksteal tests/test_calc_solve.py tests/test_calc.py tests/test_calc_preview.py tests/test_serve_live_calc_e2e.py tests/test_serve_calc_preview.py tests/test_crossplatform_lint.py`
+  passed: 200 tests.
+- `ruff check --select I src/refdes/calc_solve.py src/refdes/calc.py tests/test_calc_solve.py tests/test_serve_live_calc_e2e.py`
+  passed.
+
+Files touched:
+- `src/refdes/calc_solve.py`
+- `src/refdes/calc.py`
+- `tests/test_calc_solve.py`
+- `tests/test_serve_live_calc_e2e.py`
+- `docs/math.md`
+- `docs/design/inline-calc-later.md`
+- `changelog.d/calc-solve.added.md`
+
+Finished: yes.
