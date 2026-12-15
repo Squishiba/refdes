@@ -501,6 +501,40 @@ const results = {};
   ctrl.destroy();
 }
 
+// -- the height grip under the box: dragging sets the box height (clamped),
+//    pointerup ends the drag and persists it, later pointermoves are inert
+{
+  const area = areaWith('text');
+  const ctrl = controller();
+  const { box } = mount(ctrl, area);
+  ctrl.attach(area);
+  await flushMicro();
+  const grip = ctrl.grip;
+  grip.dispatch('pointerdown');
+  globalThis.__fireDoc('pointermove', { buttons: 1, clientY: 600 });
+  const draggedHeight = box.style.height;
+  globalThis.__fireDoc('pointerup', { buttons: 0 });
+  globalThis.__fireDoc('pointermove', { buttons: 1, clientY: 50 });
+  const heightAfterUp = box.style.height;
+  const storedMid = globalThis.localStorage.getItem('refdes.live-calc.box-height');
+  grip.dispatch('pointerdown');
+  globalThis.__fireDoc('pointermove', { buttons: 1, clientY: -400 });
+  const minHeight = box.style.height;
+  globalThis.__fireDoc('pointerup', { buttons: 0 });
+  results.heightResize = { draggedHeight, heightAfterUp, storedMid, minHeight };
+  ctrl.destroy();
+}
+
+// -- a fresh mount (reload, item switch) restores the persisted box height
+{
+  const area = areaWith('text');
+  const ctrl = controller();
+  const { box } = mount(ctrl, area);
+  results.heightRestore = box.style.height;
+  ctrl.destroy();
+  globalThis.localStorage.removeItem('refdes.live-calc.box-height');
+}
+
 // -- the show/hide toggle persists the author's choice in localStorage
 {
   const area = areaWith('nothing');
@@ -693,6 +727,25 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
     )
     assert resize["widthAfterUp"] == "297px", (
         "pointerup must end the drag: " + repr(resize)
+    )
+
+    height = results["heightResize"]
+    assert height["draggedHeight"] == "600px", (
+        "dragging the grip must set the box height to the pointer offset: "
+        + repr(height)
+    )
+    assert height["heightAfterUp"] == "600px", (
+        "pointerup must end the height drag: " + repr(height)
+    )
+    assert height["storedMid"] == "600", (
+        "pointerup must persist the height for the next mount: " + repr(height)
+    )
+    assert height["minHeight"] == "320px", (
+        "dragging far above the top must clamp at the minimum height: "
+        + repr(height)
+    )
+    assert results["heightRestore"] == "320px", (
+        "a fresh mount must restore the persisted box height"
     )
 
     toggle = results["toggle"]

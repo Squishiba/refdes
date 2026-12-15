@@ -11,11 +11,13 @@
 .live-calc-strip-title { flex: none; display: flex; align-items: center; gap: 4px; }
 .live-calc-notes { margin-top: 6px; }
 .live-calc-show { flex: none; padding: 0 6px; border: 1px solid #c3d7f5; border-radius: 4px; background: #fff; color: #1c2630; font: 11px system-ui, sans-serif; cursor: pointer; }
-.body-box-cols { display: flex; align-items: stretch; min-height: 280px; }
+.body-box-cols { display: flex; align-items: stretch; flex: 1; min-height: 280px; }
 .body-box-source { flex: 1; min-width: 0; display: flex; }
-.body-box .body-edit { flex: 1; width: auto; min-width: 0; height: auto; margin: 0; border: 0; border-radius: 0; resize: none; }
+.body-box .body-edit { flex: 1; width: auto; min-width: 0; min-height: 0; height: auto; margin: 0; border: 0; border-radius: 0; resize: none; }
 .body-box-split { flex: none; width: 6px; cursor: col-resize; background: #dfe8f4; border-left: 1px solid #c3d7f5; }
 .body-box-split:hover, .body-box-split.drag { background: #9fc0ec; }
+.body-box-resize { flex: none; height: 7px; cursor: ns-resize; background: #dfe8f4; border-top: 1px solid #c3d7f5; }
+.body-box-resize:hover, .body-box-resize.drag { background: #9fc0ec; }
 .body-box-calc { flex: none; width: var(--livecalc-width); display: flex; flex-direction: column; position: relative; overflow-y: auto; overflow-x: hidden; background: #eef9f1; border-left: 1px solid #cde3d6; }
 .body-box.calc-hidden .body-box-calc, .body-box.calc-hidden .body-box-split { display: none; }
 .body-box.calc-hidden .live-calc-headline { width: auto; margin-left: auto; }

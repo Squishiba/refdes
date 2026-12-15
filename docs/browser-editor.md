@@ -268,7 +268,9 @@ The column defaults to about 42% of the body (between 230 and 340 px); drag
 the divider to resize it between 200 px and 60% of the body. An item with
 no calcs shows a hint with an example to type. The **Hide**/*Show* toggle
 beside **Live calc** hides and restores the column and is remembered per
-browser. The column scrolls in step with the text.
+browser. The column scrolls in step with the text. The whole box can be made
+taller (or shorter) by dragging the thin grip under it, between 320 px and
+4000 px; that height is also remembered per browser.
 
 The `auto-fill` checkbox is on by default: when a span
 becomes stale, the panel rewrites the stored result in the textarea for
