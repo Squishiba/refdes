@@ -1,4 +1,4 @@
-/* The body box with the live calc column beside the text (Calcpad-style:
+/* The body box with the live calc column beside the text (live calc style:
    ```calc fences compute into rows level with the line they name). The
    textarea, draft and save path are unchanged; this only wraps them. Rules
    are one-per-line like style.css. Rows WRAP instead of clipping: the

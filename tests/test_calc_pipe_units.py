@@ -1,4 +1,4 @@
-"""The Calcpad-style unit syntax: `name = expression | unit`.
+"""The live calc style unit syntax: `name = expression | unit`.
 
 The unit a result is presented in goes after the expression. The old
 `name : unit = expression` spelling is retired: it is a build error naming

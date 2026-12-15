@@ -306,7 +306,7 @@ const CALC_BODY3 = __CALC_BODY3__;
 }
 
 // -- open flush: a fenced body fires one request carrying {text, fields},
-//    and the response renders Calcpad rows (name = computed / error + diag)
+//    and the response renders live calc rows (name = computed / error + diag)
 {
   const h = 'DEC-OPENFLUSH';
   const ed = openEditor(h, CALC_BODY);
@@ -542,7 +542,7 @@ def test_live_calc_fences_guards_and_rendering(tmp_path):
     assert of["okClasses"] == "live-calc-row live-calc-ok", of
     assert of["okTexts"] == ["live-calc-name", "live-calc-eq", "live-calc-computed"], of
     assert of["okText"] == ["V_out", "=", "3.3 V"], (
-        "a Calcpad ok row reads name = computed: " + repr(of["okText"])
+        "a live calc ok row reads name = computed: " + repr(of["okText"])
     )
     assert of["errClasses"] == "live-calc-row live-calc-error", of
     assert of["errTexts"] == ["calc-chip calc-chip-error", "live-calc-name", "diag diag-error"], of

@@ -220,10 +220,11 @@ that probe stay silent in the verdict-change signal
 3. **Unit slot (was Q17):** Should `| unit` precede `= result`? **Recommended default:**
    yes; it matches the landed calc line and keeps assertion independent of
    stored presentation (`docs/math.md`, "Display units").
-   **Decided (2026-10-17):** the recommended default is accepted. Calcpad
-   writes the unit after the number and `expression|unit` converts the result
-   to that unit before `= result` (e.g. `1.23 m + 35 cm + 12 mm|cm` gives
-   `159.2 cm`; <https://calcpad.eu/help/64/units>), the same slot as this
+   **Decided (2026-10-17):** the recommended default is accepted. The
+   established engineering-calculation tool this pattern is drawn from
+   writes the unit after the number and `expression|unit` converts the
+   result to that unit before `= result` (e.g. `1.23 m + 35 cm + 12 mm|cm`
+   gives `159.2 cm`; <https://calcpad.eu/help/64/units>), the same slot as this
    design's `name := expression | unit = result` with the same conversion
    meaning. The two `|` are not identical: refdes's `|` also asserts
    dimensionality and pins the display unit (`docs/math.md`, "Display units").

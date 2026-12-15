@@ -166,11 +166,11 @@ question for Jared:** should prose dotted refs become real site-side syntax
 first? If they do, the pane half is trivial — the targets' `calc_values`
 already exist.
 
-## 6. Why this is not "become Calcpad" / not IDE creep
+## 6. Why this is not "become a document-local calculator" / not IDE creep
 
-Calcpad's liveness is bought with document-local semantics: nothing has to be
-resolved against a project, so an editor can render everything inline for
-free. Refdes' whole value is project-wide semantics — images as queries,
+A document-local calculator buys its liveness with document-local semantics:
+nothing has to be resolved against a project, so an editor can render
+everything inline for free. Refdes' whole value is project-wide semantics — images as queries,
 cross-item calc references, checks, coverage, sealed history. Liveness for
 those can only come from a serve-side projection run by the one true
 implementation. That is precisely what this proposes, and the contract (§3)

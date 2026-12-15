@@ -1,0 +1,39 @@
+Task: strip mentions of "Calcpad" (a third-party product the owner does not
+own and did not name anything after) from the codebase.
+
+Scope decided with the owner: src + tests + docs/design; historical
+CHANGELOG entries left as the record of shipped releases; the analogy
+"Calcpad-style" becomes "live calc style" (the codebase's own term for the
+feature is "live calc" — live-calc.js, livecalc.css, test_serve_live_calc_*).
+
+Done:
+- src/refdes/serve/static/live-calc.js, livecalc.css: header comments
+  reworded ("Calcpad-style" -> "live calc style").
+- tests/test_calc_pipe_units.py, test_editor_live_calc.py,
+  test_editor_live_calc_column.py: docstrings/assert message strings
+  reworded ("Calcpad rows/triples/ok row/look" -> "live calc ...");
+  test_the_module_is_calcpad_only renamed to
+  test_the_module_is_calc_fences_only (its body was always about calc
+  fences only, no inline `:=` layer).
+- docs/design/browser-editor.md, editor-compact-layout.md: same rewording.
+- docs/design/thread-workbench.md: section 6 retitled "Why this is not
+  'become a document-local calculator'"; "Calcpad's liveness is bought..."
+  -> "A document-local calculator buys its liveness...".
+- docs/design/inline-calc.md: the 2026-10-17 unit-syntax decision now says
+  "the established engineering-calculation tool this pattern is drawn
+  from" instead of naming it.
+
+Deliberately kept:
+- The https://calcpad.eu/help/64/units URL in docs/design/inline-calc.md.
+  It is the citation the 2026-10-17 decision was recorded against (prior
+  art for `expression|unit` conversion); dropping it would unsource a
+  dated decision. Flagged to the owner for a call.
+- CHANGELOG.md's three mentions (shipped-release notes; owner chose not to
+  rewrite history).
+
+Verification: grep -ri calcpad over src/tests/docs shows only the kept URL;
+pytest on test_editor_live_calc.py, test_editor_live_calc_column.py,
+test_calc_pipe_units.py, test_crossplatform_lint.py,
+test_serve_live_calc_e2e.py: 58 passed.
+
+Finished. Not pushed.

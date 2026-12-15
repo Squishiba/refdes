@@ -1,4 +1,4 @@
-// Live calc column for ```calc fenced blocks, Calcpad-style: the textarea's
+// Live calc column for ```calc fenced blocks, live calc style: the textarea's
 // text goes to `POST /api/item/<ref>/calc` on a 400 ms debounce and every
 // row the fence computes renders in the column beside the text, level with
 // the line it names. Inline `:=` calcs are not the panel's subject: the
