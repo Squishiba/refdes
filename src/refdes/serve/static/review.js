@@ -13,6 +13,14 @@
 
 import { api as sharedApi } from './api.js';
 import { el } from './dom.js';
+import { icon } from './icons.js';
+
+function withIcon(node, iconName, label) {
+  const glyph = icon(iconName);
+  if (glyph) node.appendChild(glyph);
+  node.appendChild(el('span', 'btn-text', label));
+  return node;
+}
 
 export function createReviewPanel(options = {}) {
   // `onImported` is destructured last and bare (no `name = default` / `name:`
@@ -29,7 +37,7 @@ export function createReviewPanel(options = {}) {
   } = options;
 
   const panel = el('details', 'review-panel');
-  panel.appendChild(el('summary', null, 'LLM Review (template & import)'));
+  panel.appendChild(withIcon(el('summary', 'review-summary'), 'review', 'LLM Review (template & import)'));
 
   const scopeRow = el('div', 'review-scope');
   let boardSelect = null;
@@ -61,7 +69,8 @@ export function createReviewPanel(options = {}) {
   if (boardSelect || workspaceSelect) panel.appendChild(scopeRow);
 
   panel.appendChild(el('h3', null, 'Step 1 — Copy review prompt for an LLM'));
-  const loadBtn = el('button', 'btn review-load', 'Load / Copy LLM prompt');
+  const loadBtn = withIcon(el('button', 'btn review-btn review-load'), 'copy', 'Load / Copy LLM prompt');
+  loadBtn.type = 'button';
   panel.appendChild(loadBtn);
   const promptBox = el('textarea', 'review-prompt');
   promptBox.readOnly = true;
@@ -78,8 +87,10 @@ export function createReviewPanel(options = {}) {
   panel.appendChild(destInput);
 
   const actions = el('div', 'review-actions');
-  const validateBtn = el('button', 'btn review-validate', 'Validate');
-  const importBtn = el('button', 'btn review-import', 'Import review');
+  const validateBtn = withIcon(el('button', 'btn review-btn review-validate'), 'validate', 'Validate');
+  validateBtn.type = 'button';
+  const importBtn = withIcon(el('button', 'btn review-btn review-import'), 'import', 'Import review');
+  importBtn.type = 'button';
   actions.appendChild(validateBtn);
   actions.appendChild(importBtn);
   panel.appendChild(actions);

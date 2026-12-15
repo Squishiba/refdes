@@ -195,11 +195,10 @@ def test_the_fence_skeleton_is_blocked_and_lands_nothing(served):
     assert snapshot_tree(root) == before, "a blocked save touched the project"
 
 
-def test_the_completed_span_saves(served):
-    # The author's fix: a real `= <quantity>` clears the gate (design §H-4).
+def test_the_completed_fence_saves(served):
     _app, client, root = served
     before = snapshot_tree(root)
-    status, payload = save(client, root, "`name := 2 V * 2 | V = 4 V`\n")
+    status, payload = save(client, root, "```calc\nV_out = 2 V * 2 | V\n```\n")
     assert status == 200, payload
     assert payload["kind"] == "applied"
     assert snapshot_tree(root) != before
@@ -209,11 +208,14 @@ def test_the_completed_span_saves(served):
 
 # ------------------------------------------------------ the panel row
 
-def test_the_fence_skeleton_is_panel_silent(served):
-    # Fences are panel-silent: the save-time 422 owns fences (design §C).
+def test_the_fence_skeleton_reports_an_error_row(served):
+    # Live calc previews ```calc fences directly: the unedited skeleton names
+    # unknown `expr`, so the preview returns an error row for that line.
     _app, client, _root = served
     status, payload = client.api_post(
         "/api/item/DEC-001/calc", {"text": js_export("FENCE_SKELETON") + "\n"}
     )
     assert status == 200, payload
-    assert payload["spans"] == []
+    assert len(payload["rows"]) == 1
+    assert payload["rows"][0]["status"] == "error"
+    assert "expr" in payload["rows"][0]["message"]

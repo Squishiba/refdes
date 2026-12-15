@@ -1073,10 +1073,10 @@ const results = {};
 // ---------- live-calc coexistence: an insert feeds the panel's input path
 {
   const h = 'FB-LIVE';
-  const ed = openEditor(h, 'Rail `Vout := 2 V`');
+  const ed = openEditor(h, 'Intro\n```calc\nVout = 2 V\n```');
   const calls = () => calcCalls.filter((c) => c.path.includes(encodeURIComponent(h)));
   const openReq = calls();
-  openReq[0].settle({ revision: 'rev-0', spans: [] });
+  openReq[0].settle({ revision: 'rev-0', rows: [] });
   await tick(5);
   ed.select(0, 0);
   ed.click('bold'); // Case A: the native input event fires
@@ -1087,7 +1087,7 @@ const results = {};
     recomputed: after.length === 2,
     sentText: after[1] ? after[1].body.text : null,
   };
-  if (after[1]) after[1].settle({ revision: 'rev-0', spans: [] });
+  if (after[1]) after[1].settle({ revision: 'rev-0', rows: [] });
   await tick(5);
   drafts.clearDraft(h);
 }
@@ -1644,7 +1644,7 @@ def test_the_format_bar_mutates_the_body_through_the_shared_case_a_b_contract(tm
     live = results["liveCalcFeeds"]
     assert live["openFired"] is True, live
     assert live["recomputed"] is True, "a bar insertion feeds the panel's normal debounced input path"
-    assert live["sentText"] == "**bold text**Rail `Vout := 2 V`", live
+    assert live["sentText"] == "**bold text**Intro\n```calc\nVout = 2 V\n```", live
 
     mu = results["mutator"]
     assert mu["result"] is True and mu["value"] == "CHANGEme", mu

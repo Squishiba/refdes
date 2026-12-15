@@ -219,7 +219,7 @@ globalThis.fetch = async (path, init) => {
     return { ok: true, status: 200, statusText: 'OK', json: async () => ITEMS };
   }
   if (path.includes('/calc')) {
-    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ revision: 'rev-0', spans: [] }) };
+    return { ok: true, status: 200, statusText: 'OK', json: async () => ({ revision: 'rev-0', rows: [] }) };
   }
   if (path.includes('/edit')) {
     editPosts.push(init && init.body ? JSON.parse(init.body) : null);
@@ -245,7 +245,7 @@ globalThis.fetch = async (path, init) => {
 };
 
 const { createEditor } = await import(url('editor.js'));
-const { SPAN_SKELETON, FENCE_SKELETON, FIGURE_SKELETON, VALUE_SKELETON } =
+const { FENCE_SKELETON, FIGURE_SKELETON, VALUE_SKELETON } =
   await import(url('formatbar.js'));
 const pickers = await import(url('pickers.js'));
 const drafts = await import(url('drafts.js'));
@@ -320,25 +320,6 @@ function hasSurrogateSafe(value) { return value.length !== [...value].length; }
   const mdown = buttons[0].dispatch('mousedown', {});
   results.group.mousedownPrevented = mdown.defaultPrevented === true;
   drafts.clearDraft('RD-A11Y');
-}
-
-// ---------- span skeleton: the §H-4 string, name selected
-{
-  const h = 'RD-SPAN';
-  const ed = openEditor(h, 'hello world');
-  const n0 = execCalls.length;
-  ed.select(0, 5);
-  ed.click('span');
-  const idx = ed.area.value.indexOf(SPAN_SKELETON);
-  results.span = {
-    value: ed.area.value,
-    skeleton: SPAN_SKELETON,
-    sel: [ed.area.selectionStart, ed.area.selectionEnd],
-    nameSelected: ed.area.value.slice(ed.area.selectionStart, ed.area.selectionEnd) === 'name',
-    execs: execCalls.length - n0,
-    draft: drafts.getDraft(h).body,
-  };
-  drafts.clearDraft(h);
 }
 
 // ---------- navi: keyless marker at the caret, wrap on a selection, refuse
@@ -493,7 +474,7 @@ for (const [name, body, from, to] of [
   save.click();
   await tick(5);
   const before = ed.area.value;
-  for (const name of ['span', 'calc', 'figure', 'value', 'navi', 'reference']) ed.click(name);
+  for (const name of ['calc', 'figure', 'value', 'navi', 'reference']) ed.click(name);
   const popover = find(ed.bar, 'fmt-picker');
   results.savingGate = {
     unchanged: ed.area.value === before,
@@ -684,22 +665,16 @@ def test_the_refdes_row_inserts_and_picks_through_the_shared_mutator(tmp_path):
     results = _node_json(tmp_path, HARNESS)
 
     g = results["group"]
-    assert g["count"] == 1 and g["typed"] and len(g["labels"]) == 8
+    assert g["count"] == 1 and g["typed"] and len(g["labels"]) == 7
     assert all(len(label) > 0 for label in g["labels"]), g
     assert g["classes"] == [
         "fmt-btn fmt-reference", "fmt-btn fmt-figure", "fmt-btn fmt-calc",
-        "fmt-btn fmt-span", "fmt-btn fmt-value", "fmt-btn fmt-navi",
+        "fmt-btn fmt-value", "fmt-btn fmt-navi",
         "fmt-btn fmt-image", "fmt-btn fmt-source",
     ], "Navi sits after value; the panel openers stay last"
     assert g["navi"] == {"text": "Navi", "aria": "Navi: insert a <!--navi: text--> marker"}, g["navi"]
     assert g["refAria"]["popup"] == "dialog" and g["refAria"]["expanded"] == "false", g
     assert g["mousedownPrevented"] is True, "mousedown must not steal focus from the textarea"
-
-    sp = results["span"]
-    assert sp["value"] == "`name := 0 | V` world", sp
-    assert sp["nameSelected"] is True, "the §H-4 skeleton selects `name` (typing replaces it)"
-    assert sp["execs"] == 1, "one insertion = one execCommand"
-    assert sp["draft"] == "`name := 0 | V` world", "the draft commits through the input path"
 
     nc = results["naviCaret"]
     assert nc["value"] == "<!--navi: text-->hello world", nc

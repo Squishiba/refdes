@@ -15,6 +15,7 @@ import urllib.parse
 
 from .. import build as build_mod
 from .. import citations as citations_mod
+from .. import review as review_mod
 from ..model import (
     CHECK_VIOLATION,
     NON_SCALAR_FIELD_TYPES,
@@ -85,6 +86,14 @@ def handle(app, method: str, path: str, query: dict[str, list[str]], body) -> tu
         if method == "POST":
             return navis_mint.handle(app, body)
         return 405, {"error": "method not allowed"}
+    if path == "/api/review/template":
+        if method in ("GET", "HEAD"):
+            return _review_template(app, query)
+        return 405, {"error": "method not allowed"}
+    if path == "/api/review/import":
+        if method == "POST":
+            return _review_import(app, body)
+        return 405, {"error": "method not allowed"}
     if path.startswith("/api/item/"):
         for suffix, handler in _SOURCE_ROUTES:
             if not path.endswith(suffix):
@@ -115,6 +124,55 @@ def _items(app, query: dict[str, list[str]]) -> tuple[int, dict]:
     except FilterError as exc:
         return exc.status, {"error": str(exc)}
     return 200, filters_mod.items_payload(project, filters, limit)
+
+
+def _review_template(app, query: dict[str, list[str]]) -> tuple[int, dict]:
+    project = app.state.snapshot.project
+    board = ((query.get("board") or [""])[0] or "").strip() or None
+    workspace = ((query.get("workspace") or [""])[0] or "").strip() or None
+    reviewer = ((query.get("reviewer") or [""])[0] or "").strip() or "claude"
+    try:
+        payload = review_mod.build_review_template(
+            project, board=board, workspace=workspace, reviewer=reviewer
+        )
+    except review_mod.ReviewError as exc:
+        return 400, {"error": str(exc), "errors": list(exc.errors)}
+    return 200, payload
+
+
+def _review_import(app, body) -> tuple[int, dict]:
+    if not isinstance(body, dict):
+        return 400, {"error": "expected a JSON object"}
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return 400, {"error": "text is required: paste the LLM review YAML"}
+    dry_run = bool(body.get("dry_run", False))
+    if not dry_run and getattr(app, "read_only", False):
+        return 403, {"error": "server is running in read-only mode (--no-write)"}
+    board = body.get("board")
+    workspace = body.get("workspace")
+    dest = body.get("destination")
+    for label, val in (("board", board), ("workspace", workspace), ("destination", dest)):
+        if val is not None and not isinstance(val, str):
+            return 400, {"error": f"{label} must be a string"}
+    board = (board or "").strip() or None
+    workspace = (workspace or "").strip() or None
+    dest = (dest or "").strip() or None
+    try:
+        result = review_mod.import_review(
+            app.state.snapshot.project.root,
+            text,
+            board=board,
+            workspace=workspace,
+            dest=dest,
+            dry_run=dry_run,
+            config_path=app.state.config_path,
+        )
+    except review_mod.ReviewError as exc:
+        return 422, {"error": str(exc), "errors": list(exc.errors)}
+    if not dry_run:
+        app.state.refresh()
+    return 200, result
 
 
 def _find_item(project: Project, ref: str) -> tuple[Item | None, str | None]:
