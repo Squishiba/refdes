@@ -21,6 +21,11 @@ import { icon } from './icons.js';
 
 const DEBOUNCE_MS = 400;
 const COLUMN_KEY = 'refdes.live-calc.column';
+const HEIGHT_KEY = 'refdes.live-calc.box-height';
+// The box's own height is the author's workspace preference, persisted per
+// browser like the column toggle. The floor keeps head + cols + grip usable.
+const MIN_BOX_HEIGHT = 320;
+const MAX_BOX_HEIGHT = 4000;
 // Mirrors build.PREVIEW_SPAN_LIMIT (src/refdes/build.py); the static test
 // pins the two numbers against each other.
 const PREVIEW_SPAN_LIMIT = 200;
@@ -73,6 +78,13 @@ function writeColumnPref(on) {
   try { localStorage.setItem(COLUMN_KEY, on ? 'on' : 'off'); } catch (_) { /* no store */ }
 }
 
+function readHeightPref() {
+  try { return parseFloat(localStorage.getItem(HEIGHT_KEY)) || 0; } catch (_) { return 0; }
+}
+function writeHeightPref(px) {
+  try { localStorage.setItem(HEIGHT_KEY, String(px)); } catch (_) { /* no store */ }
+}
+
 // The re-sync storm guard: the revision last re-synced per handle. A drop
 // whose re-sync did not fix the baseline must not fire again for the SAME
 // dropped revision -- drop -> re-render -> attach flush -> drop. Keyed by
@@ -109,6 +121,11 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   divider.setAttribute('aria-orientation', 'vertical');
   divider.title = 'Drag to resize the calc column';
 
+  const grip = el('div', 'body-box-resize');
+  grip.setAttribute('role', 'separator');
+  grip.setAttribute('aria-orientation', 'horizontal');
+  grip.title = 'Drag to resize the editor height';
+
   const rowsBox = el('div', 'live-calc-rows');
   panel.appendChild(rowsBox);
 
@@ -127,6 +144,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   let layout = null; // { box, source, column, area, userWidth } once item.js mounts it
   let mirror = null; // hidden text mirror for the wrapped-line measurement
   let dragState = null;
+  let heightDrag = null;
 
   function hasClass(node, cls) {
     return !!node && (node.className || '').split(/\s+/).includes(cls);
@@ -155,6 +173,12 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     if (layout && layout.box && width > 0) {
       layout.box.style.setProperty('--livecalc-width', `${width}px`);
     }
+  }
+  function clampBoxHeight(height) {
+    return Math.min(MAX_BOX_HEIGHT, Math.max(MIN_BOX_HEIGHT, height));
+  }
+  function applyHeight(height) {
+    if (layout && layout.box && height > 0) layout.box.style.height = `${height}px`;
   }
   function fitDefaultWidth() {
     const width = boxWidth();
@@ -290,6 +314,35 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     document.addEventListener('pointerup', endDrag);
     document.addEventListener('pointercancel', endDrag);
   }
+  function onHeightDrag(event) {
+    if (!heightDrag) return;
+    if (event && event.buttons === 0) { endHeightDrag(); return; }
+    const rect = heightDrag.box.getBoundingClientRect();
+    applyHeight(clampBoxHeight(event.clientY - rect.top));
+  }
+  function endHeightDrag() {
+    if (!heightDrag) return;
+    const px = parseFloat(heightDrag.box.style.height) || 0;
+    heightDrag = null;
+    setClass(grip, 'drag', false);
+    if (px > 0) writeHeightPref(px);
+    if (typeof document.removeEventListener === 'function') {
+      document.removeEventListener('pointermove', onHeightDrag);
+      document.removeEventListener('pointerup', endHeightDrag);
+      document.removeEventListener('pointercancel', endHeightDrag);
+    }
+  }
+  function startHeightDrag(event) {
+    if (!layout || typeof layout.box.getBoundingClientRect !== 'function') return;
+    if (!event || typeof event.preventDefault !== 'function') return;
+    if (typeof document.addEventListener !== 'function') return;
+    event.preventDefault();
+    heightDrag = { box: layout.box };
+    setClass(grip, 'drag', true);
+    document.addEventListener('pointermove', onHeightDrag);
+    document.addEventListener('pointerup', endHeightDrag);
+    document.addEventListener('pointercancel', endHeightDrag);
+  }
   function onResize() {
     if (!layout) return;
     const width = boxWidth();
@@ -299,12 +352,15 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
   }
   function bindLayout({ box, source, column, area: areaNode }) {
     layout = { box, source, column, area: areaNode, userWidth: false, observer: null, styleObserver: null };
+    const savedHeight = readHeightPref();
+    if (savedHeight > 0) applyHeight(clampBoxHeight(savedHeight));
     applyColumnVisibility(readColumnPref(), false);
     columnToggle.addEventListener('click', () => {
       applyColumnVisibility(hasClass(layout.box, 'calc-hidden'), true);
       recompute();
     });
     divider.addEventListener('pointerdown', startDrag);
+    grip.addEventListener('pointerdown', startHeightDrag);
     if (areaNode && typeof areaNode.addEventListener === 'function') areaNode.addEventListener('scroll', scrollSync);
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('resize', onResize);
     // The box drives the default width, the column drives its own re-wrap:
@@ -442,6 +498,7 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
     head,
     empty,
     divider,
+    grip,
     notes,
     bindLayout,
     // Bind once per textarea and re-arm on bodyControl: a re-render carries
