@@ -54,6 +54,11 @@ undo. The preview pane remains the optional "as published" view (owner D2).
 
 ## One-unknown solving and E-series
 
+> **Superseded by [calc-solve.md](calc-solve.md)** — one-unknown solving shipped
+> as a ```` ```calc ```` *line*, and that page carries the grammar, semantics and
+> decisions. This section stays as the record of the draft, including the
+> 2026-10-17 range-symbol decision it made, which that page carries forward.
+
 A candidate solve span was
 `` `Rbot := ? where 0.8 V * (1 + 10 kohm/Rbot) = 3.3 V from 1 kohm to 1 Mohm` ``.
 The unknown is the assigned name; explicit bounds give a one-dimensional root
