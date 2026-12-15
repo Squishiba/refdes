@@ -30,6 +30,7 @@ from . import navis as navis_mod
 from . import navis_archive as navis_archive_mod
 from . import navis_ops
 from . import render as render_mod
+from . import review as review_mod
 from . import revise as revise_mod
 from . import scaffold as scaffold_mod
 from . import schema_json as schema_json_mod
@@ -2684,6 +2685,86 @@ def cmd_keys_adopt(args) -> int:
     return 0
 
 
+def cmd_review_template(args) -> int:
+    """`refdes review template`: the prompt block to hand an LLM.
+
+    The listing is the project's live items (the load mints keys as every
+    writable load does; the build resolves boards so `--board` scopes the
+    same way every other board-scoped surface does). Text mode prints the
+    prompt -- stdout is the prompt itself, pipeable straight into a file;
+    `--json` is the whole payload for the HTTP route's shape."""
+    project, _stale = _load(args, require_ids=False)
+    _announce_load_writes(project, stream=sys.stderr)
+    build_mod.build(project, seal_write=False, reseal=False)
+    for d in project.errors:
+        print(str(d), file=sys.stderr)
+    try:
+        payload = review_mod.build_review_template(
+            project,
+            board=args.board,
+            workspace=args.workspace,
+            reviewer=args.reviewer,
+        )
+    except review_mod.ReviewError as exc:
+        print("refused:", file=sys.stderr)
+        for error in exc.errors:
+            print(f"  {error}", file=sys.stderr)
+        return 2
+    if args.json:
+        json.dump(payload, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+    else:
+        print(payload["prompt"])
+    return 0
+
+
+def cmd_review_import(args) -> int:
+    """`refdes review import <file>`: land a review YAML as a log entry.
+
+    Reads `<file>`, or stdin when it is `-`. Every refusal -- validation,
+    the delta gate, the filesystem -- prints all of its messages on stderr
+    and exits 2, the same naming-error posture as `thread`/`work`.
+    `--no-write` is `--dry-run` under a different name (the keys.md §2
+    rule), so a read-only run reports the plan and writes nothing."""
+    if args.file == "-":
+        raw = sys.stdin.read()
+    else:
+        try:
+            with open(args.file, "r", encoding="utf-8") as fh:
+                raw = fh.read()
+        except OSError as exc:
+            print(f"error: could not read {args.file}: {exc}", file=sys.stderr)
+            return 2
+    dry_run = args.dry_run or args.no_write
+    try:
+        result = review_mod.import_review(
+            _standard_project_root(args),
+            raw,
+            board=args.board,
+            workspace=args.workspace,
+            dest=args.dest,
+            dry_run=dry_run,
+            config_path=args.config,
+        )
+    except review_mod.ReviewError as exc:
+        print("refused:", file=sys.stderr)
+        for error in exc.errors:
+            print(f"  {error}", file=sys.stderr)
+        return 2
+    if args.json:
+        json.dump(result, sys.stdout, indent=2)
+        sys.stdout.write("\n")
+        return 0
+    verb = "would create" if result["dry_run"] else "created"
+    print(
+        f"{verb} {result['id']} (log) in {result['destination']}: "
+        f"{result['summary']} ({result['task_count']} task(s))"
+    )
+    if result.get("journal_warning"):
+        print(f"warning: {result['journal_warning']}", file=sys.stderr)
+    return 0
+
+
 def cmd_stub_tests(args) -> int:
     if args.no_write:
         args.dry_run = True  # --no-write: report the stubs, write nothing
@@ -3959,6 +4040,75 @@ def main(argv: list[str] | None = None) -> int:
         "the same item edited since the baseline was stamped",
     )
     p_keys_restore.set_defaults(func=cmd_keys_restore)
+
+    p_review = sub.add_parser(
+        "review",
+        help="the LLM review loop: prompt template and structured review importer",
+        description="Two verbs, one loop: `template` prints a copy-pasteable "
+        "prompt carrying the project's live item ids and the YAML shape to "
+        "answer in, for Claude or any other LLM; `import` reads the YAML "
+        "block back (from a file, or stdin with `-`) and lands it as one "
+        "new `log` entry whose `tasks:` rows are the findings -- with the "
+        "editor's own id plan, surrogate key, journal and delta gate, so a "
+        "review that would break `refdes check` is refused whole and every "
+        "task field round-trips. Every refusal prints all of its validation "
+        "errors and exits 2; `--dry-run` (and `--no-write`) reports the plan "
+        "without writing a byte.",
+    )
+    review_sub = p_review.add_subparsers(dest="review_command", required=True)
+    p_review_template = review_sub.add_parser(
+        "template",
+        help="print the review prompt (and YAML skeleton) for an LLM",
+        description="The prompt carries the field rules, the allowed "
+        "severities and task states, and the live `ID (type): title` "
+        "listing the model must cite -- scoped to --board/--workspace "
+        "when the project declares them. Text mode prints the prompt; "
+        "--json prints the whole payload (prompt, yaml_skeleton, scope, "
+        "item_count) for tooling.",
+    )
+    p_review_template.add_argument("--board", help="scope the listing to one board")
+    p_review_template.add_argument(
+        "--workspace", help="scope the listing to one workspace"
+    )
+    p_review_template.add_argument(
+        "--reviewer", default="claude", help="who the prompt asks to review (default: claude)"
+    )
+    p_review_template.add_argument(
+        "--json", action="store_true", help="print the whole payload as JSON"
+    )
+    p_review_template.set_defaults(func=cmd_review_template)
+    p_review_import = review_sub.add_parser(
+        "import",
+        help="import a review YAML as a new log entry with its tasks",
+        description="Reads the review document (a mapping with a summary: "
+        "and a tasks: list -- a Markdown code fence around it is fine) and "
+        "creates one new `log` entry: the narrative becomes the body, each "
+        "task row lands with its id, state, severity, location and note. "
+        "--board/--workspace override the document's own; --dest picks the "
+        "file under items/ (omitted: the suggested one). The Markdown fence "
+        "is stripped, an omitted task id is numbered T-1, T-2, ..., and "
+        "every validation problem is reported at once.",
+    )
+    p_review_import.add_argument(
+        "file", help="path to the review YAML, or - to read it from stdin"
+    )
+    p_review_import.add_argument(
+        "--board", help="board for the new entry (overrides the YAML's board:)"
+    )
+    p_review_import.add_argument(
+        "--workspace",
+        help="workspace for the new entry (overrides the YAML's workspace:)",
+    )
+    p_review_import.add_argument(
+        "--dest", help="destination file under items/ (default: the suggested one)"
+    )
+    p_review_import.add_argument(
+        "--dry-run", action="store_true", help="validate and plan without writing"
+    )
+    p_review_import.add_argument(
+        "--json", action="store_true", help="print the result as JSON"
+    )
+    p_review_import.set_defaults(func=cmd_review_import)
 
     p_rename = sub.add_parser(
         "rename",
