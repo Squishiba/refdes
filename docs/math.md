@@ -112,12 +112,7 @@ and the reference is stored expanded as a `DISPLAY-ID@key` composite like every
 other structured reference, so renaming `LOG-PWR-001` refreshes the label and
 keeps resolving. The next writable command anchors the bare spelling to its
 composite; under `--no-write` the bare reference still resolves on the display
-id, and nothing is written. One exclusion: a bare cross-item reference inside
-an inline span of an item loaded from a YAML list file is deliberately left
-bare — a line rewrite of its `body:` block would corrupt the YAML — so a
-rename does not refresh it and breaks the span on the next build; hand-write
-the composite `DISPLAY-ID@key` spelling there (it keeps resolving by key
-across renames, with a stale label) or edit the span at rename time.
+id, and nothing is written.
 
 Any named value in the target's calc blocks is referenceable — there is no
 exports list. The pipe unit works on a reference like on any line:
@@ -191,8 +186,7 @@ the field value (`12 V ± 5%`) is not a quantity and is a loud error naming
 the field, in this version. A tolerance belongs on a calc line: read the
 field on one line (`v = DEC-001.$V_in | V`), give the name its tolerance on
 the next (`w = v ± 5%`). The value is read exactly as saved, with the same
-pipe-unit re-expression as any reference line, and the same form works in an
-inline span: `Rds := DEC-001.$rds_on | mohm = 18 mohm`. The whole right-hand
+pipe-unit re-expression as any reference line. The whole right-hand
 side must be the reference: a field spliced into a larger arithmetic
 (`P = DEC-001.$rds_on * 2`) is an error naming the two-step form (reference
 on one line, arithmetic on the next).
@@ -202,8 +196,7 @@ creates no dependency edge: the target's calc never runs "for" the reference,
 two items may read each other's fields, and `X.$field` inside `X` itself is
 legal (a bare self-reference keeps its cycle error). The field's value is
 not part of the referring item's hash: editing the field moves the computed
-result — and, for a span, the stale-result warning — not the referring
-item's content hash (the target item's own hash moves with the edit exactly
+result, not the referring item's content hash (the target item's own hash moves with the edit exactly
 as it does for any field edit).
 
 Bare `DEC-001.name` keeps meaning the calc value. When the target has *both*
@@ -311,128 +304,6 @@ error at the reference, never a silent fallback to the calc's own unit.
 
 A `{{name}}` that does not match a calc value in the same item is a warning and is
 left as written.
-
-## Inline calc
-
-A one-line calculation can live in the sentence it belongs to, as a code span
-triggered by `:=` and ending with its stored result:
-
-```markdown
-The divider gives `Vout := 0.8 V * (1 + 10 kohm/2.2 kohm) | V = 4.436 V`.
-```
-
-The right-hand side is the ordinary calc-line grammar — the same units,
-functions, tolerances, cross-item references and `source()` as
-`name = expression | unit`, with the same restrictions. The unit assertion, if
-any, sits between the expression and the result; the stored literal may use
-any compatible unit. Spaces around the `=` that introduces the stored result
-are optional, so `x := 1 V*4|V=4 V` parses the same as `x := 1 V*4 | V = 4 V`.
-
-`check` and `build` evaluate the expression and verify the stored result
-numerically. Stored `4.4 V` accepts a computed 4.436 V — half of one place
-in the literal's last written digit — while a computed 4.52 V fits neither
-`4.4 V` nor `4.436 V`; trailing zeros (`4.0`) and exponents (`1.2e3`)
-tighten the window to the place they were written to. A result outside its window is a warning at the
-span's line; the source is never rewritten:
-
-```
-WARNING items/log.md:7 [LOG-001] — inline calc Vout: stored result says 4.52 V, now computes 4.436 V
-```
-
-The warning never shows a number that looks accepted. When the project's
-rounding of the computed value would itself be read as passing the stored
-literal's window — a raw 3.4495 displayed as `3.45`, which rounds to the
-stored `3.5` — the warning shows the raw value instead, normalised to a
-readable number of figures (the raw float behind 3.4495 prints as
-`3.4495000000000005`, so it is rounded to a clean `3.4495`):
-
-```
-WARNING items/log.md:7 [LOG-001] — inline calc x: stored result says 3.5 V, now computes 3.4495 V
-```
-
-A displayed value that already reads as stale is shown as-is, with its
-ordinary rounding: stored `4.3 W` against a computed value the project
-rounds to `4.4 W` shows `4.4 W`, not the raw `4.3999999999999995 W` the
-binary float carries — the gap to `4.3` is plain in the rounded display.
-
-
-A stale result is a readiness fact too: by default `refdes release` fails on
-one (`release_gate.inline_calc_results: { release: true, revision: false }` —
-see [lifecycle](lifecycle.md#the-readiness-gate)). The offender names the
-item's display id — for a permanently id-less item, its surrogate key when
-one has been minted, otherwise the warning's file and line — the
-span, and the warning's reported source line (the span's line in Markdown,
-falling back to the item's entry line for a list-file `body:` key), so the
-fix is clickable: correct the stored
-result and run again. A build seal, or an unedited capture whose live content
-still matches its snapshot, is exempt from the gate — its warning stays
-visible,
-and a release stamps past it. The exemption follows the captured text, not
-upstream values that move afterward. Editing an item after capture restores the
-live text to editable prose, so a stale span in the edited entry blocks.
-If an editable, unsealed stale span is in play and the history store cannot be
-read, the release gate fails closed and names the unreadable store. A coded
-stale warning that
-resolves to no local item also fails closed.
-`refdes revision` is unaffected: a revision stays a
-checkpoint, not a readiness claim.
-
-The browser editor makes the same verdicts live while you write: the body
-editor posts your draft to the server on a short debounce
-(`POST /api/item/<ref>/calc`) and a results column beside the textarea lists
-each triggered span as ok, stale, or error with its computed value. Stale
-rows carry a Fill button, and with the editor's "auto-fill"
-checkbox on — on by default, saved per browser under
-`refdes.live-calc.autofill` — stale result slots fill themselves as you
-pause. A fill edits your unsaved draft only and one Ctrl+Z undoes it; where
-a browser's native undo cannot carry the edit, the panel says so and filling
-stays manual. `check` and `build` remain the verdict.
-
-The trigger is a **single-backtick** code span whose content contains `:=`.
-A span without `:=` is ordinary code (`V_cl = 0.8 V` stays a label), and a
-wider ``double-backtick`` span is never triggered — the escape hatch when
-you want the literal text. A span that *is* triggered and cannot be parsed
-is an error, never ordinary code. A missing `= result`, an expression that
-fails, and a stored literal with an incompatible or unparseable unit are
-errors at the span's line.
-
-The text before the first `:=` must be a calc name. A span like
-`src=a:=b.csv` — a filename, a range, an option list — is not a calc and is
-flagged as such (suggesting the ``double-backtick`` escape hatch), so a
-literal `:=` there never gets read as a stale calc with a missing result.
-
-Inline spans are scanned in ordinary prose only. As with fenced code, a span
-inside an HTML comment (`<!-- ... -->`) is inert; an unclosed `<!--` warns
-once at its line and treats the rest of the body as comment text, so no span
-under it is checked.
-
-Inline names live in the same item-wide scope as calc fences, evaluated in
-source order across both: a later fence can use an inline name, a later span
-can use a fence name, `{{Vout}}` renders the value, a duplicate assignment
-is the ordinary "assigned twice" error citing both lines, and a forward use
-is an ordinary unknown-name error. The span itself stays literal code in
-the published page.
-
-In the `refdes serve` browser editor, the live panel computes an item's spans
-from the unsaved draft: typing in the body *or* in a form field input moves
-the panel's rows, with the edited item's own `$field` references reading the
-drafted value and cross-item references reading the saved item — nothing on
-disk moves until you save.
-
-A cross-item reference or a `source()` call in a span is read exactly as it
-is in a fence: the build evaluates the referenced item first, `refdes fetch`
-pins the key the span names, and a moved upstream value or a re-pinned
-source value moves the item's content hash — an inline span is a dependency
-like a fence line, with no fence-only forms left. A field reference
-(`TARGET.$field`) is the exception that proves the rule: it reads the saved
-item, so it is a dependency on nothing and moves no hash (see
-"Reading a field: `ITEM.$field`"). One form is not covered:
-a bare span reference in an item loaded from a YAML list file stays bare on
-disk, so the rename refresh above does not reach it (see "Referencing
-another item's values"). The span's arithmetic
-(name, right-hand side, unit assertion) is what the build's arithmetic
-probe and baselines track; the stored result is body text like any other
-edit, so correcting it is a real source change.
 
 ## Writing units
 
