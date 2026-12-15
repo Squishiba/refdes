@@ -1,0 +1,17 @@
+Task: ship 0.8.1 — the resizable body-box (PR #524, branch
+feat/resizable-body-box, single commit).
+
+Flow: worktree .scratch/release-0.8.1 off origin/main (9dbcd767, v0.8.0),
+clean merge of the feature branch, then `release.py cli 0.8.1` (full test
+suite passed, version bump, folded the one changelog fragment, built
+wheel+sdist, twine check passed, dist/ exactly the two artifacts).
+Committed as "Release 0.8.1" (including the fragment deletion); pushed;
+PR; squash-merged to main; tagged v0.8.1 on main; wheel+sdist uploaded
+to PyPI.
+
+What the release adds: a grip under the item body box (markdown editor +
+live calc column) that drags the box height between 320 and 4000 px,
+persisted per browser; the cols row grows (flex: 1) so the textarea
+fills the taller box.
+
+Finished: yes.
