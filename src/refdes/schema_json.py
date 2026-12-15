@@ -105,9 +105,14 @@ _FIELD_TYPE_MAP: dict[str, dict[str, Any]] = {
         },
     },
     # The task rows of a `tasks:` field (living-notes.md §5): `{id, text,
-    # state}` with `state` one of open | done | dropped. The fold that
-    # resolves "the list at this tip" lives in `chains.fold_tasks`; the
-    # rows' own validation (unique ids, known states) in validate_items.
+    # state}` with `state` one of open | done | dropped, plus three
+    # optional review annotations -- `severity` (a triage grade),
+    # `location` (where the finding lives) and `note` (the reviewer's
+    # response/resolution). All three are optional: a plain `{id, text,
+    # state}` row stays valid, and the projection omits an absent/empty
+    # annotation rather than projecting a null key (threads._tasks). The
+    # fold that resolves "the list at this tip" lives in `chains.fold_tasks`;
+    # the rows' own validation (unique ids, known states) in validate_items.
     "tasks": {
         "type": "array",
         "items": {
@@ -116,6 +121,11 @@ _FIELD_TYPE_MAP: dict[str, dict[str, Any]] = {
                 "id": {"type": "string"},
                 "text": {"type": "string"},
                 "state": {"enum": ["open", "done", "dropped"]},
+                "severity": {
+                    "enum": ["critical", "major", "minor", "nit", "question"]
+                },
+                "location": {"type": "string"},
+                "note": {"type": "string"},
             },
             "additionalProperties": False,
         },

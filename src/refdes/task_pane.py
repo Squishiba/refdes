@@ -253,8 +253,9 @@ def _task_block(tasks: dict, tip: str, interactive: bool) -> dict:
     malformed = tasks.get("malformed")
     authored_rows = tasks["rows"] or []
     ticks = _ticks_for(authored_rows, tip) if interactive else [None] * len(authored_rows)
-    rows = [
-        {
+    rows = []
+    for row, tick in zip(authored_rows, ticks, strict=True):
+        entry = {
             "glyph": threads_mod.TASK_GLYPHS.get(row.get("state"), threads_mod.TASK_GLYPH_UNKNOWN),
             # `or`, like `cli._task_row_lines` (PR #197 review B2): `id`/`text`
             # may be explicitly null in the authored YAML (validation owns the
@@ -269,8 +270,16 @@ def _task_block(tasks: dict, tip: str, interactive: bool) -> dict:
             # ignores it, keeping the published pane's bytes unchanged.
             "tick": tick,
         }
-        for row, tick in zip(authored_rows, ticks, strict=True)
-    ]
+        # The optional review annotations ride onto the rendered row ONLY
+        # when present as a non-empty string, so a plain `{id, text, state}`
+        # row keeps exactly the keys (and the template keeps exactly the
+        # bytes) it had before: the template renders nothing for a row
+        # without them.
+        for key in threads_mod.TASK_ROW_ANNOTATIONS:
+            value = row.get(key)
+            if isinstance(value, str) and value.strip():
+                entry[key] = value
+        rows.append(entry)
     return {
         "state": "declared",
         "posture": "",
