@@ -1,9 +1,9 @@
 # Math
 
 Calc blocks are a restricted expression language: assignments, arithmetic, units,
-and a whitelist of functions. No loops, conditionals, imports, attribute access, or
-I/O. A document cannot execute code, so results are deterministic and untrusted
-input is safe to build.
+a whitelist of functions, and one-unknown solve lines. No loops, conditionals,
+imports, attribute access, or I/O. A document cannot execute code, so results are
+deterministic and untrusted input is safe to build.
 
 ## A calc block
 
@@ -445,53 +445,6 @@ expression is treated as independent at each occurrence, so `x - x` reports a
 non-zero width. This is exact for monotonic expressions — most power and thermal
 arithmetic — and loose otherwise.
 
-## Solving for an unknown
-
-The one line shape that runs backwards: state the answer you want and the
-bracket to look in, and ask for the value that gets you there.
-
-```calc
-Vin  = 0.8 V
-Rtop = 10 kohm
-Rbot = ? Vin * (1 + Rtop/Rbot) = 3.3 V over 1 kohm .. 1 Mohm
-```
-
-```
-Rbot = ? Vin * (1 + Rtop/Rbot) = 3.3 V over 1 kohm .. 1 Mohm   → 3.2 kΩ
-```
-
-The `?` makes the line a search: `Rbot` is the unknown, `Vin * (1 + Rtop/Rbot)`
-is the expression, `3.3 V` the target, and `1 kohm .. 1 Mohm` the range to
-search. The separator is `..`, the ASCII spelling of the `…` that tolerance
-intervals print with above, so one symbol covers both. Every other name on the
-line must be assigned above it, in source order, as on any other calc line.
-
-- **The bracket is required.** The search is a bisection, so it needs the
-  expression on opposite sides of the target at the two ends. A range that
-  contains no crossing is an error naming both ends and what the expression
-  gives at each — never an extrapolated guess.
-- **The unknown takes the low bound's unit**, so a solve line carries no
-  `| unit`: the result is `3.2 kΩ` because the range starts at `1 kohm`.
-- **The root is an ordinary calc value.** Later lines, `{{Rbot}}`, cross-item
-  references and the item's hash read it exactly as they read an assignment's
-  result, and the one-name-per-item rule applies to it.
-- The note under the row says what happened: `root search over 1 kΩ .. 1 MΩ`.
-
-`near E24` / `near E96` adds the two preferred-number values around the root
-and what the expression produces at each, labelling the one that does not
-undershoot the target:
-
-```
-root search over 1 kΩ .. 1 MΩ; E96: 3.16 kΩ gives 3.332 V (prefer), 3.24 kΩ gives 3.269 V
-```
-
-Those are presentation. The row's result stays the exact root, so a solved
-value never silently becomes a resistor you can buy.
-
-A quantity literal divided by a bare name is a unit run to the lexer
-(`10 kohm/Rbot` reads the unit `kohm/Rbot`), so write `10 kohm / Rbot`, or
-name the literal as the example above does.
-
 ## Display units
 
 Derived results collapse to named units where that is clearer:
@@ -570,6 +523,78 @@ The namespace is project-wide, like `units:`. Equations are not board-specific,
 and two boards defining `current_limit` differently would create a resolution
 question that needn't exist.
 
+## Solving for an unknown
+
+A line whose value you don't know can name the question instead of the answer:
+put `?` after the `=`, write the expression with the unknown in it, give the
+target the expression has to reach, and give the range the answer lives in.
+
+```calc
+V_out = 3.3 V
+V_ref = 0.8 V
+R_top = 10 kohm
+R_bot = ? V_ref * (1 + R_top/R_bot) = V_out over 1 kohm .. 1 Mohm
+```
+
+```
+R_bot = ? V_ref * (1 + R_top/R_bot) = V_out over 1 kohm .. 1 Mohm  → 3.2 kohm
+```
+
+The unknown is the name on the left, and it is the only unknown on the line.
+The search is numeric — it bisects the range, evaluating the expression at
+trial values exactly as any other line is evaluated — so units, functions,
+`source()` and cross-item references all work inside a solve expression. The
+root is assigned as an ordinary calc value: later lines, `{{R_bot}}` and other
+items' references see `3.2 kohm` the same as any assignment, and the row sits
+in the block's table and the editor's live calc column like any row.
+
+Everything the line uses must already be assigned above it, exactly as on an
+ordinary line — that is why `V_out` is defined first. You can inline it
+instead (`= V_ref * (1 + R_top/R_bot) = 3.3 V over ...`) as long as every name
+in the expression is in scope.
+
+The range is required, and its endpoints must straddle the answer: the
+expression sits on one side of the target at one end and on the other side at
+the other end. `…` separates the bounds, and `..` is its ASCII spelling —
+`over 1 kohm .. 1 Mohm` and `over 1 kohm … 1 Mohm` are the same line. The
+bounds carry the unknown's unit, which is how the line knows `R_bot` is a
+resistance.
+
+### `near E96`: the real parts around the answer
+
+Pick-the-part is a human decision, so the row can show the two series values
+flanking the root and what the expression yields at each:
+
+```calc
+R_bot = ? V_ref * (1 + R_top/R_bot) = V_out over 1 kohm .. 1 Mohm near E96
+```
+
+```
+R_bot = ...  → 3.2 kohm    E96: 3.16 kohm → 3.332 V (prefer) · 3.24 kohm → 3.269 V
+```
+
+`prefer` marks the side that does not undershoot the target: at `3.16 kohm`
+the divider gives `3.332 V`, above the `3.3 V` target; at `3.24 kohm` it gives
+`3.269 V`, below. `near E24` does the same with 5% values, for which the
+nearby `3.30 kohm` gives `3.224 V`. This is presentation only: the computed
+and hashed value is the root, and the series note appears in the rendered
+table, the live calc column and the CLI — never in your source text.
+
+### When a solve line does not solve
+
+- **The root is not bracketed.** The endpoints put the expression on the same
+  side of the target at both ends, so the range is too narrow, too wide, or
+  aimed at the wrong branch. The report names the endpoint values.
+- **The expression leaves the reals inside the range** — a logarithm of a
+  non-positive, a square root of a negative, a division reaching zero at a
+  trial. The message names the trial that failed.
+- **A dimension disagrees**: a bound with the unknown's unit, a target with
+  the expression's unit.
+
+Each is a diagnostic on the row: the row shows no result, the build reports
+at the line and continues. A solve line that cannot solve is reported, never
+a crash. Design: [calc-solve](design/calc-solve.md).
+
 ## Errors you will see
 
 ```
@@ -608,6 +633,8 @@ so there is no `asin(2)` to report on.
   torque displays as joules, and a `| N*m` assertion does not pin it back. Every
   units library has this; none solve it without a separate notion of quantity
   kind.
-- **Solving is numeric, one unknown at a time.** A solve line searches the
-  bracket you write for the single value that satisfies one equation. There is
-  no symbolic solve, and a root outside the written range stays hidden.
+- **Solving is numeric, not symbolic.** `NAME = ? expr = target over lo .. hi`
+  finds the value by searching the range you give, evaluating the expression
+  forward at trial values; it does not rearrange the equation, it takes one
+  unknown per line, and a root outside the written bracket stays hidden
+  (see [Solving for an unknown](#solving-for-an-unknown)).
