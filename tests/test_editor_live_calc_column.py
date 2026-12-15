@@ -1,4 +1,4 @@
-"""The live calc results column (Calcpad-style, ```calc fences only), driven
+"""The live calc results column (live calc style, ```calc fences only), driven
 under node with the REAL ``live-calc.js`` controller and a DOM stub that can
 measure: every node has a layout rect, mirror markers answer ``getClientRects``
 from a test-controlled table, ``ResizeObserver``/``MutationObserver``/
@@ -355,7 +355,7 @@ const results = {};
   ctrl.destroy();
 }
 
-// -- rows render (Calcpad triples) and ride the mirrored line tops
+// -- rows render (live calc triples) and ride the mirrored line tops
 {
   const area = areaWith(TEXT);
   const ctrl = controller();
@@ -628,7 +628,7 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
     assert rows["kinds"][0] == "live-calc-row live-calc-ok", rows["kinds"]
     assert rows["okTexts"] == ["live-calc-name", "live-calc-eq", "live-calc-computed"], rows
     assert rows["okContent"] == ["V_long", "=", "3.96 W"], (
-        "a Calcpad ok row reads name = computed: " + repr(rows["okContent"])
+        "a live calc ok row reads name = computed: " + repr(rows["okContent"])
     )
     assert rows["kinds"][3] == "live-calc-row live-calc-error", rows["kinds"]
     assert rows["errTexts"] == ["calc-chip calc-chip-error", "live-calc-name", "diag diag-error"], rows
@@ -749,7 +749,7 @@ def test_the_css_cannot_clip_a_row():
                  ".live-calc-delta", ".live-calc-fill"):
         assert gone not in css, f"{gone} belongs to the inline-calc era and must be gone"
     assert "#eef4fb" in css and "#1c2630" in css, (
-        "the ok row keeps the crisp Calcpad look (dark text on a light band)"
+        "the ok row keeps the crisp live calc look (dark text on a light band)"
     )
 
 
@@ -765,7 +765,7 @@ def _rule(css, selector):
     return css[at:end + 1]
 
 
-def test_the_module_is_calcpad_only():
+def test_the_module_is_calc_fences_only():
     """The inline `:=` layer is gone from the module: no text mutation, no
     session fallback, no autofill, and the pre-gate is an exported fence test."""
     with open(os.path.join(STATIC, "live-calc.js"), encoding="utf-8") as fh:

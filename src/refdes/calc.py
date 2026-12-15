@@ -1418,6 +1418,10 @@ def evaluate_block(
     names = assigned_names(source)
     if origins is None:
         origins = {}
+    # Imported here, not at module scope: `calc_solve` is the evaluator's
+    # sibling (as `calc_rewrite` is), and it imports *this* module for the
+    # evaluation it iterates over, so a top-level import would be a cycle.
+    from . import calc_solve
 
     for offset, raw_line in enumerate(source.splitlines()):
         line_number = start_line + offset if start_line is not None else None
@@ -1562,6 +1566,15 @@ def evaluate_block(
                     f"assigned once per item (blocks share one item-wide scope); "
                     f"rename one of them, e.g. {name!r} -> {name + '_2'!r}.",
                     annotation, unit_style=unit_style, line=line_number,
+                )
+            )
+            continue
+
+        if calc_solve.is_solve_expression(expression):
+            outcomes.append(
+                calc_solve.solve_line(
+                    name, expression, comment, annotation, unit_style,
+                    line_number, env, origins,
                 )
             )
             continue
