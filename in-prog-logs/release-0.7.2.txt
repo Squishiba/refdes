@@ -1,0 +1,10 @@
+Task: integrate 14 feature/fix/refactor branches and release refdes 0.7.2.
+
+Included:
+- Fix cut-off board/scope sidebar flexbox & widen scope selects (Qwen3.8-Flash-Next).
+- Item ID search in `q` + dedicated `?number=` entry-number filter & UI (Qwen3.8-Flash-Next).
+- Floating Navis toggle/panel clear of sidepanel (Qwen3.8-Flash-Next) + hoverable Navis entries with cached `/api/item/<ref>` previews (DeepSeek V4.1).
+- Remove inline `:=` calc end-to-end (DeepSeek V4.1 + Qwen3.8-Flash-Next) and switch live calc to pure Calcpad-style ```calc block evaluation with non-clipping resize layout.
+- Optional LLM review workflow: `severity`/`location`/`note` on `tasks:` rows, inline note responses in Tasks pane, `refdes review template|import` CLI, `/api/review/template|import` HTTP routes, browser editor LLM Review panel, and 6 matching 12x12 pixel icons (Qwen3.8-Flash-Next + Gemini 4 Neon).
+
+Verification: full suite run, wheel + sdist built, `twine check` passed.

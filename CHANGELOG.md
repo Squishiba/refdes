@@ -7,6 +7,120 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-15
+
+### Breaking
+
+- **Breaking:** the inline calc span — a single-backtick code span of the
+  form `name := expr [| unit] = result` whose stored result the build
+  verified — is removed. A code span containing `:=` is ordinary code again.
+  The release-gate rule `release_gate.inline_calc_results`, the editor's
+  `:=` format-bar button, and the Live Calc column's **Fill**/**auto-fill**
+  go with it. Write the calculation in a ```` ```calc ```` block and put the
+  value in the sentence with `{{name}}` interpolation (docs/math.md).
+- The browser editor's Live Calc column now evaluates the draft's
+  ```` ```calc ```` blocks live, Calcpad-style, beside the text: each
+  `name = computed` row sits level with its equation line, and the column
+  wraps cleanly when the editor is resized narrower (fixing the clipped
+  text and header).
+
+### Added
+
+- Editor: hovering a Navis row in the Navis pane now shows a hover card with the full marker text plus the linked item's title, body and status, without having to click into the item.
+
+- The editor's item list can now find items by id. The `q` search covers
+  item ids as well as titles and tags (the same haystack `refdes ls`
+  searches), and a dedicated `?number=` filter selects items by the
+  trailing numeric entry number of their id — a single number (`7`,
+  `007`), an inclusive range (`10-25`), or a comma-separated list of
+  both (`3, 7, 10-15`). It combines with every other filter and
+  cross-filters the sidebar facets and the group counts like them; a
+  malformed value is a 400 naming the bad token, never an empty list.
+
+- The browser editor's Filters disclosure has an **Entry number** text filter,
+  so the list can be narrowed to one entry number or a range (`42`, `10-20`).
+  It is a filter like any other: it travels in the URL hash, so the view is
+  deep-linkable and survives a reload, it shows as a removable `number: 42`
+  chip above the list, and the scope row's counts follow it (it is not one of
+  the grouping filters). The search box now says `id, title, or tags`, naming
+  the id it already searches.
+
+- Added six matching 12x12 1-bit pixel icons to the editor icon set: `review`
+  (checklist clipboard), `copy` (overlapping pages), `import` (download tray),
+  `validate` (checked shield), `note` (response bubble), and `number` (`#`
+  badge).
+
+- The browser editor's New Item page gained a collapsible **LLM Review**
+  panel (`review.js`, mounted by `create.js` below the Create button):
+  *Load / Copy LLM prompt* fetches the copy-pasteable review prompt
+  (`GET /api/review/template`, scoped by the optional Board/Workspace
+  selects) and copies it to the clipboard when the browser allows it;
+  pasting the LLM's YAML reply back and pressing *Validate* previews the
+  planned import (`dry_run`), and *Import review* writes it, linking
+  straight to the created item. Server validation errors render as plain
+  text and the pasted YAML is kept for a fix-and-retry. The panel is a
+  closed `<details>` and fires no request until a button is pressed.
+
+- New optional LLM review workflow: `refdes review template` prints a prompt
+  and YAML skeleton an LLM answers with (optionally scoped with `--board` /
+  `--workspace`, `--json` for tooling), and `refdes review import
+  <file|->` turns the model's YAML reply into a `log` entry with one task per
+  finding — severity/location/note ride along as task-row keys, tags land in
+  the `tags` field when the type declares one and are folded into the body
+  when it does not. `refdes review import --dry-run` shows the planned id,
+  destination and tasks without touching the disk; a bad review exits
+  non-zero and prints every validation error.
+
+# Added
+
+- `tasks:` rows may carry three optional review annotations:
+  `severity:` (one of `critical`, `major`, `minor`, `nit`,
+  `question`), `location:` (free text naming where the finding lives)
+  and `note:` (the reviewer's response/resolution). Plain
+  `{id, text, state}` rows are unchanged everywhere: the JSON Schema
+  gains the keys as optional properties (unknown keys stay rejected),
+  the threads projection carries an annotation through only when the
+  row carries it as a non-empty string (an absent annotation stays
+  absent — no null keys), and the task pane renders a coloured
+  severity pill, a muted monospace location tag and an indented note
+  block only for rows that have them.
+
+- The Tasks pane's Save can now answer a task, not just tick it: a tick
+  whose second element is a mapping (`[task id, {state, note}]` or a
+  note-only `[task id, {note}]`) writes that task row's `note:` on the
+  continuation entry. A note that trims to empty removes the row's note;
+  a non-string note is refused, and untouched rows carry every field they
+  had (`severity`, `location`, `note` alike) into the continuation
+  verbatim. The route's pair shape is unchanged.
+- The interactive preview Tasks pane grows a per-row inline Note field
+  (a `Note` toggle opening a one-line input, prefilled from the row's
+  `data-refdes-task-note`): a drafted note rides the tab's draft like a
+  tick does, counts toward the unsaved count, Discard and Save, and
+  travels in the same Save request. A note-only draft saves on its own;
+  a conflict's Keep mine restamps the drafted note with its row.
+
+### Changed
+
+- The editor's Navis button and panel now float fixed over the editor pane
+  and follow you as you scroll, instead of scrolling away with the item
+  header. The pill keeps clear of the side panel: it shifts to the panel's
+  right edge when the panel is expanded, to the rail when collapsed, and
+  back to the viewport edge on the create and empty-selection views.
+
+### Fixed
+
+- The browser editor's `workspace ▸ board ▸ type` scope selectors are no longer
+  cut off. The sidebar holding them was a shrinkable flex item whose basis was
+  its own content height, so a list of many items squeezed it down to a few
+  pixels and only a sliver of the scope row stayed visible (worst on a
+  short, scaled laptop screen). The sidebar now keeps its content height, and
+  the list is the half that flexes and scrolls.
+- The scope dropdowns are wider: they used to cap at `118px`, which clipped
+  longer board, workspace and type names. They now use the width of the row,
+  and the search box, scope row, attention line, **Filters** panel and filter
+  chips no longer pad inside the sidebar's own padding, so the row has that
+  width to use.
+
 ## [0.7.0] - 2026-12-13
 
 ### Added
@@ -8011,7 +8125,8 @@ show a node under each board holding only that board's members.
   line-ending independent.
 - Author, licence, and project URL metadata.
 
-[Unreleased]: https://github.com/Squishiba/refdes/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Squishiba/refdes/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/Squishiba/refdes/compare/v0.7.0...v0.7.2
 [0.7.0]: https://github.com/Squishiba/refdes/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/Squishiba/refdes/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Squishiba/refdes/compare/v0.5.0...v0.6.0
