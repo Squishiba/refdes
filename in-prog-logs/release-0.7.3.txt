@@ -1,0 +1,17 @@
+Task: ship 0.7.3 — the live calc row-placement fix (PR from
+fix/live-calc-scroll-positioning, single commit).
+
+Flow: worktree .scratch/release-0.7.3 off origin/main (959f70f2, v0.7.2),
+fast-forward merge of the fix branch, then `release.py cli 0.7.3` (full
+test suite passed, version bump, folded the one changelog fragment,
+built wheel+sdist, twine check passed, dist/ exactly the two artifacts).
+Committed as "Release 0.7.3"; pushed; PR; squash-merged to main; tagged
+v0.7.3 on main; wheel+sdist uploaded to PyPI.
+
+The fix: live calc rows measured from a mirror carrying only the fenced
+lines, so tops collapsed to the document top and the scroll shift parked
+rows off-screen in bodies taller than the visible box (rows existed and
+were counted; nothing rendered). Regression test rides the harness
+(red on the old code, green on the fix).
+
+Finished: yes.
