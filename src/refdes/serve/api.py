@@ -15,7 +15,6 @@ import urllib.parse
 
 from .. import build as build_mod
 from .. import citations as citations_mod
-from .. import inline_calc
 from ..model import (
     CHECK_VIOLATION,
     NON_SCALAR_FIELD_TYPES,
@@ -786,27 +785,22 @@ def _value_type(value) -> str:
 
 
 def _calc_preview(app, ref: str, body) -> tuple[int, dict]:
-    """`POST /api/item/<ref>/calc` -- the live editor's read-only inline-calc
-    preview (in-prog-logs/inline-calc-live-editor-design-20261020.md §3.3):
-    the draft body text goes in, the span rows come out. The browser never
-    assembles the grammar and never learns it -- the same posture as
-    `_source_propose`'s "composed and checked here". The pass
-    (`build.preview_inline_spans`) mutates nothing: no file, no snapshot
-    state, no diagnostics; the response carries spans, text and messages
+    """`POST /api/item/<ref>/calc` -- the live editor's read-only calc
+    preview: the draft body text goes in, the calc-fence rows come out. The
+    pass (`build.preview_calcs`) mutates nothing: no file, no snapshot
+    state, no diagnostics; the response carries rows, text and messages
     only, so the write routes' path-scrubbing contract is satisfied by
     construction. Messages are `refdes check`'s vocabulary verbatim EXCEPT
     line numbers embedded in a message (the duplicate-name diagnostic's
     "first at line N"), which are body-relative to the posted text -- the
     panel's coordinate space -- not the file-relative numbers the build
     reports for a frontmatter item; `evaluate_block` warnings (e.g. the
-    unit-collision warning) are not surfaced by the three-status row
-    schema. `fields` is the draft's field bag (§3.3): a span of THIS item
-    naming its own field computes with the drafted value overlaid on the
-    saved fields (cross-item `$` refs keep reading saved -- §3.2's limit);
-    values mirror the `set_field` scalar rule below -- collections and null
-    are 400, the browser sends only the inputs' strings.
-    Unknown keys are ignored, the `_apply_edit` posture -- the
-    forward-compat the §3.3 contract names.
+    unit-collision warning) are not surfaced by the row schema. `fields` is
+    the draft's field bag: a reference of THIS item naming its own field
+    computes with the drafted value overlaid on the saved fields (cross-item
+    `$` refs keep reading saved); values mirror the `set_field` scalar rule
+    below -- collections and null are 400, the browser sends only the inputs'
+    strings. Unknown keys are ignored, the `_apply_edit` posture.
     """
     if not isinstance(body, dict):
         return 400, {"error": "expected a JSON object"}
@@ -832,17 +826,19 @@ def _calc_preview(app, ref: str, body) -> tuple[int, dict]:
     state = edit_state(app, project, item)
     if not state["body"]["editable"]:
         return 403, {"error": state["body"]["reason"]}
-    spans = build_mod.preview_inline_spans(project, item, text, fields=body.get("fields"))
+    rows, truncated = build_mod.preview_calcs(
+        project, item, text, fields=body.get("fields")
+    )
     payload = {
         # The item's file revision, from the same edit_state the 403 above
         # consulted: the string the form holds as `file_revision` and sends
         # as `expected_revision`, so the browser's stale-response guard
-        # (design §3.6) compares like with like -- not the project-wide
-        # `/api/revision` revision, which the form does not hold (§3.3).
+        # compares like with like -- not the project-wide `/api/revision`
+        # revision, which the form does not hold.
         "revision": state["file_revision"],
-        "spans": spans,
+        "rows": rows,
     }
-    if len(inline_calc.triggered_span_events(text.splitlines())) > build_mod.PREVIEW_SPAN_LIMIT:
+    if truncated:
         payload["truncated"] = True
     return 200, payload
 

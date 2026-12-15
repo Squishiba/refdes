@@ -513,7 +513,8 @@ def test_scan_changes_no_hash(tmp_path, monkeypatch):
     files = {
         "note.md": _md(
             "NOTE-001", "note", "Power",
-            "intro `P_diss := 2 W = 2 W` prose <!--navi: remember X-->\n"
+            "```calc\nP_diss = 2 W\n```\n"
+            "intro prose <!--navi: remember X-->\n"
             "<!--navi: second-->\n",
         ),
         "memo.md": _md("MEMO-001", "memo", "Log", "<!--navi: in a log-->\n"),
@@ -574,29 +575,25 @@ def test_marker_never_mutates_body(tmp_path):
     assert item.body == text  # scan left it alone
 
 
-# --------------------------------------------------------- inline-calc coexist
+# ---------------------------------------------------------- calc-fence coexist
 
 
-def test_inline_calc_span_on_marker_line_unaffected(tmp_path):
-    """§4 collision inventory: the marker must not disturb the inline-calc
-    scan. Same body minus the marker must produce the same calc."""
+def test_calc_fence_with_marker_is_unaffected(tmp_path):
+    """The marker must not disturb calc-fence evaluation. Same body minus the
+    marker must produce the same calc and diagnostics."""
+    body = "```calc\nP_diss = 12 V * 2 A | W\n```\n<!--navi: check the thermal-->\n"
     with_marker = _project(
         tmp_path,
-        {
-            "note.md": _md(
-                "NOTE-001", "note", "Power",
-                "`P_diss := 12 V * 2 A = 24 W` <!--navi: check the thermal-->\n",
-            )
-        },
+        {"note.md": _md("NOTE-001", "note", "Power", body)},
     )
     plain = _project(
         tmp_path,
-        {"note.md": _md("NOTE-001", "note", "Power", "`P_diss := 12 V * 2 A = 24 W`\n")},
+        {"note.md": _md("NOTE-001", "note", "Power", "```calc\nP_diss = 12 V * 2 A | W\n```\n")},
     )
     a = with_marker.item_by_id("NOTE-001")
     b = plain.item_by_id("NOTE-001")
-    assert a.calc_values == b.calc_values
-    assert [d.message for d in a and with_marker.warnings] == [
+    assert a.calc_values == b.calc_values == {"P_diss": "24 W"}
+    assert [d.message for d in with_marker.warnings] == [
         d.message for d in plain.warnings
     ]
 
@@ -943,7 +940,7 @@ def test_hardbreak_adjacent_to_marker(tmp_path):
 
 
 def test_marker_payload_syntax_is_never_evaluated(tmp_path):
-    body = "text <!--navi: {{missing}} [[x]] `a := b`-->\n"
+    body = "text <!--navi: {{missing}} [[x]] `a = b`-->\n"
     found, bad = scan_body(body)
     assert bad == [] and len(found) == 1
     project = _project(
