@@ -207,17 +207,26 @@ export function createLiveCalc(handle, { getRevision, isSaving, getFields,
       byLine.get(row.line).push(index);
     });
     const markers = new Map();
-    [...byLine.keys()].sort((a, b) => a - b).forEach((lineIndex) => {
+    // Mirror EVERY line up to the last row's, not just the lines with rows:
+    // a marker's offset in the mirror is its offset in the textarea only if
+    // the mirror carries the same wrapping above it. Measuring only the
+    // fenced lines collapsed every row's top to the top of the document, and
+    // the -scrollTop shift then parked the whole stack off-screen in any
+    // body taller than the visible box.
+    const lastRowLine = Math.max(...byLine.keys());
+    for (let lineIndex = 0; lineIndex <= lastRowLine; lineIndex++) {
       const lineEl = el('div', 'live-calc-mline');
       const marker = el('span', 'live-calc-mspan');
       const raw = lines[lineIndex] === undefined ? '' : lines[lineIndex];
       marker.textContent = raw.trim() || ' ';
-      const first = byLine.get(lineIndex)[0];
-      marker.dataset.calcRow = String(first);
-      for (const index of byLine.get(lineIndex)) markers.set(index, marker);
+      const indices = byLine.get(lineIndex);
+      if (indices) {
+        marker.dataset.calcRow = String(indices[0]);
+        for (const index of indices) markers.set(index, marker);
+      }
       lineEl.appendChild(marker);
       mir.appendChild(lineEl);
-    });
+    }
     if (!mir._attached) { doc.body.appendChild(mir); mir._attached = true; }
     const origin = mir.getBoundingClientRect().top;
     const lineHeight = parseFloat(mir.style.lineHeight) || 20;

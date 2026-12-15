@@ -315,6 +315,46 @@ const results = {};
   ctrl.destroy();
 }
 
+// -- the mirror carries EVERY line above the last row's, not just the row
+//    lines: a marker's offset in the mirror is its offset in the textarea
+//    only if the mirror reflows the whole text prefix above it (the 0.7.2
+//    regression: mirroring only the fenced lines collapsed every top to the
+//    document top, and the -scrollTop shift parked the whole stack
+//    off-screen in any body taller than the visible box).
+{
+  const fenceBody = 'Heading line\n\npara one\npara two\npara three\npara four\n'
+    + '```calc\nV1 = 2 V\nbad = 1 V + 2 A\n```\n';
+  const area = areaWith(fenceBody);
+  const ctrl = controller();
+  mount(ctrl, area);
+  globalThis.__rowRects = {};
+  nextPayload = {
+    revision: 'rev-0',
+    rows: [
+      { line: 7, name: 'V1', expr: '2 V', unit: '', status: 'ok', computed: '2 V', message: '' },
+      { line: 8, name: 'bad', expr: '1 V + 2 A', unit: '', status: 'error', computed: '', message: 'cannot add V and A' },
+    ],
+  };
+  ctrl.attach(area);
+  await flushMicro();
+  const mir = find(globalThis.document.body, 'live-calc-mirror');
+  const mirLines = mir ? mir.children : [];
+  const markerAt = (lineIndex) => {
+    const lineEl = mirLines[lineIndex];
+    const marker = lineEl && lineEl.children[0];
+    return marker && marker.dataset && marker.dataset.calcRow;
+  };
+  results.deepFence = {
+    // rows sit on lines 7 and 8: the mirror must carry lines 0..8, and only
+    // those two lines carry a marker dataset.
+    lineCount: mirLines.length,
+    markerOnRowLines: [markerAt(7), markerAt(8)],
+    noMarkerAbove: [0, 1, 2, 3, 4, 5, 6].every((i) => markerAt(i) === undefined),
+    noMarkerAfter: markerAt(9) === undefined,
+  };
+  ctrl.destroy();
+}
+
 // -- rows render (Calcpad triples) and ride the mirrored line tops
 {
   const area = areaWith(TEXT);
@@ -562,6 +602,18 @@ def test_live_calc_column_helpers_and_mount(tmp_path):
     )
     assert empty["stripIcon"] is True, "the strip title must carry the calculator icon"
     assert empty["toggleLabel"] == "Hide", empty
+
+    deep = results["deepFence"]
+    assert deep["lineCount"] == 9, (
+        "a fence on lines 7-8 of a 10-line body must get a mirror carrying every "
+        f"line 0..8, not one of the 2 row lines: {deep}"
+    )
+    assert deep["markerOnRowLines"] == ["0", "1"], (
+        f"the markers on the fence's own lines must name the row indices: {deep}"
+    )
+    assert deep["noMarkerAbove"] is True and deep["noMarkerAfter"] is True, (
+        "plain text lines join the mirror for wrapping, unmarked: " + repr(deep)
+    )
 
     rows = results["rows"]
     assert rows["count"] == 4, rows
