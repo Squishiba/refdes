@@ -138,6 +138,63 @@
 .refdes-taskpane-tasks li {
   margin: var(--space-2) var(--space-0);
 }
+
+/* Review annotations on a task row (the optional severity/location/note
+   keys of a `tasks:` row, carried through threads._tasks onto the pane's
+   rows). The template renders these spans only for rows that carry the
+   annotation, so a plain row never grows this markup; the colours are the
+   site's own tokens, so dark mode and themes recolor them for free. */
+
+.refdes-task-sev {
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-3xs);
+  font-weight: var(--weight-semibold);
+  line-height: 1.4;
+  padding: 0 var(--space-6);
+  margin: var(--space-1) var(--space-0);
+  vertical-align: baseline;
+}
+
+.refdes-task-sev-critical {
+  color: var(--bad);
+}
+
+.refdes-task-sev-major {
+  color: var(--warn);
+}
+
+.refdes-task-sev-minor {
+  color: var(--accent);
+}
+
+.refdes-task-sev-nit {
+  color: var(--muted);
+}
+
+.refdes-task-sev-question {
+  color: var(--claim);
+}
+
+.refdes-task-loc {
+  color: var(--muted);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
+}
+
+.refdes-task-note {
+  /* The reviewer's response/resolution under its row: indented to the
+     row's text, on the panel's ground, so it reads as belonging to the
+     task above it, not as a row of the list. */
+  color: var(--muted);
+  background: var(--panel);
+  border-left: 2px solid var(--line);
+  border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  font-size: var(--text-xs);
+  margin: var(--space-2) var(--space-0) var(--space-2) var(--space-10);
+  padding: var(--space-2) var(--space-8);
+}
 /* refdes:preview-css-start */
 /* W5b.3 (docs/design/thread-workbench-w5b-plan.md §4): the tick row. A
    checkbox is a real `<input>` (no inline handler; CSP is script-src 'self'),

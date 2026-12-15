@@ -1,0 +1,58 @@
+Task: LLM review workflow — `refdes review template` + `refdes review import`
+================================================================================
+
+Deliverables (all landed, full suite green: 6621 passed, 2 skipped):
+- src/refdes/review.py (new)
+- src/refdes/cli.py (cmd_review_template, cmd_review_import, two subparsers)
+- tests/test_llm_review.py (new, 21 tests)
+- changelog.d/llm-review-workflow.added.md
+
+Design decisions
+----------------
+- A review imports as a `log` entry; the project must declare a log type
+  (standard hardware@3 does). ReviewError carries every validation error in
+  `.errors`; the CLI prints all of them and exits 2.
+- Template: prompt + YAML skeleton. `--board` / `--workspace` validate
+  against the project's registries (an empty registry accepts anything —
+  same rule as the loader's cross-board/workspace lint) and scope the
+  "items in scope" context list to that board/workspace, capped at
+  CONTEXT_ITEM_CAP (80) with a "... N more item(s) not listed" line.
+- Parse accepts plain YAML, a ```yaml fence, and the one-element-list shape
+  some models return; auto-ids tasks T-1.., defaults state open (against
+  model.TASK_STATES), rejects unknown top-level/task keys, bad severities,
+  bad dates, generated-id collisions ("... already used at tasks[i]").
+- Import reuses serve/edit's creation machinery exactly as the editor does:
+  CreateRequest -> _resolve_destination (yaml append / new-md / append-md),
+  ids.plan_new_id + ids.reserve_id, keys._fresh_key, gate check via
+  edit_mod._creation_blocking, atomic write + journal + rollback. The entry
+  writer emits the log's declared fields as fields and keeps `body` as
+  prose (loader's reserved key). tags land in the tags field when the type
+  declares one, folded into the body ("Tags: a, b") when it does not.
+- Dry run is pure (load_readonly + plan_new_id + planned file bytes) and
+  takes NO locks — deliberately, so it writes no bytes at all, not even
+  the lockfile. Real import takes write_lock_for + _disk_write_lock around
+  the whole create/commit like create_item does.
+
+Difficulties / notes
+--------------------
+- The hardware@3 `log` type DOES declare a `tags` field (provenance set),
+  so on this fixture tags land as the item's tags field, not the body; the
+  body-fold path is tested with a custom log type that lacks tags. First
+  test draft asserted the fold against hardware@3 and was the fixture's
+  fault, not the code's.
+- Dry-run tree comparisons: first draft of import_review took the locks in
+  dry-run mode too, which created .refdes-write.lock and made the
+  "touches nothing" tests fail; dry run is lock-free now. The test helper
+  _tree() also skips .refdes-write.lock (the lockfile is lock machinery,
+  not project content — the gate-refusal test takes locks then bails).
+- CLI test "unknown board exits 2": the review import gate test asserts
+  the full multi-error join; template's unknown-board message names the
+  boards the project declares.
+- ruff (installed 0.16, broad default set) is clean on review.py +
+  test_llm_review.py. The two DTZ011 `date.today()` sites carry targeted
+  noqa comments (same call pattern serve/edit.py already ships); cli.py's
+  I001 predates this change (present at HEAD) and was left alone per
+  AGENTS.md.
+
+Status: finished. Not pushed; committed on branch
+feat/llm-review-template-and-import.

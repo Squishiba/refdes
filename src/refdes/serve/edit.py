@@ -2696,20 +2696,47 @@ def _continue_locked(config: str, request: ContinueRequest):
 
 
 def _planned_rows(rows: list, ticks: tuple):
+    """The tip's rows with the ticks applied to COPIES (never the fold's live
+    aliases). Every field a row carries -- id, text, state and the optional
+    severity/location/note alike -- rides into the continuation verbatim: a
+    tick changes state and note, and owns nothing else.
+
+    A tick is `(task id, spec)`. The spec is a state string, as W5b.1 pinned,
+    or a mapping naming `state` and/or `note`: the pane's inline note travels
+    inside the pair, so the route's `[id, spec]` shape is unchanged. With a
+    mapping, a missing/None `state` is a note-only tick (the row keeps its
+    state); a `note` must be a string, and one that trims to empty REMOVES
+    the row's note."""
     by_id = {
         r["id"]: r for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)
     }
-    seen, wanted = set(), {}
+    seen, wanted, notes = set(), {}, {}
     for tick in ticks:
         if not isinstance(tick, (tuple, list)) or len(tick) != 2:
             return None, "every tick is a (task id, wanted state) pair"
-        task_id, state = tick
+        task_id, spec = tick
         if not isinstance(task_id, str) or task_id not in by_id:
             return None, (
                 f"task {task_id!r} is not in the task list at the tip: the fold owns "
                 "the list, and a continuation invents no rows"
             )
-        if not isinstance(state, str) or state not in TASK_STATES:
+        state = spec
+        note = None
+        if isinstance(spec, dict):
+            if "note" in spec and spec["note"] is not None:
+                note = spec["note"]
+                if not isinstance(note, str):
+                    return None, (
+                        f"the note for task {task_id!r} is not a string: a task note "
+                        "is plain text"
+                    )
+            state = spec.get("state")
+            if state is None and note is None:
+                return None, (
+                    f"the tick for task {task_id!r} names neither a state nor a note: "
+                    "a tick changes one, the other, or both"
+                )
+        if state is not None and (not isinstance(state, str) or state not in TASK_STATES):
             return None, (
                 f"task state {state!r} is outside the task vocabulary "
                 f"({', '.join(TASK_STATES)})"
@@ -2719,6 +2746,9 @@ def _planned_rows(rows: list, ticks: tuple):
                 f"task {task_id!r} is ticked twice: one continuation sets each row once"
             )
         seen.add(task_id)
+        if state is None:
+            notes[task_id] = note
+            continue
         current = by_id[task_id].get("state")
         if state != current and current != "open" and state != "open":
             return None, (
@@ -2726,11 +2756,21 @@ def _planned_rows(rows: list, ticks: tuple):
                 f"open to done/dropped, or back to open, not {current} to {state}"
             )
         wanted[task_id] = state
+        if note is not None:
+            notes[task_id] = note
     updated = []
     for row in rows:
         copy = dict(row) if isinstance(row, dict) else row
-        if isinstance(row, dict) and row.get("id") in wanted:
-            copy["state"] = wanted[row["id"]]
+        if isinstance(row, dict):
+            task_id = row.get("id")
+            if task_id in wanted:
+                copy["state"] = wanted[task_id]
+            if isinstance(task_id, str) and task_id in notes:
+                trimmed = notes[task_id].strip()
+                if trimmed:
+                    copy["note"] = trimmed
+                else:
+                    copy.pop("note", None)
         updated.append(copy)
     return updated, None
 

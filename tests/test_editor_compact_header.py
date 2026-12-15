@@ -2,8 +2,9 @@
 
 docs/design/editor-compact-layout.md D5-D7. The item view (item.js) now renders:
 
-- a header row with ``ID — title`` and the one Navis toggle (re-parented out of
-  the body it was mounted on), then ONE metadata line carrying the type/board/
+- a header row with ``ID — title`` (the Navis toggle is NOT re-parented in:
+  it floats fixed over the pane on the mount root, and the header reserves
+  clearance for it), then ONE metadata line carrying the type/board/
   workspace chips, the seal/import state, stage, check and ``file:line``;
 - a two-column field grid for the fields set on the item, with fields that are
   only inherited folded into one ``Inherited: owner J. Bin · status active —
@@ -13,8 +14,9 @@ docs/design/editor-compact-layout.md D5-D7. The item view (item.js) now renders:
   while drafts.js says the draft is clean and listing the unsaved counts
   otherwise. Save is the only primary button in that bar.
 
-The Navis toggle falls back to its old fixed position when no item header is
-rendered (the create form, the empty selection, a failed fetch).
+The Navis toggle floats fixed over the pane at all times (create form, empty
+selection, item view, failed fetch); sidepanel.js moves it aside of the side
+panel through the ``--navis-right`` custom property (12px / 58px / 392px).
 
 The switching case is pinned too: drafts are per handle in drafts.js, so
 switching items keeps the other item's draft (the design's default). No switch
@@ -194,6 +196,13 @@ globalThis.document = {
   querySelector: (selector) => (selector.includes('refdes-token') ? { content: 'tok' } : null),
   activeElement: null,
   body: new FakeNode('body'),
+  documentElement: {
+    style: {
+      _props: {},
+      setProperty(name, value) { this._props[name] = String(value); },
+      getPropertyValue(name) { return this._props[name] || ''; },
+    },
+  },
 };
 globalThis.Event = class Event {
   constructor(type, init = {}) { this.type = type; this.bubbles = Boolean(init.bubbles); }
@@ -375,12 +384,15 @@ await run('header', async () => {
   const head = find(container, 'item-header-row');
   const meta = find(container, 'item-meta-line');
   const heading = find(container, 'item-heading');
-  const toggle = find(container, 'navis-toggle');
+  const toggle = find(root, 'navis-toggle');
   return {
     heading: heading ? heading.textContent : null,
     meta: meta ? meta.textContent : null,
     hasHeader: Boolean(header),
-    toggleInHeader: Boolean(toggle) && Boolean(head) && toggle.parentNode === head,
+    // the toggle floats over the pane: it stays on the mount root, OUT of the
+    // scrolling header, so a re-render can never destroy/hide it
+    toggleInHeader: Boolean(find(container, 'navis-toggle')),
+    toggleStaysOnRoot: Boolean(toggle) && toggle.parentNode === root,
     toggleWasMounted: Boolean(toggleBefore),
     toggleLeftRoot: find(root, 'navis-toggle') === null,
     toggleLabel: toggle ? toggle.textContent : null,
@@ -595,12 +607,13 @@ await run('switching', async () => {
   };
 });
 
-// ---- no item header: create/empty home the toggle; a failed fetch too
+// ---- the toggle floats on the mount root through every route: item view,
+// create/empty home, a failed fetch. It never lives inside the item pane.
 await run('navisFallback', async () => {
   const root = mountNavis();
   await tick(5);
   const container = await freshItem('REQ-001');
-  const inHeaderBefore = Boolean(find(container, 'navis-toggle'));
+  const inPaneBefore = find(container, 'navis-toggle') === null;
 
   homeNavisToggle();
   container.textContent = '';
@@ -615,21 +628,36 @@ await run('navisFallback', async () => {
 
   await renderItem(container, 'REQ-001');
   await tick(30);
-  const inHeaderBeforeFailure = Boolean(find(container, 'navis-toggle'));
+  const inPaneBeforeFailure = find(container, 'navis-toggle') === null;
   failHandle = 'REQ-001';
   await renderItem(container, 'REQ-001');
   await tick(30);
   failHandle = null;
   return {
-    inHeaderBefore,
+    inPaneBefore,
     inRoot,
     leftPane,
     opens,
-    inHeaderBeforeFailure,
+    inPaneBeforeFailure,
     bannerShown: Boolean(find(container, 'banner')),
     inRootAfterFailure: Boolean(find(root, 'navis-toggle')),
     leftPaneAfterFailure: find(container, 'navis-toggle') === null,
   };
+});
+
+// ---- the floating pill follows the side panel's right edge:
+// expanded 392px, railed 58px, homed (no panel) 12px.
+await run('navisRight', async () => {
+  localStorage.setItem('refdes.sidepanel.collapsed', '0');
+  const { createSidePanel, homeSidePanel } = await import(url('sidepanel.js'));
+  const host = new FakeNode('div');
+  const panel = createSidePanel(host, ITEM_A, { handle: 'REQ-001', links: [], checks: [] });
+  const expanded = document.documentElement.style.getPropertyValue('--navis-right');
+  find(panel, 'sidepanel-toggle').click(); // collapse to the rail
+  const railed = document.documentElement.style.getPropertyValue('--navis-right');
+  homeSidePanel(host); // create/empty route: no panel at all
+  const homed = document.documentElement.style.getPropertyValue('--navis-right');
+  return { expanded, railed, homed };
 });
 
 console.log(JSON.stringify(results));
@@ -674,10 +702,12 @@ def test_the_compact_header_folds_the_old_header_into_one_line():
     # every piece of information the old header carried, plus stage and check
     for piece in ["requirement", "power", "stage: open", "check: fail", "items/reqs.yaml:3"]:
         assert piece in r["meta"], f"the metadata line is missing {piece!r}: {r['meta']!r}"
-    # the Navis toggle is the one node, moved out of the mount root into the header
+    # the Navis toggle is the one node, floating on the mount root (never
+    # re-parented into the header, so it follows the pane's scrolling)
     assert r["toggleWasMounted"] is True
-    assert r["toggleInHeader"] is True
-    assert r["toggleLeftRoot"] is True
+    assert r["toggleInHeader"] is False
+    assert r["toggleStaysOnRoot"] is True
+    assert r["toggleLeftRoot"] is False
     assert r["toggleLabel"] == "Navis (0)"
 
 
@@ -796,14 +826,55 @@ def test_switching_items_keeps_the_other_items_draft_and_does_not_refuse():
 @skip
 def test_navis_stays_reachable_without_an_item_header():
     r = _scenario("navisFallback")
-    assert r["inHeaderBefore"] is True
+    assert r["inPaneBefore"] is True
     assert r["inRoot"] is True
     assert r["leftPane"] is True
     assert r["opens"] is True, "the homed toggle no longer opens the Navis panel"
-    assert r["inHeaderBeforeFailure"] is True
+    assert r["inPaneBeforeFailure"] is True
     assert r["bannerShown"] is True
     assert r["inRootAfterFailure"] is True
     assert r["leftPaneAfterFailure"] is True
+
+
+@skip
+def test_the_floating_navis_pill_follows_the_side_panel_edge():
+    r = _scenario("navisRight")
+    assert r["expanded"] == "392px", r  # panel expanded: 380px + 12px gap
+    assert r["railed"] == "58px", r  # panel railed: 46px + 12px gap
+    assert r["homed"] == "12px", r  # create/empty view: no panel at all
+
+
+def test_the_floating_navis_toggle_is_css_pinned():
+    with open(os.path.join(STATIC, "style.css"), encoding="utf-8") as fh:
+        css = fh.read()
+    toggles = [ln.strip() for ln in css.splitlines() if ln.strip().startswith(".navis-toggle {")]
+    assert len(toggles) == 1, toggles
+    assert "position: fixed" in toggles[0]
+    assert "top: 52px" in toggles[0]
+    assert "right: var(--navis-right, 12px)" in toggles[0]
+    assert "z-index: 11" in toggles[0]
+    assert "transition: right .16s ease" in toggles[0]
+    panels = [ln.strip() for ln in css.splitlines() if ln.strip().startswith(".navis-panel {")]
+    assert len(panels) == 1, panels
+    assert "position: fixed" in panels[0]
+    assert "top: 86px" in panels[0]
+    assert "right: var(--navis-right, 12px)" in panels[0]
+    assert "z-index: 12" in panels[0]
+    assert "transition: right .16s ease" in panels[0]
+
+    with open(os.path.join(STATIC, "itemheader.css"), encoding="utf-8") as fh:
+        header = fh.read()
+    # the toggle is no longer embedded in the scrolling header: the static
+    # override is gone and the header row reserves clearance for the pill
+    assert ".item-header-row .navis-toggle" not in header
+    rows = [ln.strip() for ln in header.splitlines() if ln.strip().startswith(".item-header-row {")]
+    assert len(rows) == 1, rows
+    assert "padding-right: 120px" in rows[0]
+
+    with open(os.path.join(STATIC, "item.js"), encoding="utf-8") as fh:
+        itemjs = fh.read()
+    assert "navisToggle()" not in itemjs, "item.js must not re-parent the toggle into the header"
+    assert "homeNavisToggle" in itemjs  # the mount-root safety calls stay
 
 
 def test_app_homes_the_toggle_for_the_create_and_empty_routes():

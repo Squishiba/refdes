@@ -11,7 +11,12 @@ Semantics, fixed so the API, the URL, and the UI agree:
 - matching follows `refdes ls` where that command already has an equivalent:
   `type`/`board` exact, `file` exact on the slash-normalized project-relative
   source path, `tag` a case-insensitive substring of any tag, `q` a
-  case-insensitive substring of title and tags joined;
+  case-insensitive substring of id, title and tags joined (the same
+  haystack `ls` searches);
+- `number` selects items by the trailing numeric entry number of their id
+  (`REQ-042` is 42, `LOG-MAIN-007` is 7), taking a comma-separated list of
+  single numbers and inclusive `start-end` ranges; items whose id carries
+  no trailing number never match it;
 - `stage` matches the coverage stage exactly (only coverable items have one);
 - `check` is `none|pass|fail|unknown`, the same rollup `items.json` reports;
 - `blocked` is `yes|no` over `project.blocked_chains` (a declared
@@ -33,6 +38,7 @@ use) and does not drop its own `type`/`board`/`workspace` dimensions, so
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from ..model import Item, Project
@@ -51,6 +57,7 @@ FILTER_PARAMS = (
     "linked_from",
     "missing_verb",
     "q",
+    "number",
 )
 STAGES = ("open", "addressed", "claimed", "satisfied", "verified")
 CHECK_STATES = ("none", "pass", "fail", "unknown")
@@ -97,11 +104,54 @@ def item_tags(item: Item) -> list[str]:
     return [str(t) for t in tags] if isinstance(tags, list) else [str(tags)]
 
 
+_ITEM_NUMBER_RE = re.compile(r"(?:^|-)(\d+)$")
+_NUMBER_TOKEN_RE = re.compile(r"([0-9]+)(?:-([0-9]+))?")
+
+
+def item_number(item: Item) -> int | None:
+    """The trailing numeric entry number of the item's id: `REQ-042` is 42,
+    `LOG-MAIN-007` is 7. None when the id is empty or ends in no number."""
+    if not item.id:
+        return None
+    m = _ITEM_NUMBER_RE.search(item.id)
+    return int(m.group(1)) if m is not None else None
+
+
+def parse_number_spec(value: str) -> tuple[tuple[int, int], ...]:
+    """Parse a `number` filter value into inclusive (start, end) ranges: a
+    comma-separated list of plain numbers (`7`, `007`) and ranges (`10-25`).
+    Anything else — empty token, non-digits, a reversed range — is a 400."""
+    ranges: list[tuple[int, int]] = []
+    for token in value.split(","):
+        token = token.strip()
+        m = _NUMBER_TOKEN_RE.fullmatch(token) if token else None
+        if m is None:
+            raise FilterError(
+                f"number: {token!r} is not a number (e.g. 7) or an inclusive "
+                f"range (e.g. 10-25); use a comma-separated list like 3, 7, 10-15"
+            )
+        start = int(m.group(1))
+        end = int(m.group(2)) if m.group(2) is not None else start
+        if start > end:
+            raise FilterError(f"number: range {token!r} is reversed (start after end)")
+        ranges.append((start, end))
+    return tuple(ranges)
+
+
 @dataclass
 class Filters:
     values: dict[str, str] = field(default_factory=dict)
     # derived once per query: refs of the item named by links_to/linked_from
     _link_refs: dict[str, str] = field(default_factory=dict, repr=False)
+    # derived once per query: the parsed (start, end) ranges of `number`
+    _number_ranges: tuple[tuple[int, int], ...] | None = field(
+        default=None, repr=False
+    )
+
+    def number_ranges(self) -> tuple[tuple[int, int], ...]:
+        if self._number_ranges is None:
+            self._number_ranges = parse_number_spec(self.values["number"])
+        return self._number_ranges
 
     def get(self, name: str) -> str | None:
         return self.values.get(name)
@@ -146,8 +196,14 @@ class Filters:
             if not any(needle in t.lower() for t in item_tags(item)):
                 return False
         if "q" in v:
-            haystack = " ".join([item.title, *item_tags(item)]).lower()
+            haystack = " ".join([item.id or "", item.title, *item_tags(item)]).lower()
             if v["q"].lower() not in haystack:
+                return False
+        if "number" in v:
+            entry = item_number(item)
+            if entry is None:
+                return False
+            if not any(start <= entry <= end for start, end in self.number_ranges()):
                 return False
         if "stage" in v:
             stage = self.stage_of(project, item)
@@ -198,6 +254,8 @@ def parse_filters(project: Project, query: dict[str, list[str]]) -> Filters:
             declared = spec is not None and bool(spec.links)
             if not declared and value not in project.link_types:
                 raise FilterError(f"missing_verb: no link verb {value!r} in this project")
+        if name == "number":
+            parse_number_spec(value)  # validate now; `matches` re-parses lazily
         if name in _KNOWN_FACETS:
             validate_facet(project, name, value)
         values[name] = value

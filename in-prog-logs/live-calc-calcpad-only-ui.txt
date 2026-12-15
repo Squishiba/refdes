@@ -1,0 +1,91 @@
+live-calc-calcpad-only-ui: simplify live-calc.js + livecalc.css to a pure
+```calc-column for fenced calc blocks.
+
+Done (all five task files touched, nothing else):
+
+live-calc.js (821 -> ~440 lines)
+- Inline `:=` calc fully removed: no auto-fill checkbox/localStorage,
+  no Fill button, no fillable/applySpan/applyRanges/applyOne, no
+  execCommand, no sessionFallback/FALLBACK_KEY/undoWarn/sessionOff,
+  no stale/new row kinds, no pushCalcMarks/paintCalcHot/resetCalcHot/
+  pointerInRows/canFill/fillSpan, no lineStarts/cpToUnits/spanOffsets/
+  spanDocOffsets (the panel no longer converts columns to offsets --
+  it never writes text).
+- New exported `hasCalcSyntax(text)`: the ONLY pre-gate trigger is a
+  ```calc / ~~~calc fence (<=3 leading spaces); regex uses \x60 escapes
+  so backtick scanners can't misread it. No fence -> clearPanel, no
+  request.
+- Kept every controller interface item.js/editor.js read: node, head,
+  empty, divider, notes, bindLayout, attach, detachFrom, destroy,
+  fieldsChanged, panel._refdesLiveCalc. Kept DEBOUNCE_MS=400, the
+  abort-previous-in-flight guard, the sent-text snapshot guard, and
+  the revision guard with refdes:stale-calc + lastStaleSync
+  anti-storm. Kept and exported defaultColumnWidth, clampColumnWidth,
+  stackRowTops, spanEndTop, summaryText; statusKind simplified to
+  'error' if row.status==='error' else 'ok'. PREVIEW_SPAN_LIMIT=200
+  kept (pinned by test_serve_static.py) with the truncation footer.
+- Calcpad rendering: ok row = live-calc-name / live-calc-eq('=') /
+  live-calc-computed; error row = calc-chip calc-chip-error + name +
+  diag diag-error + title. Summary: none yet / N result(s) /
+  N results . M error(s). Header Hide/Show persists in localStorage
+  (refdes.live-calc.column). Empty hint shows a ```calc fence with
+  V_out = 3.3 V / P_out = V_out * 1.2 A | W inside <code>.
+- Wrap mirror places each row at its line's TRIMMED text, measures
+  spanEndTop(rects) - origin, stacks, and sets rowsBox.style.minHeight
+  to the lowest stacked row's bottom (scroll covers every row).
+- ResizeObserver observes BOTH box and column; onDrag re-measures via
+  requestAnimationFrame (sync fallback) so post-reflow wrapped row
+  heights stack with zero overlap.
+
+livecalc.css
+- Removed .live-calc-stale/.live-calc-new/.calc-chip-new/
+  .live-calc-delta/.live-calc-fill and the toggle label rule.
+- Anti-clip per spec: body-box-head min-height:30px height:auto;
+  headline width calc(--livecalc-width + 6px) with flex-wrap:wrap,
+  gap, padding, box-sizing (calc-hidden keeps width:auto margin-left
+  auto); body-box-calc overflow-y:auto overflow-x:hidden; rows
+  flex-wrap:wrap, align-items:baseline, no nowrap anywhere;
+  name/computed flex 0 1 auto + min-width 0 + overflow-wrap:anywhere;
+  eq flex:none muted; diag flex 1 1 100% + white-space:normal +
+  word-break. Ok row #1c2630 on #eef4fb; error keeps the red palette.
+
+Tests (rewritten, node-harness style as before):
+- test_editor_live_calc.py: hasCalcSyntax matrix; pre-gate (the old
+  inline := fixture costs zero requests); open flush carries
+  {text, fields}; debounce reset; blur flush; fieldsChanged carries
+  the drafted bag; supersede ABORTS the in-flight call; snapshot-
+  discard; revision guard fires refdes:stale-calc once per dropped
+  revision and re-fires for a new one; save-window gate; destroy
+  kills timer + aborts.
+- test_editor_live_calc_column.py: helper exports; empty state (no
+  request, fence hint, strip icon, 336px default); ok/error row
+  structure + title; wrap-mirror placement [20,40,60,80]px with
+  same-line stacking; rowsBox minHeight 100px -> 120px when a row
+  grows; font-change re-place; freeze-while-stale + scroll transform;
+  typing to a fence-less body clears the panel; ResizeObserver
+  observed box AND column and re-places; drag applies 297px, re-
+  measures through the rAF stub, pointerup ends it; show/hide
+  persistence + reload; plus Python-side CSS non-clipping and JS
+  "calcpad-only" assertions (no execCommand/sessionStorage/autofill,
+  no text mutation).
+
+Verification:
+- tests/test_editor_live_calc.py + _column.py + test_crossplatform_
+  lint.py: 31 passed.
+- ruff check on the two test files: clean.
+- node --check live-calc.js: clean.
+
+Known fallout owned by parallel slices (NOT touched here):
+- test_serve_static.py::test_the_auto_fill_toggles_on_one_persisted_
+  preference asserts the removed autofill layer (its PREVIEW_SPAN_
+  LIMIT, DEBOUNCE_MS, abort/snapshot/revision string pins all still
+  pass).
+- test_editor_hover_cards.py (W8b calc cards read canFill/fillSpan/
+  paintCalcHot), test_editor_styled_source.py (W7a calc bands via
+  setCalcMarks) and test_editor_format_bar.py (harness expects a
+  /calc open request for a `:=` body) fail against the removed inline
+  layer; their files belong to the parallel workers.
+- test_serve_live_calc_e2e.py exercises the old spans payload; Slice
+  1 owns the rows-contract rewrite.
+
+Task finished.

@@ -1,15 +1,14 @@
-"""The live editor's calc-preview route: `POST /api/item/<ref>/calc`
-(in-prog-logs/inline-calc-live-editor-design-20261020.md §3.3, slice A/B3).
+"""The live editor's calc-preview route: `POST /api/item/<ref>/calc`.
 
 The `serve_support.Client` live-`EditorApp` posture of
 `test_serve_edit_http.py`: a real server, real tokens and Origin checks,
-and -- the proof that matters for a route the editor fires on every pause
--- `snapshot_tree` byte-identity: a preview request must leave every file
-in the project byte-for-byte as it found it. The response's `revision` is
-pinned to the item's file revision (the form's revision space, §3.6), not
-the project-wide `/api/revision` revision. The fidelity pin is the oracle
+and the proof that matters for a route the editor fires on every pause --
+`snapshot_tree` byte-identity: a preview request must leave every file in
+the project byte-for-byte as it found it. The response's `revision` is
+pinned to the item's file revision (the form's revision space), not the
+project-wide `/api/revision` revision. The fidelity pin is the oracle
 test: the same text through `loader.load_readonly(overlay=...)` -- a real
-full build of the same snapshot -- reports exactly what the route reported.
+full build of the same snapshot -- agrees with the route row for row.
 """
 
 from __future__ import annotations
@@ -61,11 +60,34 @@ items:
 
 CALC_PATH = "/api/item/DEC-001/calc"
 
-# One body line with the panel's three live states.
 DRAFT = (
-    "Rail `Vout := 2.218 V * 2 = 4.436 V` stale `Vbad := 2 V * 2 = 5 V` "
-    "half `Vhalf := 3 V *`\n"
+    "Intro\n"
+    "```calc\n"
+    "V_out = 12 V * 2 | V\n"
+    "Bad = 2 V + 3 A\n"
+    "```\n"
 )
+
+EXPECTED_ROWS = [
+    {
+        "line": 2,
+        "name": "V_out",
+        "expr": "12 V * 2",
+        "unit": "V",
+        "status": "ok",
+        "computed": "24 V",
+        "message": "",
+    },
+    {
+        "line": 3,
+        "name": "Bad",
+        "expr": "2 V + 3 A",
+        "unit": "",
+        "status": "error",
+        "computed": "",
+        "message": "cannot add V and A \u2014 the units do not match",
+    },
+]
 
 
 def make_root(tmp_path):
@@ -113,23 +135,22 @@ def test_the_response_shape_is_the_contract(served):
     _app, client, _root = served
     status, payload = calc(client, text=DRAFT)
     assert status == 200, payload
-    assert set(payload) == {"revision", "spans"}, payload  # no cut: no `truncated` key
-    assert payload["spans"] == [
-        {
-            "line": 0, "start": 6, "end": 35, "result_start": 28, "result_end": 35,
-            "name": "Vout", "status": "ok", "computed": "4.436 V", "message": "",
-        },
-        {
-            "line": 0, "start": 44, "end": 65, "result_start": 62, "result_end": 65,
-            "name": "Vbad", "status": "stale", "computed": "4 V",
-            "message": "inline calc Vbad: stored result says 5 V, now computes 4 V",
-        },
-        {
-            "line": 0, "start": 73, "end": 87,
-            "name": "Vhalf := 3 V *", "status": "error", "computed": "",
-            "message": "inline calc Vhalf := 3 V *: stored result missing; write '= <quantity>'",
-        },
-    ]
+    assert set(payload) == {"revision", "rows"}, payload  # no cut: no `truncated` key
+    assert payload["rows"] == EXPECTED_ROWS
+    assert all(
+        set(row) == {"line", "name", "expr", "unit", "status", "computed", "message"}
+        for row in payload["rows"]
+    )
+
+
+def test_a_tilde_calc_fence_is_evaluated(served):
+    _app, client, _root = served
+    text = "Intro\n~~~calc\nK = 2 V\n~~~\n```calc\nOut = K * 3 | V\n```\n"
+    status, payload = calc(client, text=text)
+    assert status == 200, payload
+    assert [r["line"] for r in payload["rows"]] == [2, 5]
+    assert [r["name"] for r in payload["rows"]] == ["K", "Out"]
+    assert payload["rows"][1]["computed"] == "6 V"
 
 
 def test_the_route_is_registered_beside_the_edit_branch(served):
@@ -168,43 +189,40 @@ def test_a_non_object_fields_bag_is_400(served):
 
 
 def test_a_fields_bag_is_validated_and_carried(served):
-    # Scalars of any JSON shape are accepted and carried; DRAFT's spans name
-    # no field, so an undeclared bag changes no row (the consumption itself
-    # is pinned by test_the_fields_bag_changes_the_rows below).
+    # Scalars of any JSON shape are accepted and carried; DRAFT names no
+    # field, so an undeclared bag changes no row (the consumption itself is
+    # pinned by test_the_fields_bag_changes_the_rows below).
     _app, client, _root = served
     status, plain = calc(client, text=DRAFT)
     assert status == 200
     status, with_fields = calc(client, text=DRAFT, fields={"anything": 5, "n": "text"})
     assert status == 200, with_fields
-    assert with_fields["spans"] == plain["spans"]
+    assert with_fields["rows"] == plain["rows"]
     status, empty = calc(client, text=DRAFT, fields={})
-    assert status == 200 and empty["spans"] == plain["spans"]
+    assert status == 200 and empty["rows"] == plain["rows"]
 
 
 def test_the_fields_bag_changes_the_rows(served):
-    # G1: the bag is consumed -- a span of this item naming its OWN field
-    # computes with the drafted value, not the saved one. The vocabulary's
-    # fidelity is the unit suite's (test_calc_preview.py); this is the route
-    # carrying it end-to-end, byte-identity included.
+    # The bag is consumed -- a reference of this item naming its OWN field
+    # computes with the drafted value, not the saved one.
     _app, client, root = served
-    text = "Own `U := DEC-001.$title | V = 3 V`\n"
+    text = "```calc\nU = DEC-001.$title | V\n```\n"
     status, plain = calc(client, text=text)
     assert status == 200, plain
-    assert plain["spans"][0]["status"] == "error"
-    assert "not a quantity" in plain["spans"][0]["message"]
+    assert plain["rows"][0]["status"] == "error"
+    assert "not a quantity" in plain["rows"][0]["message"]
     before = snapshot_tree(root)
     status, payload = calc(client, text=text, fields={"title": "3 V"})
     assert status == 200, payload
     assert snapshot_tree(root) == before, "a calc request wrote to the project"
-    assert payload["spans"][0]["status"] == "ok"
-    assert payload["spans"][0]["computed"] == "3 V"
-    assert payload["spans"][0]["message"] == ""
+    assert payload["rows"][0]["status"] == "ok"
+    assert payload["rows"][0]["computed"] == "3 V"
+    assert payload["rows"][0]["message"] == ""
 
 
 def test_non_scalar_field_values_are_400(served):
-    # §3.3: bag values mirror the set_field scalar rule -- collections and
-    # null have no representation in the patcher, so the route refuses them
-    # (the browser only ever sends strings from the field inputs).
+    # Bag values mirror the set_field scalar rule -- collections and null have
+    # no representation in the patcher, so the route refuses them.
     _app, client, _root = served
     for bag in ({"title": None}, {"title": {"a": 1}}, {"title": [1]}):
         status, payload = calc(client, text=DRAFT, fields=bag)
@@ -218,16 +236,15 @@ def test_non_scalar_field_values_are_400(served):
 
 
 def test_unknown_request_keys_are_ignored(served):
-    # §3.3 forward-compat: the route extracts exactly its known keys, the
-    # `_apply_edit` posture. Today's `fields` was once an unknown key too.
     _app, client, _root = served
     status, plain = calc(client, text=DRAFT)
+    assert status == 200
     status, grown = client.api_post(
         CALC_PATH,
         {"text": DRAFT, "field_reference_mode": "on", "token_budget": 99},
     )
     assert status == 200, grown
-    assert grown["spans"] == plain["spans"]
+    assert grown["rows"] == plain["rows"]
 
 
 def test_an_unknown_item_is_404(served):
@@ -239,8 +256,7 @@ def test_an_unknown_item_is_404(served):
 
 def test_a_sealed_log_and_an_imported_item_are_403(tmp_path):
     # The write affordance rules answer here too: a body the author cannot
-    # save is a body the preview does not evaluate ("stop the false
-    # affordance", §3.3 / editor.js:45-53).
+    # save is a body the preview does not evaluate.
     root = make_root(tmp_path)
     project = _build_at(root)
     build_mod.build(project, seal_write=True)
@@ -291,8 +307,9 @@ def test_preview_requests_change_nothing_on_disk(served):
     for body in (
         {"text": DRAFT},
         {"text": DRAFT, "fields": {"title": "drafted"}},
-        {"text": '`P := source("a.csv", "k") | W = 1 W`\n'},
-        {"text": "`V := NOWHERE-001.V = 1 V`\n"},
+        {"text": '```calc\nP = source("a.csv", "k") | W\n```\n'},
+        {"text": "```calc\nV = NOWHERE-001.V\n```\n"},
+        {"text": "```calc\nDup = 1 V\nDup = 2 V\n```\n"},
         {"text": ""},
     ):
         status, payload = client.api_post(CALC_PATH, body)
@@ -307,13 +324,11 @@ def test_the_revision_is_the_items_file_revision_not_the_projects(served):
     _app, client, root = served
     status, payload = calc(client, text=DRAFT)
     assert status == 200
-    # The string the form holds (`GET /api/item/<ref>` -> edit.file_revision,
-    # api.py:825) and sends as `expected_revision` -- the §3.6 guard's space.
     _status, view = client.api_get("/api/item/DEC-001")
     assert payload["revision"] == view["edit"]["file_revision"]
     assert payload["revision"] == sha256(decs_file(root))
-    # Not the project-wide `/api/revision` revision (state.py:305): a
-    # string space the form never holds.
+    # Not the project-wide `/api/revision` revision: a string space the form
+    # never holds.
     _status, project_wide = client.api_get("/api/revision")
     assert payload["revision"] != project_wide["revision"]
 
@@ -322,10 +337,13 @@ def test_the_revision_moves_when_the_file_moves(served):
     app, client, root = served
     _status, first = calc(client, text=DRAFT)
     assert first["revision"] == sha256(decs_file(root))
-    # Someone else saves the file (the CLI, a second tab): the snapshot
-    # rebuilds, and both the form's and the preview's revision follow.
     with open(decs_file(root), "w", encoding="utf-8") as fh:
-        fh.write(DECS.replace("Baseline prose.", "Rail `Vout := 1 V = 1 V`."))
+        fh.write(
+            DECS.replace(
+                "      Baseline prose.\n",
+                "      ```calc\n      Vout = 1 V\n      ```\n",
+            )
+        )
     assert app.state.refresh() is True, "the fixture did not rebuild the model"
     _status, second = calc(client, text=DRAFT)
     assert second["revision"] == sha256(decs_file(root))
@@ -337,37 +355,35 @@ def test_the_revision_moves_when_the_file_moves(served):
 # ------------------------------------------------------------- the cap
 
 
-def test_the_cap_truncates_at_the_span_limit(served):
+def test_the_cap_truncates_at_the_row_limit(served):
     # Exactly the limit: no `truncated`, all rows. One over: `truncated`,
     # the first 200 rows in source order.
     _app, client, _root = served
-    status, payload = calc(
-        client, text="".join(f"`A{i} := 1 V = 1 V`\n" for i in range(200))
-    )
-    assert status == 200 and len(payload["spans"]) == 200
+
+    def body(count):
+        return "```calc\n" + "".join(f"A{i} = 1 V\n" for i in range(count)) + "```\n"
+
+    status, payload = calc(client, text=body(200))
+    assert status == 200 and len(payload["rows"]) == 200
     assert "truncated" not in payload, payload
-    status, payload = calc(
-        client, text="".join(f"`A{i} := 1 V = 1 V`\n" for i in range(201))
-    )
+    status, payload = calc(client, text=body(201))
     assert status == 200
     assert payload["truncated"] is True
-    assert len(payload["spans"]) == 200
-    assert payload["spans"][0]["name"] == "A0" and payload["spans"][-1]["name"] == "A199"
+    assert len(payload["rows"]) == 200
+    assert payload["rows"][0]["name"] == "A0"
+    assert payload["rows"][-1]["name"] == "A199"
     status, payload = calc(client, text=DRAFT)
     assert "truncated" not in payload, payload  # omitted, not false
 
 
 def test_the_guards_run_in_a_fixed_order(served):
     # 400 shape before 404 target: a malformed request is rejected on its
-    # body, not its ref (the api.py order: text -> fields -> _find_item ->
-    # edit_state).
+    # body, not its ref (text -> fields -> _find_item -> edit_state).
     _app, client, _root = served
     status, payload = client.api_post("/api/item/DEC-999/calc", {"text": 5})
     assert status == 400, (status, payload)
     assert "text is required" in payload["error"]
-    # 404 target before 403 affordance: unknown refs answer 404 even
-    # though the write path's 403 space (sealed/imported) is what a known
-    # sealed item would answer.
+    # 404 target before 403 affordance.
     status, payload = client.api_post("/api/item/NOPE-001/calc", {"text": DRAFT})
     assert status == 404, (status, payload)
 
@@ -375,32 +391,42 @@ def test_the_guards_run_in_a_fixed_order(served):
 # ---------------------------------------------------------------- oracle
 
 
-def test_the_route_and_a_full_overlay_build_agree_on_every_status(served):
-    # The fidelity pin (§5): `loader.load_readonly(overlay=...)` is a real
-    # full build of the drafted text. The narrow pass may not drift from it
-    # -- the panel's rows must be the build's own verdicts, verbatim.
+def test_the_route_and_a_full_overlay_build_agree_on_every_row(served):
     _app, client, root = served
     status, payload = calc(client, text=DRAFT)
     assert status == 200
-    overlay = DECS.replace("      Baseline prose.\n", "      " + DRAFT.rstrip() + "\n")
+    indented = "".join("      " + line + "\n" for line in DRAFT.splitlines())
+    overlay = DECS.replace("      Baseline prose.\n", indented)
     assert overlay != DECS
     built = loader.load_readonly(
         str(root / "refdes-project.yaml"),
         overlay={decs_file(root): overlay},
     )
     item = next(i for i in built.local_items if i.id == "DEC-001")
-    diags = [
-        (d.level, d.message)
+    rows = payload["rows"]
+    assert len(rows) == len(item.calcs)
+    for row, line in zip(rows, item.calcs):
+        assert row["name"] == line.name
+        assert row["expr"] == line.expression
+        assert row["unit"] == line.annotation
+        if row["status"] == "ok":
+            assert row["computed"] == line.result
+            assert row["message"] == ""
+            assert line.error is None
+        else:
+            assert row["computed"] == ""
+            assert row["message"] == line.error
+    by_name = {r["name"]: r for r in rows}
+    assert by_name["V_out"]["computed"] == item.calc_values["V_out"] == "24 V"
+    err_diags = [
+        d.message
         for d in built.diagnostics
-        if d.item_id == "DEC-001" and d.message.startswith("inline calc")
+        if d.item_id == "DEC-001"
+        and d.level == "error"
+        and d.message.startswith("calc ")
     ]
-    assert [r["message"] for r in payload["spans"] if r["message"]] == [
-        message for _level, message in diags
+    assert err_diags == [
+        f"calc {(r['name'] or r['expr'])!r}: {r['message']}"
+        for r in rows
+        if r["status"] == "error"
     ]
-    by_name = {r["name"]: r for r in payload["spans"]}
-    assert by_name["Vbad"]["computed"] == item.calc_values["Vbad"]
-    assert by_name["Vout"]["computed"] == item.calc_values["Vout"]
-    # the real build agrees on the statuses it owns (error is import-fatal
-    # in the narrow pass's posture; the build reports it as a diagnostic)
-    assert by_name["Vout"]["status"] == "ok"
-    assert by_name["Vbad"]["status"] == "stale"

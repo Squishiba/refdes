@@ -153,6 +153,15 @@ VERDICT_CONFLICTING_DETAIL = (
     "a continuation must declare one explicitly"
 )
 
+#: The optional review annotations a task row may carry (the `tasks` row
+#: schema in schema_json): projected only when the author wrote them as a
+#: non-empty string, and OMITTED entirely when absent/null/empty — the
+#: key-presence of a plain `{id, text, state}` row stays byte-for-byte
+#: what every existing projection snapshot asserts (`_tasks` copies the
+#: authored row, so an authored null/empty key would otherwise ride
+#: through as a key the projection never promised).
+TASK_ROW_ANNOTATIONS = ("severity", "location", "note")
+
 
 def task_posture_cleared(declared_by: str) -> str:
     """The `cleared` posture, naming the entry that declared the empty list."""
@@ -457,6 +466,11 @@ def _tasks(tip_tasks: chains_mod.TipTasks | None) -> dict:
     authored date — §5 rule 3, absolute only. A declared list with malformed
     rows stays `declared` and gains `malformed` (the dropped-row count,
     absent when zero): zero *valid* rows is not the author's empty list.
+
+    A row is a top-level copy of the authored row, so the optional
+    `TASK_ROW_ANNOTATIONS` keys (severity/location/note) ride along when
+    they are non-empty strings, and are dropped when the row has none —
+    an absent annotation is absent from the row, never a null key.
     """
     if tip_tasks is None:
         return {"state": "undeclared", "declared_by": None, "declared_on": None, "rows": None}
@@ -479,6 +493,12 @@ def _tasks(tip_tasks: chains_mod.TipTasks | None) -> dict:
             malformed += 1
             continue
         entry = dict(row)
+        for key in TASK_ROW_ANNOTATIONS:
+            # Keep the authored text verbatim when present; omit it when
+            # the row has no non-empty string to show (see the constant).
+            value = entry.get(key)
+            if not (isinstance(value, str) and value.strip()):
+                entry.pop(key, None)
         if entry.get("state") == "open":
             entry["open_since"] = {"entry": declared_by, "date": declared_on}
         rows.append(entry)

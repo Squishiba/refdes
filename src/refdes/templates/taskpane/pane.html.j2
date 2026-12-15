@@ -66,11 +66,11 @@
          later save writes against. The row's age line rides inside the
          label, like the read-only row's; the pane module taskpane-ticks.js
          (served with this response only) annotates the list. #}
-      <li><span class="mono">{{ loop.index }}.</span> <label class="refdes-taskpane-tick" for="{{ row.tick.id }}"><input type="checkbox" id="{{ row.tick.id }}" data-refdes-task="{{ row.tick.task }}" data-refdes-task-state="{{ row.tick.state }}" data-refdes-tick-states="{{ row.tick.targets }}" data-refdes-tip="{{ row.tick.tip }}"{% if row.tick.checked %} checked{% endif %}> <span class="mono">{{ row.id }}</span> {{ row.text }}{% if row.since %} <span class="small muted">{{ row.since }}</span>{% endif %}</label></li>
+      <li><span class="mono">{{ loop.index }}.</span> <label class="refdes-taskpane-tick" for="{{ row.tick.id }}"{% if row.note %} data-refdes-task-note="{{ row.note }}"{% endif %}><input type="checkbox" id="{{ row.tick.id }}" data-refdes-task="{{ row.tick.task }}" data-refdes-task-state="{{ row.tick.state }}" data-refdes-tick-states="{{ row.tick.targets }}" data-refdes-tip="{{ row.tick.tip }}"{% if row.tick.checked %} checked{% endif %}> <span class="mono">{{ row.id }}</span>{% if row.severity %} <span class="refdes-task-sev refdes-task-sev-{{ row.severity }}">{{ row.severity }}</span>{% endif %} {{ row.text }}{% if row.location %} <span class="refdes-task-loc mono">{{ row.location }}</span>{% endif %}{% if row.since %} <span class="small muted">{{ row.since }}</span>{% endif %}</label>{% if row.note %}<div class="refdes-task-note">{{ row.note }}</div>{% endif %}</li>
       {% else %}
       {# The same facts `refdes thread` prints, the checkbox glyph as text
          — this is the read-only pane; ticking happens in files or /edit/. #}
-      <li><span class="mono">{{ loop.index }}.</span> <span class="mono">{{ row.glyph }}</span> <span class="mono">{{ row.id }}</span> {{ row.text }}{% if row.since %} <span class="small muted">{{ row.since }}</span>{% endif %}</li>
+      <li><span class="mono">{{ loop.index }}.</span> <span class="mono">{{ row.glyph }}</span> <span class="mono">{{ row.id }}</span>{% if row.severity %} <span class="refdes-task-sev refdes-task-sev-{{ row.severity }}">{{ row.severity }}</span>{% endif %} {{ row.text }}{% if row.location %} <span class="refdes-task-loc mono">{{ row.location }}</span>{% endif %}{% if row.since %} <span class="small muted">{{ row.since }}</span>{% endif %}{% if row.note %}<div class="refdes-task-note">{{ row.note }}</div>{% endif %}</li>
       {% endif %}
       {% endfor %}
     </ul>

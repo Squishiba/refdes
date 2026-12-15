@@ -1,0 +1,55 @@
+Task: optional `severity`, `location`, `note` on `tasks:` rows — JSON
+Schema + threads projection + Tasks pane display. Branch
+feat/review-tasks-schema-and-projection. Finished.
+
+Touched only the files the task named.
+
+- schema_json.py: `_FIELD_TYPE_MAP["tasks"]["items"]["properties"]`
+  gains `severity` (closed enum of the five grades), `location`
+  (string), `note` (string); `additionalProperties: False` kept, plain
+  rows stay valid. This is the one map both `refdes schema --json` and
+  `refdes new` read, so the emitted schema.json carries the keys for
+  every project whose standard declares a `tasks:` field (hardware's
+  `log.tasks`). Verified via build_schema in the new test, not memory.
+- threads.py: `_tasks` already copies authored rows with `dict(row)`,
+  so annotations rode through — the real work is the CRITICAL direction:
+  new module constant `TASK_ROW_ANNOTATIONS` and a filter that DROPS
+  severity/location/note from the projected copy unless the value is a
+  non-empty string. So an authored `severity:` (null), `location: ""`
+  or whitespace note cannot grow a null/empty key on a row that used to
+  have no such key; plain `{id, text, state}` rows keep the exact key
+  set (projection test pins `set(row)` and a byte-for-byte JSON dump).
+- task_pane.py: `_task_block` rows gain severity/location/note only
+  when present as non-empty strings; the test pins a plain row's key
+  set as exactly {glyph,id,text,since,tick} (byte-identical published
+  pages).
+- pane.html.j2: severity pill after the id, location tag after the
+  text, note `<div>` after the row (inside the li, not the label — a
+  div inside a label is invalid HTML); interactive rows also get
+  `data-refdes-task-note` on the label for the JS note editor. All
+  three ride inside `{% if %}`s, so plain rows emit zero extra bytes
+  (test: the three class names appear nowhere on a plain-rows page).
+- taskpane.css: pill colours from the site tokens (critical=--bad,
+  major=--warn, minor=--accent, nit=--muted, question=--claim), muted
+  mono location, panel-ground bordered note block. Placed BEFORE the
+  `refdes:preview-css-start` marker so the published site ships them
+  (render._write_assets strips only the marked block).
+
+Tests: new tests/test_review_task_fields.py (16 tests) covers schema
+accept/reject (jsonschema against the row fragment + the emitted
+project schema), projection preserve/omit (incl. null/empty), pane
+model key sets, rendered page (badge/location/note present; `<b>` and
+`<script>` annotations auto-escaped; plain page has zero annotation
+markup). Targeted runs: new file, test_schema_json, test_task_pane,
+test_threads_projection, test_crossplatform_lint = 132 passed; then
+the eight serve/tick threads/tasks/work files = 208 passed; full
+suite green (see final reply for count).
+
+Gotchas hit: (1) a thread of one entry gets no projection view at all
+(threads need a `follows:` edge) — first run failed unpacking zero
+views; fixture needed a continuation. (2) ruff on schema_json.py
+reports one pre-existing I001 import-sort finding, present at HEAD
+too (verified with `git show HEAD:... | ruff check -`); left alone
+per AGENTS.md.
+
+Not pushed, per instructions.

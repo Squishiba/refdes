@@ -1,0 +1,65 @@
+Task: remove the inline `:=` calc from the editor frontend (span button,
+highlight bands, calc hover card) while keeping ```calc fences, [[REF]]/link
+highlighting with hover cards, and Ctrl/Cmd+click opening.
+
+Done (all verified by running the commands named below):
+
+formatbar.js
+- Removed SPAN_SKELETON, applySpan, the `span` entries in REFDES_OPS and
+  REFDES_BUTTONS; the header comment now pins only the fence skeleton.
+  FALLBACK_KEY/insertText and the calc fence button (FENCE_SKELETON /
+  applyCalcFence) untouched. `node --check` passes.
+
+highlight.js
+- Rebuilt from the W8a baseline (git show d6c22c90:.../highlight.js), which
+  pre-dates the W8b calc-card commit e72270d7 (git diff d6c22c90..HEAD on
+  the file confirmed W8b added ONLY calc code: statusKind import, calc card
+  section, bands id/row, hot plumbing), then stripped the W7a band code:
+  normalizeRanges/bands, the `calc` parameter of tokenize, the `calc` state
+  + calcKey in render, and the setCalcMarks hook. The file now has zero
+  import from live-calc.js. live-calc.js calls the removed hooks behind
+  `typeof === 'function'` guards (live-calc.js:280-294,508-542,810-814), so
+  leaving it untouched (per task rules) is safe. `node --check` passes.
+- One mishap: an edit tool call turned `\u0000` in the render cache key into
+  a real NUL byte (file went binary for grep); fixed by byte-substitution
+  and confirmed 0 NULs remain.
+
+highlight.css / index.html / calc-hovercard.css
+- Dropped the `.hl-calc` rule, removed the calc-hovercard.css <link>, and
+  `git rm src/refdes/serve/static/calc-hovercard.css`.
+
+tests
+- test_editor_hover_cards.py: restored from d6c22c90 (git log confirmed
+  e72270d7 was the only later commit on it) — drops the whole W8b harness
+  and scenarios; itemCalls pin is back to 16. Added one new assertion to
+  test_the_card_is_dom_built_and_wired: highlight.js must NOT import
+  live-calc.js, and index.html must not link calc-hovercard.css.
+- test_editor_format_bar.py: removed 'span' from the a11y refdesOps probe;
+  button-count pins 20 -> 19 (12 core + 7 refdes-row).
+- test_editor_skeletons.py: removed SPAN_MESSAGE, the SPAN_SKELETON pin, and
+  the three span-skeleton tests. Kept test_the_completed_span_saves: it
+  pins the backend save gate for a completed inline span, and the backend
+  grammar is out of scope (not touched).
+- test_serve_static.py needed no edit: grep found no calc-hovercard.css,
+  span-button, setCalcMarks or calcHotId assertion; PREVIEW_SPAN_LIMIT
+  mirrors the live-calc.js/build.py budget and stays.
+
+Verification
+- PYTHONPATH=$PWD/src .../python -m pytest -q -n 4 --dist worksteal
+  tests/test_editor_hover_cards.py tests/test_editor_format_bar.py
+  tests/test_editor_skeletons.py tests/test_editor_styled_refs_ids.py
+  tests/test_serve_static.py tests/test_crossplatform_lint.py
+  -> 113 passed.
+- ruff check on the three touched test files -> clean.
+
+Known, expected failure (NOT mine to fix):
+- tests/test_editor_styled_source.py::test_styled_source_tokeniser_and_layer
+  fails with `ctrl.setCalcMarks is not a function`. That test pins the W7a
+  band hook and the live-calc.js splice-clears-bands behavior; the task
+  rules forbid touching test_editor_styled_source.py and live-calc.js
+  (owned by a parallel worker removing the panel/band side). The band
+  coverage has to be removed there in the same change as live-calc.js's
+  setCalcMarks call. Everything shared (single-arg tokenize, refs, links)
+  verified fine under the new signature.
+
+Task finished; not pushed.

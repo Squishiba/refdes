@@ -445,10 +445,13 @@ and `[[fig:id]]` resolution remain document-dependent
 showing, defaulting to the standalone item page.
 
 The calc half of that paragraph has landed: `POST /api/item/<ref>/calc`
-evaluates the unsaved draft's inline-calc spans, and the editor shows the rows
-beside the body textarea (`in-prog-logs/inline-calc-live-editor-design-20261020.md`
+evaluates the unsaved draft's ```` ```calc ```` blocks live, Calcpad-style,
+and the editor shows the rows in a column beside the body textarea
+(`in-prog-logs/inline-calc-live-editor-design-20261020.md`
 shipped the panel under the textarea in PRs #386 and #388; this PR moves it to
-a column beside the body); the rendered-fragment half above is not implemented.
+a column beside the body). Each `name = computed` row sits level with its
+equation line, and the column wraps cleanly when the editor is resized
+narrower; the rendered-fragment half above is not implemented.
 
 Existing images resolve relative to the item's source file and are
 content-hashed into site assets (`docs/markdown.md:86-112`). Figure attributes

@@ -68,6 +68,13 @@ function line(host, text, className) {
   return node;
 }
 
+function notesMapping(pendingNotes) {
+  // the store's [taskId, note] pairs as the model's {taskId: noteText}
+  // mapping: fromEntries DEFINES the key, so a `__proto__` task id is an
+  // ordinary data key and JSON.stringify carries it out.
+  return Object.fromEntries(Array.isArray(pendingNotes) ? pendingNotes : []);
+}
+
 function makeButton(label, host, onClick) {
   const node = document.createElement('button');
   node.type = 'button';
@@ -180,11 +187,19 @@ function wirePanel(panel, drafts, refreshPanel) {
       revision: drafts.revision(panel.tipKey) || panel.revision,
       pendingTicks: drafts.pendingTicks(panel.tipKey),
       current: current || {},
+      notes: notesMapping(drafts.pendingNotes(panel.tipKey)),
     });
     drafts.discard(panel.tipKey);
     for (const pair of choices.keepMine.ticks) {
       const row = current.rows.filter((one) => one.taskId === pair[0])[0];
       drafts.setTick(current.tipKey, pair[0], pair[1], row ? row.state : pair[1]);
+    }
+    const draftedNotes = choices.keepMine.notes || {};
+    for (const taskId of Object.keys(draftedNotes)) {
+      // the note an author wrote survives the conflict with its row: the
+      // file's note is unknown to the page (the 409 carries no rows), so
+      // the drafted text is re-stamped against an empty original
+      drafts.setNote(current.tipKey, taskId, draftedNotes[taskId], '');
     }
     drafts.setRevision(current.tipKey, current.revision);
     release();
@@ -201,6 +216,7 @@ function wirePanel(panel, drafts, refreshPanel) {
       revision: drafts.revision(panel.tipKey) || panel.revision,
       pendingTicks,
       current: current || {},
+      notes: notesMapping(drafts.pendingNotes(panel.tipKey)),
     });
     const box = document.createElement('div');
     box.className = 'refdes-taskpane-conflict';
@@ -247,6 +263,7 @@ function wirePanel(panel, drafts, refreshPanel) {
       ref: panel.tipKey,
       revision: drafts.revision(panel.tipKey) || panel.revision,
       pendingTicks: drafts.pendingTicks(panel.tipKey),
+      notes: notesMapping(drafts.pendingNotes(panel.tipKey)),
     });
     if (!request.ok) {
       say(request.reason); // a local refusal: nothing left the pane

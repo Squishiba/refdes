@@ -441,9 +441,10 @@ def _run_harness():
 
 EXPECTED_ICON_NAMES = [
     "add", "bold", "bullets", "calc", "checks", "code", "codeblock", "collapse",
-    "coverage", "discard", "expand", "filter", "heading", "hr", "image", "italic",
-    "link", "links", "navis", "numbered", "preview", "quote", "save", "search",
-    "source", "strike", "table",
+    "copy", "coverage", "discard", "expand", "filter", "heading", "hr", "image",
+    "import", "italic", "link", "links", "navis", "note", "number", "numbered",
+    "preview", "quote", "review", "save", "search", "source", "strike", "table",
+    "validate",
 ]
 
 EXPECTED_MAP = {

@@ -22,6 +22,7 @@
 
 import { api as sharedApi } from './api.js';
 import { el } from './dom.js';
+import { createHoverCard } from './hovercard.js';
 import { icon } from './icons.js';
 
 // The item view moves the toggle into its compact header (design D5); the
@@ -103,8 +104,13 @@ function rowNode(row, wire, withArchive) {
   return li;
 }
 
-function render(panel, payload, wire) {
+function render(panel, payload, wire, registerRow) {
   panel.textContent = '';
+  const addRow = (list, row, withArchive) => {
+    const li = rowNode(row, wire, withArchive);
+    if (registerRow) registerRow(li, row);
+    list.appendChild(li);
+  };
   const keyless = payload.navis.filter((row) => !row.key).length;
   const nodes = [];
   if (keyless > 0 && wire) {
@@ -122,7 +128,7 @@ function render(panel, payload, wire) {
   const active = payload.navis.filter((row) => !row.archived);
   if (active.length) {
     const list = el('ul', 'navis-list');
-    for (const row of active) list.appendChild(rowNode(row, wire, true));
+    for (const row of active) addRow(list, row, true);
     nodes.push(list);
   } else {
     nodes.push(el('p', 'navis-empty', 'No active Navis.'));
@@ -135,7 +141,7 @@ function render(panel, payload, wire) {
     const details = el('details', 'navis-all');
     details.appendChild(el('summary', 'navis-all-summary', `Show all (${payload.navis.length})`));
     const list = el('ul', 'navis-list');
-    for (const row of payload.navis) list.appendChild(rowNode(row, wire, false));
+    for (const row of payload.navis) addRow(list, row, false);
     details.appendChild(list);
     nodes.push(details);
   }
@@ -162,7 +168,168 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
   let statusShown = false;
   let locked = false; // a 403 (--no-write) ends this session's writes for good
   const registry = []; // this render's action buttons, for the 403 lockout
+  const rowNodes = []; // the rendered .navis-row <li>s, for pointer hit-testing
+  const rowByNode = new Map(); // li -> the row data it was built from
+  const itemCache = new Map(); // item id -> Promise<{ ok, item }>
+  let hoverSeq = 0; // bumps on every new/ended hover so stale fetches never paint
   const wire = { act, mint, registry, locked: () => locked };
+
+  function hasClass(node, cls) {
+    return !!(node && typeof node.className === 'string'
+      && node.className.split(/\s+/).includes(cls));
+  }
+
+  function isActionNode(node) {
+    return hasClass(node, 'navis-archive')
+      || hasClass(node, 'navis-restore')
+      || hasClass(node, 'navis-mint');
+  }
+
+  function rectOf(node) {
+    if (!node) return null;
+    if (typeof node.getBoundingClientRect === 'function') {
+      const rect = node.getBoundingClientRect();
+      if (rect && (rect.right > rect.left || rect.bottom > rect.top)) return rect;
+    }
+    if (node.rects && node.rects.length) return node.rects[0];
+    if (typeof node.getClientRects === 'function') {
+      const rects = node.getClientRects();
+      if (rects && rects.length) return rects[0];
+    }
+    return null;
+  }
+
+  function actionAt(node, x, y) {
+    if (isActionNode(node)) {
+      const rect = rectOf(node);
+      if (rect && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+        return true;
+      }
+    }
+    for (const child of node.children || []) {
+      if (actionAt(child, x, y)) return true;
+    }
+    return false;
+  }
+
+  function anchorAt(x, y, event) {
+    if (!open) return null;
+    const target = event && event.target;
+    if (target) {
+      let node = target;
+      while (node && node !== panel) {
+        if (isActionNode(node)) return null;
+        if (hasClass(node, 'navis-row') && rowByNode.has(node)) return node;
+        node = node.parentNode;
+      }
+    }
+    for (const li of rowNodes) {
+      const rect = rectOf(li);
+      if (!rect) continue;
+      if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) continue;
+      if (actionAt(li, x, y)) return null;
+      return li;
+    }
+    return null;
+  }
+
+  function loadItem(itemId) {
+    if (itemCache.has(itemId)) return itemCache.get(itemId);
+    const promise = Promise.resolve()
+      .then(() => apiFn('/api/item/' + encodeURIComponent(itemId)))
+      .then((item) => ({ ok: true, item }))
+      .catch(() => {
+        if (itemCache.get(itemId) === promise) itemCache.delete(itemId);
+        return { ok: false, item: null };
+      });
+    itemCache.set(itemId, promise);
+    return promise;
+  }
+
+  function buildCard(node, row, state, item) {
+    node.textContent = '';
+    const head = el('div', 'hovercard-head');
+    head.appendChild(el('span', 'hovercard-id', row.item || row.key6));
+    if (item) {
+      if (item.type) head.appendChild(el('span', 'hovercard-chip', item.type));
+      if (item.board) head.appendChild(el('span', 'hovercard-chip', item.board));
+    }
+    if (row.archived) head.appendChild(el('span', 'hovercard-chip', 'archived'));
+    if (row.orphan) head.appendChild(el('span', 'hovercard-chip', 'orphan'));
+    node.appendChild(head);
+
+    const navi = el('div', 'hovercard-navi-text');
+    navi.appendChild(el('div', 'hovercard-navi-main', row.text));
+    if (row.changed) navi.appendChild(el('div', 'hovercard-navi-note', CHANGED_NOTE));
+    node.appendChild(navi);
+
+    if (row.item) {
+      if (state === 'loading') {
+        node.appendChild(el('div', 'hovercard-loading', 'Loading item\u2026'));
+      } else if (state === 'error' || (state === 'loaded' && !item)) {
+        node.appendChild(el('div', 'hovercard-note', 'Could not load item text.'));
+      } else if (state === 'loaded') {
+        if (item.title) node.appendChild(el('div', 'hovercard-title', item.title));
+        const bodyText = item.body == null ? '' : String(item.body);
+        if (bodyText.trim()) node.appendChild(el('div', 'hovercard-body', bodyText));
+        else node.appendChild(el('div', 'hovercard-note', '(empty body)'));
+        const meta = el('div', 'hovercard-meta');
+        const dot = el('span', 'hovercard-dot');
+        const stage = item.stage != null ? item.stage : (item.coverage && item.coverage.stage);
+        if (item.check === 'fail') dot.className = 'hovercard-dot bad';
+        else if (stage === 'open') dot.className = 'hovercard-dot warn';
+        meta.appendChild(dot);
+        meta.appendChild(el('span', null,
+          `stage: ${stage || '\u2014'} \u00b7 check: ${item.check || '\u2014'}`));
+        node.appendChild(meta);
+      }
+    }
+
+    const foot = el('div', 'hovercard-foot');
+    const where = row.file
+      ? (row.line !== undefined && row.line !== null ? `${row.file}:${row.line}` : row.file)
+      : '';
+    foot.appendChild(el('span', 'hovercard-file', where));
+    if (row.item) {
+      const open = el('a', 'hovercard-open', 'Open');
+      open.href = `#/items/${encodeURIComponent(row.item)}`;
+      foot.appendChild(open);
+    }
+    node.appendChild(foot);
+  }
+
+  function renderCard(node, anchor) {
+    const row = rowByNode.get(anchor);
+    if (!row) return false;
+    const seq = ++hoverSeq;
+    if (!row.item) {
+      buildCard(node, row, 'none', null);
+      return true;
+    }
+    buildCard(node, row, 'loading', null);
+    loadItem(row.item).then((result) => {
+      if (seq !== hoverSeq) return;
+      if (!result || !result.ok) buildCard(node, row, 'error', null);
+      else buildCard(node, row, 'loaded', result.item);
+      card.refresh();
+    });
+    return true;
+  }
+
+  function hideCard() {
+    hoverSeq += 1;
+    card.hide();
+  }
+
+  const cardOptions = {
+    area: panel,
+    placement: 'left',
+    anchorPanel: panel,
+    anchorAt,
+    render: renderCard,
+  };
+  cardOptions.onHide = () => { hoverSeq += 1; };
+  const card = createHoverCard(cardOptions);
 
   function label() {
     toggleLabel.textContent = `Navis (${data ? data.counts.active : 0})`;
@@ -174,8 +341,14 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
     // a failed action must not erase the reason it failed); the registry is
     // rebuilt by render, and a locked session builds its buttons disabled.
     registry.length = 0;
-    if (data) render(panel, data, wire);
-    else if (failed) panel.textContent = 'Navis unavailable';
+    rowNodes.length = 0;
+    rowByNode.clear();
+    if (data) {
+      render(panel, data, wire, (li, row) => {
+        rowNodes.push(li);
+        rowByNode.set(li, row);
+      });
+    } else if (failed) panel.textContent = 'Navis unavailable';
     if (statusShown && status) panel.insertBefore(status, panel.firstChild);
     if (noticeShown && notice) panel.insertBefore(notice, panel.firstChild);
   }
@@ -231,6 +404,7 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
   }
 
   function mint(button) {
+    hideCard();
     button.disabled = true;
     apiFn('/api/navis/mint', { method: 'POST', body: {} })
       .then((res) => {
@@ -268,6 +442,7 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
   }
 
   function act(button, path, key) {
+    hideCard();
     clearStatus(); // a fresh action supersedes the mint's status line
     button.disabled = true;
     apiFn(path, { method: 'POST', body: { navi: key } })
@@ -305,6 +480,7 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
       draw(); // last good rows first (re-adding any alert), then the open's own fetch
       refresh();
     } else {
+      hideCard();
       clearError(); // a reopened panel starts clean
       clearStatus();
     }
@@ -317,7 +493,11 @@ export function mountNavisPanel(root, apiFn = sharedApi) {
       toggle.focus();
     }
   });
-  window.addEventListener('refdes:rebuilt', () => refresh());
+  window.addEventListener('refdes:rebuilt', () => {
+    itemCache.clear();
+    hideCard();
+    refresh();
+  });
 
   label();
   refresh();

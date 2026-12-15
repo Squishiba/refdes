@@ -1,0 +1,68 @@
+Task: per-task `note` responses in continue_thread + the Tasks pane JS.
+Branch: feat/taskpane-inline-notes. Files: serve/edit.py,
+static/{tick-drafts,tick-save,taskpane-ticks,taskpane-save}.js,
+tests/test_taskpane_notes.py (new), changelog fragment.
+
+Design decisions (all contract-checked first, not guessed):
+- api.py `_continue_item` (read-only, as instructed) enforces every tick is
+  a 2-element list and forwards `(tick[0], tick[1])` VERBATIM, ignoring
+  extra body keys. So a top-level `notes` body key cannot reach the
+  operation, and a 3-element tick is a route 400. The zero-api.py-change
+  shape is therefore `[id, spec]` where spec is the W5b.1 state string OR a
+  mapping {state?, note?}. The pane sends the mapping only when a note
+  rides; note-free saves keep posting the old plain pair.
+- `_planned_rows` already copied whole row dicts, so severity/location/
+  note preservation on untouched rows (requirement 1.1) needed no code --
+  the new test pins it so it cannot regress. State handling order for
+  string specs is unchanged (vocabulary, then double-tick, then the
+  transition rule); mapping specs add: non-string note refused (operation's
+  Refused style), no-state mapping = note-only tick, {} = refused.
+- Note trim: a note is stored trimmed; a note trimming to empty REMOVES the
+  row's note (the draft keeps the "" entry, because clearing a file note
+  IS the pending change -- original "x" vs drafted "" differ).
+
+Frontend, backwards-compatibility first:
+- tick-drafts: parallel notes Map in the draft. snapshot() emits the
+  `notes` key ONLY when non-empty, so a note-free draft mirrors byte-exactly
+  {revision, ticks} (test_tick_drafts.py byte-pins stay green).
+  pendingCount/counts/setRevision/persist count ticks + notes; setNote
+  follows setTick's Q6b rule (back at original = no pending change);
+  hostile ids ride Maps + null-projection as before.
+- tick-save: buildSaveRequest accepts the string form, the mapping form and
+  a top-level notes map (merged; note-only ids appended last); the plain
+  [id, state] pair is emitted whenever no note rides, so every existing pin
+  on the built body holds. pendingPairs flattens mapping entries to their
+  state (the conflict compares states); conflictChoices gained notes
+  (keepMine.notes filters to rows the current tip still has -- no-merge
+  rule kept) and note lines in copyOut.
+- taskpane-save (seam): posts notesMapping(pendingNotes()) with every save;
+  Keep mine re-stamps the drafted notes for surviving rows.
+- taskpane-ticks (glue): per draftable row a Note toggle + hidden one-line
+  input, prefilled from data-refdes-task-note; inserted AFTER the row's
+  label (inside it, a click would toggle the checkbox); input events
+  draft through the store and refresh. Discard resets the inputs to the
+  rendered text; refreshPanel repaints drafted values and skips the input
+  being typed in (caret).
+
+Difficulty: the pane model applyDraft (tick-pane.js, untouched) reads
+pendingTicks pair values as state strings, so the draft store had to keep
+ticks as strings and notes in a parallel map -- the mapping wire form is
+composed only inside buildSaveRequest. This kept tick-pane.js's tests
+untouched.
+
+Tests: tests/test_taskpane_notes.py -- 9 operation tests (preserve,
+set/clear note, note-only, non-string note + byte-identical tree,
+vocabulary, double-tick, empty spec, plain-pair regression), 2 route tests
+through a live EditorApp (200 + text in file; 422), node harnesses for the
+draft store (9 scenarios incl. mirror byte-shape, reload, discard, hostile
+id), the save model (10 cases), the seam (note+tick POST, note-only POST,
+Keep mine restamp), and 2 glue source pins.
+24/24 pass. Selected suite (taskpane/tick/continue/static/lint set, 20
+files): 466 passed, -n 4 --dist worksteal.
+
+Open: the browser pass for the DOM note row UI (the pane.html.j2 template
+that emits data-refdes-task-note is a parallel worker's file; the glue
+prefills the empty string where the attribute is absent, and the pane CSS
+class refdes-taskpane-note already exists at the pane level, so the row UI
+uses refdes-taskpane-note/-toggle/-input -- styling coordination left to
+the template owner).

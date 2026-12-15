@@ -1,0 +1,47 @@
+Task: remove inline `:=` calc from Python backend and replace
+POST /api/item/<ref>/calc with ```calc-block preview_calcs.
+
+Done:
+- Deleted src/refdes/inline_calc.py and the four obsolete inline-calc test
+  modules (test_inline_calc*.py).
+- Removed inline-calc hooks from model.py (INLINE_CALC_STALE and the
+  inline_calc_results release-gate rule), lifecycle.py (rule and helpers),
+  links.py (span cross/field scanning, InlineSpan import, inline ref
+  rewriting), citations.py (inline-span source discovery; fence source
+  discovery kept), serve/sources.py (span unit/name/source checks; fence
+  checks kept), build.py (inline span execution/refs/hash helpers), and
+  serve/api.py (inline_calc import).
+- Kept HASH_FORMAT = 6 as instructed. hash_payload_builder now supports
+  formats 1..6 without inline_calc; format 6 hashes like format 5.
+  hash_for_format_variants is single-valued now.
+- Added build.preview_calcs(project, item, body_text, *, fields=None) ->
+  (rows, truncated): evaluates ```calc and ~~~calc fences in body_text
+  with shared env/origins, cross-item and source() resolvers, fields
+  overlay, body-relative line numbers, and PREVIEW_SPAN_LIMIT = 200 cap.
+  Row shape is {line, name, expr, unit, status, computed, message}.
+- Rewrote POST /api/item/<ref>/calc to return {revision, rows} with
+  truncated only when true; kept 400/404/403 guard order and scalar bag
+  validation.
+- Rewrote tests/test_calc_preview.py and tests/test_serve_calc_preview.py
+  for calc blocks (multi-line/units/comments/blank lines, exact lines,
+  tilde fences, multi-block env, duplicates, syntax/domain errors, refs,
+  sources, draft fields overlay, cap/truncation, inertness, oracle).
+- Cleaned inline-calc subtests in lifecycle, project settings, serve
+  sources/accept, calc sources/field refs/block hash, fetch preserve,
+  navis, helpers. Did not touch frontend/docs/changelog/protected tests
+  or tests/crossplatform_lint_baseline.json.
+
+Verification:
+- Touched backend tests + test_build/test_calc/test_serve_api: 520 passed.
+- Full non-protected suite: 6188 passed, 2 skipped; only expected
+  crossplatform lint ratchet failure because test_inline_calc*.py were
+  deleted (baseline left for integrator, per task) and the rewritten
+  preview test has fewer multiline writes than baseline.
+- ruff check on modified files: no new findings in edited code; remaining
+  findings are pre-existing (documented ~99-finding baseline).
+
+Notes/difficulties:
+- preview_calcs supports ~~~calc fences even though calc.CALC_BLOCK_RE is
+  backtick-only, per task requirement.
+- Existing build error wording wraps the calc name in repr ("calc 'Bad':
+  ..."); oracle tests pin preview row message as raw outcome.error.

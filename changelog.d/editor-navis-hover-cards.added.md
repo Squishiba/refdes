@@ -1,0 +1,1 @@
+- Editor: hovering a Navis row in the Navis pane now shows a hover card with the full marker text plus the linked item's title, body and status, without having to click into the item.

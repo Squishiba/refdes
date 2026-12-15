@@ -9,6 +9,7 @@ const HIDE_MS = 200;
 
 export function createHoverCard({
   area, anchorAt, render, onShow, onHide, showDelay = SHOW_MS, hideDelay = HIDE_MS,
+  placement = 'below', anchorPanel = null,
 }) {
   const node = el('div', 'hovercard');
   node.hidden = true;
@@ -48,23 +49,75 @@ export function createHoverCard({
     hideTimer = setTimeout(() => { hideTimer = null; if (!overCard) hide(); }, hideDelay);
   }
 
+  function anchorRects(anchor) {
+    if (anchor && anchor.getClientRects) {
+      const rects = anchor.getClientRects();
+      if (rects && rects.length) return rects;
+    }
+    if (anchor && anchor.getBoundingClientRect) {
+      const rect = anchor.getBoundingClientRect();
+      if (rect && (rect.width || rect.height || rect.left || rect.top || rect.right || rect.bottom)) {
+        return [rect];
+      }
+    }
+    return [];
+  }
+
+  function panelRect() {
+    if (!anchorPanel) return null;
+    const panel = typeof anchorPanel === 'function' ? anchorPanel() : anchorPanel;
+    if (!panel) return null;
+    if (typeof panel.getBoundingClientRect === 'function') return panel.getBoundingClientRect();
+    if (panel.left !== undefined) return panel;
+    return null;
+  }
+
+  function placeBelow(first, bottom, vw, vh, width, height) {
+    let left = Math.min(first.left, vw - width - 8);
+    if (left < 8) left = 8;
+    let top = bottom.bottom + 6;
+    if (top + height > vh - 8) top = first.top - height - 6;
+    if (top < 8) top = 8;
+    return { left, top };
+  }
+
   // Fixed placement beside the span's own client rects: below it, flipped
   // above when the card would leave the viewport, and clamped horizontally.
+  // `placement: 'left'` puts the card beside the anchor's left edge (or an
+  // explicit panel's), falling back to the below/above rules when too narrow.
   function place(anchor) {
-    const rects = anchor && anchor.getClientRects ? anchor.getClientRects() : [];
+    const rects = anchorRects(anchor);
     const first = rects[0] || { top: 0, left: 0, bottom: 0 };
     const bottom = rects[rects.length - 1] || first;
     const vw = (typeof window !== 'undefined' && window.innerWidth) || 1024;
     const vh = (typeof window !== 'undefined' && window.innerHeight) || 768;
     const width = node.offsetWidth || 330;
     const height = node.offsetHeight || 0;
-    let left = Math.min(first.left, vw - width - 8);
-    if (left < 8) left = 8;
-    let top = bottom.bottom + 6;
-    if (top + height > vh - 8) top = first.top - height - 6;
-    if (top < 8) top = 8;
+    let left;
+    let top;
+    if (placement === 'left') {
+      const panel = panelRect();
+      const panelEdge = panel && typeof panel.left === 'number'
+        && (panel.right > panel.left || panel.bottom > panel.top || panel.width || panel.height)
+        ? panel.left
+        : null;
+      const edge = panelEdge !== null ? panelEdge : first.left;
+      const candidate = edge - width - 8;
+      if (candidate >= 8) {
+        left = candidate;
+        top = Math.max(8, Math.min(first.top, vh - height - 8));
+      } else {
+        ({ left, top } = placeBelow(first, bottom, vw, vh, width, height));
+      }
+    } else {
+      ({ left, top } = placeBelow(first, bottom, vw, vh, width, height));
+    }
     node.style.left = `${left}px`;
     node.style.top = `${top}px`;
+  }
+
+  function refresh() {
+    if (current && !node.hidden) place(current);
   }
 
   function show(anchor) {
@@ -86,8 +139,8 @@ export function createHoverCard({
     if (onShow) onShow(anchor);
   }
 
-  function pump(x, y) {
-    const anchor = anchorAt ? anchorAt(x, y) : null;
+  function pump(x, y, event) {
+    const anchor = anchorAt ? anchorAt(x, y, event) : null;
     if (anchor === last) return;
     last = anchor;
     clearShow();
@@ -110,13 +163,13 @@ export function createHoverCard({
   }
 
   function handleMove(event) {
-    point = { x: event.clientX, y: event.clientY };
+    point = { x: event.clientX, y: event.clientY, event };
     if (typeof requestAnimationFrame === 'function') {
       if (frame === null) {
-        frame = requestAnimationFrame(() => { frame = null; pump(point.x, point.y); });
+        frame = requestAnimationFrame(() => { frame = null; pump(point.x, point.y, point.event); });
       }
     } else {
-      pump(point.x, point.y);
+      pump(point.x, point.y, point.event);
     }
   }
 
@@ -146,6 +199,8 @@ export function createHoverCard({
   return {
     node,
     hide,
+    refresh,
+    reposition: refresh,
     destroy() {
       hide();
       last = null;

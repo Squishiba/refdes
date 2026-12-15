@@ -1,0 +1,12 @@
+Task: add 6 matching 12x12 1-bit pixel icons (review, copy, import, validate, note, number).
+
+Changes:
+- src/refdes/serve/static/icons.js & docs/design/editor-compact-layout/icons.js:
+  added identical 12x12 grids for review, copy, import, validate, note, number.
+- src/refdes/serve/static/icons.css: added inline-flex alignment for .review-btn
+  and .review-summary icon-with-label buttons.
+- tests/test_editor_pixel_icons.py: updated EXPECTED_ICON_NAMES to include all
+  6 new icons.
+- Visually inspected rendered preview sheet at 8x and 1x (24x24 px).
+
+Status: done.

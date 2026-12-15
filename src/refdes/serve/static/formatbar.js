@@ -21,15 +21,13 @@ const BLOCKQUOTE_PREFIX = new RegExp('^[ \\t]*(?:>[ \\t]?)+');
 const HEADING = new RegExp('^(#{1,6})\\s+([\\s\\S]*)$');
 const URL = new RegExp('^https?:\\/\\/', 'i');
 
-// The refdes skeletons (design §C/§H-4). The span and fence skeletons are
-// DECIDED to fail the build on purpose -- "the author cannot forget to fill
-// it in" -- and tests/test_editor_skeletons.py parses THESE constants, runs
-// the parsed strings through the real build, and pins the measured messages
-// (`inline calc name := 0 | V: stored result missing; write '= <quantity>'`
-// and `calc 'name': unknown name 'expr'`). Editing a string here fails that
+// The refdes skeletons (design §C/§H-4). The calc-fence skeleton is DECIDED
+// to fail the build on purpose -- "the author cannot forget to fill it in" --
+// and tests/test_editor_skeletons.py parses THESE constants, runs the parsed
+// strings through the real build, and pins the measured message
+// (`calc 'name': unknown name 'expr'`). Editing a string here fails that
 // test; the strings are the contract. The figure/value skeletons stay below
 // error (warnings only, design §C).
-export const SPAN_SKELETON = '`name := 0 | V`';
 export const FENCE_SKELETON = '```calc\nname = expr | V\n```';
 // The plain code-fence button's caret skeleton: an empty fenced block whose
 // middle line receives the caret (typing goes inside). tests/ pins it through
@@ -572,12 +570,6 @@ function applyFence(area, opts) {
 // pipeline as the core row; the skeletons place their `name` placeholder
 // SELECTED (typing replaces it) and the figure/value skeletons leave the
 // caret INSIDE the brackets.
-function applySpan(area, opts) {
-  const { start, end } = selectionIn(area);
-  // SPAN_SKELETON is `name := 0 | V`: the name sits at offset 1, four chars.
-  applyEdit(area, start, end, SPAN_SKELETON, start + 1, start + 5, opts);
-}
-
 function applyCalcFence(area, opts) {
   // Block insert: blank-line padded, and AFTER the enclosing fence when the
   // caret sits inside one (the §B fence rule) -- fences stay balanced.
@@ -624,7 +616,6 @@ function applyNavi(area, opts) {
 export const REFDES_OPS = {
   figure: applyFigure,
   calc: applyCalcFence,
-  span: applySpan,
   value: applyValue,
   navi: applyNavi,
 };
@@ -758,7 +749,6 @@ const REFDES_BUTTONS = [
   ['reference', '[[ID]]', 'Reference: pick an item and insert [[ID]]'],
   ['figure', '[[fig:]]', 'Figure reference [[fig:]]'],
   ['calc', 'calc', 'Calc fence skeleton (fill the name and expression)'],
-  ['span', ':=', 'Inline calc span skeleton (fill the name and result)'],
   ['value', '{{}}', 'Calc value {{name}}'],
   ['navi', 'Navi', 'Navi: insert a <!--navi: text--> marker'],
   ['image', 'Image', 'Open the images panel'],
@@ -823,7 +813,7 @@ const BUTTONS = [
 ];
 
 // The op -> icon map for the buttons that have a matching pixel icon (D13).
-// The rest (reference, figure, span, value, navi) keep their text label.
+// The rest (reference, figure, value, navi) keep their text label.
 const ICON_OPS = {
   bold: 'bold',
   italic: 'italic',

@@ -401,9 +401,9 @@ def test_source_lock_timestamp_and_unreferenced_values_do_not_change_hash(tmp_pa
 def test_item_without_source_has_no_source_values_in_its_hash_payload(tmp_path):
     """Hash-neutral: no source() line, no `source_values` key (and no image,
     so no `images` key either), so the current HASH_FORMAT hashes the item
-    exactly as it did before finding 26 landed. Format is 6 (the inline-span
-    bump, inline-calc.md §3); an image-free, source-free, span-free item's
-    payload is unchanged from format 3."""
+    exactly as it did before finding 26 landed. Format is 6 (inline calc was
+    later removed, so format 6 hashes like format 5); an image-free,
+    source-free item's payload is unchanged from format 3."""
     config = _setup(tmp_path, items={"a.md": _item(
         "DEC-001", "```calc\nx = 2 A\n```\n", cite="")})
     project = _project(config)
