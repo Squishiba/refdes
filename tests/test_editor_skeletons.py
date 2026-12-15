@@ -1,7 +1,7 @@
 """The refdes-row skeletons the format bar inserts (slice 2, design §H-4).
 
-The bar's inline-span and calc-fence skeletons are DECIDED to fail the build
-on purpose: "the author cannot forget to fill it in". That decision is only
+The bar's calc-fence skeleton is DECIDED to fail the build on purpose: "the
+author cannot forget to fill it in". That decision is only
 true while the inserted strings are the measured strings, so this file pins
 them from ONE place -- the constants exported by the real served
 ``formatbar.js`` -- and runs THOSE strings through the real loader/build, the
@@ -10,8 +10,6 @@ in the JS changes what the build messages below must say, and the pins move
 together; changing one alone fails.
 
 Measured messages (design §H-4, re-measured on this tree):
-- span `` `name := 0 | V` `` -> ``inline calc name := 0 | V: stored result
-  missing; write '= <quantity>'`` (ERROR at the item's source line),
 - fence ```` ```calc / name = expr | V / ``` ```` -> ``calc 'name': unknown
   name 'expr'`` (ERROR at the item's source line).
 Postures: build = ``loader.load_readonly`` (the oracle of
@@ -39,7 +37,6 @@ STATIC = os.path.join(
     "static",
 )
 
-SPAN_MESSAGE = "inline calc name := 0 | V: stored result missing; write '= <quantity>'"
 FENCE_MESSAGE = "calc 'name': unknown name 'expr'"
 
 SCHEMA = """\
@@ -110,7 +107,6 @@ def build_with_body(tmp_path, body: str):
 # ------------------------------------------------------- the pinned strings
 
 def test_the_skeleton_strings_are_the_measured_ones():
-    assert js_export("SPAN_SKELETON") == "`name := 0 | V`"
     assert js_export("FENCE_SKELETON") == "```calc\nname = expr | V\n```"
     assert js_export("FIGURE_SKELETON") == "[[fig:]]"
     assert js_export("VALUE_SKELETON") == "{{}}"
@@ -118,13 +114,6 @@ def test_the_skeleton_strings_are_the_measured_ones():
 
 
 # ---------------------------------------------------- the build messages
-
-def test_the_span_skeleton_is_the_measured_build_error(tmp_path):
-    _project, item, diags = build_with_body(tmp_path, js_export("SPAN_SKELETON") + "\n")
-    assert [d.message for d in diags] == [SPAN_MESSAGE], diags
-    assert diags[0].line == item.source_line
-    assert diags[0].file == "items/decs.yaml"
-
 
 def test_the_fence_skeleton_is_the_measured_build_error(tmp_path):
     _project, item, diags = build_with_body(
@@ -195,17 +184,6 @@ def save(client, root, text):
     )
 
 
-def test_the_span_skeleton_is_blocked_and_lands_nothing(served):
-    _app, client, root = served
-    before = snapshot_tree(root)
-    status, payload = save(client, root, js_export("SPAN_SKELETON") + "\n")
-    assert status == 422, payload
-    assert payload["kind"] == "invalid"
-    assert SPAN_MESSAGE in payload["message"]
-    assert any(d["message"] == SPAN_MESSAGE for d in payload["diagnostics"])
-    assert snapshot_tree(root) == before, "a blocked save touched the project"
-
-
 def test_the_fence_skeleton_is_blocked_and_lands_nothing(served):
     _app, client, root = served
     before = snapshot_tree(root)
@@ -230,25 +208,6 @@ def test_the_completed_span_saves(served):
 
 
 # ------------------------------------------------------ the panel row
-
-def test_the_span_skeleton_panel_row_has_no_result_slot(served):
-    # Design §H-4: the row renders as an error chip with the fix message;
-    # NO result_start/result_end keys -> no auto-fill, no Fill.
-    _app, client, root = served
-    before = snapshot_tree(root)
-    status, payload = client.api_post(
-        "/api/item/DEC-001/calc", {"text": js_export("SPAN_SKELETON") + "\n"}
-    )
-    assert status == 200, payload
-    assert len(payload["spans"]) == 1
-    row = payload["spans"][0]
-    assert row["name"] == "name := 0 | V"
-    assert row["status"] == "error"
-    assert row["computed"] == ""
-    assert row["message"] == SPAN_MESSAGE
-    assert "result_start" not in row and "result_end" not in row, row
-    assert snapshot_tree(root) == before, "a preview request wrote to the project"
-
 
 def test_the_fence_skeleton_is_panel_silent(served):
     # Fences are panel-silent: the save-time 422 owns fences (design §C).
