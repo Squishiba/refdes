@@ -482,7 +482,7 @@ and what the expression produces at each, labelling the one that does not
 undershoot the target:
 
 ```
-root search over 1 kΩ .. 1 MΩ; E96: 3.16 kΩ gives 3.332 V (prefer), 3.3 kΩ gives 3.224 V
+root search over 1 kΩ .. 1 MΩ; E96: 3.16 kΩ gives 3.332 V (prefer), 3.24 kΩ gives 3.269 V
 ```
 
 Those are presentation. The row's result stays the exact root, so a solved

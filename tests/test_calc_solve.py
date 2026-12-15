@@ -149,7 +149,7 @@ def test_the_near_suffix_adds_the_flanking_e96_values_and_the_prefer_label():
     warning = outcomes[0].warning
     assert warning.startswith("root search over 1 kΩ .. 1 MΩ; E96: ")
     assert "3.16 kΩ gives 3.332 V (prefer)" in warning
-    assert "3.3 kΩ gives 3.224 V" in warning
+    assert "3.24 kΩ gives 3.269 V" in warning
     # Presentation only: the row's value is the root, not a series value.
     assert env["Rbot"].nom.to("kohm").magnitude == pytest.approx(3.2, rel=1e-9)
 
@@ -180,9 +180,9 @@ def test_the_pair_of_a_root_that_lands_on_a_series_value_is_that_value_and_the_n
 
 
 def test_the_flanking_pair_normalises_into_the_series_and_rolls_the_decade():
-    assert calc_solve.flanking(calc_solve.E96, 3.2) == (3.16, 3.30)
+    assert calc_solve.flanking(calc_solve.E96, 3.2) == (3.16, 3.24)
     assert calc_solve.flanking(calc_solve.E24, 3.2) == (3.0, 3.3)
-    assert calc_solve.flanking(calc_solve.E96, 9.7) == (9.53, 10.0)
+    assert calc_solve.flanking(calc_solve.E96, 9.7) == (9.53, 9.76)
     assert calc_solve.flanking(calc_solve.E24, 1.0) == (1.0, 1.1)
 
 

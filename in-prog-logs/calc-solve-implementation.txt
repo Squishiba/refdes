@@ -18,9 +18,12 @@ Difficulties and decisions:
 - The design example uses `10 kohm/Rbot`. The lexer reads `kohm/Rbot` as a
   unit run, so the solver pre-splits unknown-containing non-unit runs on
   solve lines only. Real unit runs are left alone.
-- The design draft's E96 example lists `3.24 kohm`; that is not a standard E96
-  coefficient. The implementation uses published E24/E96 coefficient tables,
-  so the root 3.2 kohm reports the real pair 3.16 kohm and 3.30 kohm.
+- The E96 table as first committed was the 48-value E48 series (and listed
+  3.30, an E24 value, as an E96 neighbor of 3.2 kohm) — a confident
+  mis-remembering of the coefficient table, the exact failure AGENTS.md
+  warns about. Fixed by integrating against the published 96-coefficient
+  E96 list; the design draft's `3.16 kohm` / `3.24 kohm` pair for the
+  3.2 kohm root is correct and the tests now assert it.
 - E-series text is presentation only: stored value remains the exact root.
 
 Verification:
