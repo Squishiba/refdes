@@ -1,0 +1,38 @@
+Task: live calc "refactor" regression — rows exist (summary counts them)
+but are invisible in any body taller than the visible textarea.
+
+Diagnosis (repro in .scratch/livecalc-probe, headless Chromium via CDP,
+probes lc-probe*.mjs):
+- Backend fine: POST /api/item/CMP-001/calc returns rows for a draft.
+- Short bodies fine: the whole column renders (all harness/e2e bodies are
+  short — that's why CI stayed green).
+- Long body (fence on lines 202+, taScrollTop 10698): all 4 rows present,
+  tops at y = -10209..-10137, i.e. desired tops collapsed to ~0 and the
+  scrollSync translateY(-scrollTop) parked them at the document top,
+  10,688 px above the visible column.
+- Cause: live-calc.js recompute() built the measuring mirror from ONLY the
+  row lines. A marker's offset in the mirror equals its offset in the
+  textarea only when the mirror carries the same lines (and wrapping)
+  above it. With fenced lines only, every top collapsed to the document
+  top. The node harness presets marker rects via __rowRects keyed by
+  dataset.calcRow, so it fed absolute tops directly and never saw the
+  collapse.
+
+Fix (src/refdes/serve/static/live-calc.js): mirror EVERY line of the text
+up to the last row's line (unmarked markers for plain lines, marked for
+row lines), so marker offsets are true document offsets.
+
+Test: tests/test_editor_live_calc_column.py gains a "deepFence" block —
+fence on lines 7-8 of a 10-line body must produce a 9-line mirror with
+markers only on lines 7-8. Verified red on the old code (AssertionError
+at the lineCount assert) and green on the fix.
+
+Verification:
+- pytest tests/test_editor_live_calc_column.py tests/test_editor_live_calc.py
+  tests/test_serve_live_calc_e2e.py: 8 passed.
+- Headless repro after fix (serve from this worktree): rows at viewport
+  y 627-699 inside the visible column 479-759 with scrollTop 10698;
+  rowVisible true x4.
+- Browser probes are .scratch/lc-probe*.mjs; server .scratch/livecalc-probe.
+
+Finished: yes. Not pushed.
