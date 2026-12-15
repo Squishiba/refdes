@@ -1,0 +1,37 @@
+Task: make the item body box (markdown textarea + live calc column)
+resizable in height. It was fixed (cols min-height 280, textarea
+resize: none), which made editing long logs painful.
+
+Design: mirror the existing width-divider pattern (live-calc.js already
+owns divider + dragState + localStorage pref). New node: a 7px grip
+under the box (role separator, aria-orientation horizontal, ns-resize),
+created by the live calc controller and mounted by item.js after the
+cols row. Drag sets the box's inline height, clamped 320-4000 px,
+persisted in localStorage ('refdes.live-calc.box-height') on pointerup
+and restored in bindLayout (reload / item switch keep the author's
+height). The box's ResizeObserver (already watching box for the width
+divider) re-measures the rows on every height change; no extra rAF
+plumbing.
+
+Gotchas hit:
+- endHeightDrag first read the height AFTER nulling heightDrag ->
+  fixed by reading before null.
+- The textarea kept its intrinsic 280px inside a taller box: the cols
+  row had no flex-grow, so the box's extra height was dead space.
+  Found by a real-mouse CDP drag probe, not by the node harness
+  (rects are stubbed). Fix: .body-box-cols { flex: 1 }.
+- The browser probe needed: /edit/ (not /preview/), token from
+  --token-file, hash-route #/items/<id> navigation, scrollIntoView
+  (the grip sat below the 437px viewport), and Network.setCacheDisabled
+  so the CSS fix was picked up.
+
+Verified: node harness drag/clamp/persist/restore asserts (new blocks in
+tests/test_editor_live_calc_column.py, red->green), real mouse drag in
+Chromium (box 446->570, textarea 528, stored + restored on reload),
+rows render, full suite 6557 passed / 2 skipped.
+
+Docs: docs/browser-editor.md column paragraph extended with the grip.
+Changelog: changelog.d/resizable-body-box.added.md.
+
+Finished: yes. Branch feat/resizable-body-box, PR to main; release not
+cut (awaiting owner).
