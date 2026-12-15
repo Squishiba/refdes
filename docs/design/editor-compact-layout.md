@@ -134,7 +134,7 @@ Coverage · Preview, and it opens on Links.
 - **Incoming:** a read-only list of `verb  ID  title` rows. The ids are
   clickable.
 
-### D10. Live calc results in a column beside the body (Calcpad-style)
+### D10. Live calc results in a column beside the body (live calc style)
 The body becomes a box with a header strip: "markdown" on the left and
 "Live calc" (calculator icon plus a summary such as **4 results · 1 stale**)
 on the right. Under the strip, the text sits on the left and a results column

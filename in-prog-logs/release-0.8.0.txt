@@ -1,0 +1,23 @@
+Task: ship 0.8.0 — calc-block solving ("rearrange and solve for this"),
+plus the Calcpad naming strip, from feat/calc-solve.
+
+Content of the release:
+- `NAME = ? <expr> = <target> over <lo> .. <hi>` solve lines (numeric
+  bisection, strict source order, `…`/`..` range alias, optional
+  `near E24`/`near E96` presentation). Solver in src/refdes/calc_solve.py.
+- docs/design/calc-solve.md (new page), docs/math.md "Solving for an
+  unknown", docs/index.md nav, supersede pointer in inline-calc-later.md.
+- The third-party "Calcpad" name stripped from src, tests, and design
+  docs (historical CHANGELOG entries and the one calcpad.eu citation in
+  inline-calc.md kept on purpose).
+
+Flow: worktree .scratch/release-0.8.0 off origin/main (c47eb8b5, v0.7.3),
+merge feat/calc-solve (one conflict in
+tests/test_editor_live_calc_column.py: kept both the 0.7.3 deepFence
+regression block and the Calcpad->live calc renames), then
+`release.py cli 0.8.0` (full suite green, version bump, folded the
+calc-solve fragment, wheel+sdist built, twine check). Committed "Release
+0.8.0" (including the fragment deletion), pushed, PR, squash-merged to
+main, tagged v0.8.0, uploaded to PyPI.
+
+Finished: yes.

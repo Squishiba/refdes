@@ -1,0 +1,116 @@
+Task: document the new "solve for an unknown" calc feature (design doc + user
+docs). Docs-only branch docs/calc-solve-design; the code is on feat/calc-solve
+and is NOT in this tree. No src/ or tests/ edits.
+
+## Files changed
+
+- docs/design/calc-solve.md  (new) — design record: status header, motivation,
+  the agreed decisions with rationale, grammar, semantics, diagnostics,
+  E-series, hash/link impact, non-goals, open questions, implementation-status
+  paragraph naming both branches.
+- docs/math.md — the "No solving for unknowns. Forward evaluation only.
+  Symbolic solve is planned." bullet in Known limitations is replaced with the
+  shipped-feature bullet ("Solving is numeric, not symbolic", pointing at the
+  new section); new user section "Solving for an unknown" (syntax, the divider
+  worked example, the `..`/`…` alias, `near E96`, diagnostics) inserted between
+  "Project equations" and "Errors you will see"; the intro sentence now lists
+  "one-unknown solve lines" among the language's forms.
+- docs/index.md — Math guide row now says "… unit assertions, solving for an
+  unknown".
+- docs/design/inline-calc-later.md — one-line "Superseded by calc-solve.md"
+  pointer at the head of "One-unknown solving and E-series", as the task asked.
+  The rest of that section is left as the draft record.
+
+## Verified against the files read (file:line)
+
+- Range symbol `…` / ASCII `..` decided 2026-10-17, and the divider numbers:
+  docs/design/inline-calc-later.md:62-79 (decision), :81-88 (E96 flanks
+  3.16 -> 3.332 V, 3.24 -> 3.269 V; E24 3.30 -> 3.224 V; the "does not
+  undershoot" tie break; "Symbolic solve was never proposed"). Recomputed the
+  four numbers with python from 0.8*(1+10/R): 3.3316 / 3.3000 / 3.2691 /
+  3.2242 -- the doc's roundings are right.
+- Q9-Q10 (explicit bracket required, range symbol) and Q14 (strict source
+  order): docs/design/inline-calc-later.md:155, :158.
+- Forward evaluation / strict order today: docs/math.md:30
+  ("Variables are visible to later lines in the same item"); the evaluator
+  threads one env line-by-line in src/refdes/calc.py:1397 (evaluate_block).
+- Tolerance intervals print with `…`: docs/math.md:436 ("12 V  11.4 V … 12.6 V").
+- ASCII alias pattern for a typographic symbol: `TOLERANCE_SPLIT` at
+  src/refdes/calc.py:728 (`±` | `+/-`). (inline-calc-later.md:70 cites
+  calc.py:689 for this; that line number has drifted -- 728 is current.)
+- Live calc column route: `POST /api/item/<ref>/calc` at
+  src/refdes/serve/api.py:846 (route match at api.py:64).
+- Hash impact, per docs/design/named-calc-blocks.md §6 (the doc's "(D)"
+  section): line text is body text and body is hashed (invalidate) -- §6.1,
+  :490-498; calc_hash hashes the block's captured contents -- §6.1 :505-512
+  with calc_hash_for at src/refdes/build.py:2401; reference hash record is
+  `[target token, name, value_signature]` -- §6.1 :499-504; calc names are not
+  keys -- §6.2 :516-520. No HASH_FORMAT bump is claimed; §6.1 :479-488 records
+  the current format as 6.
+- Inline calc removed in 0.7.2 (the "inline `:=` spans" non-goal):
+  CHANGELOG.md:14-19 (Breaking).
+- E-series: no E24/E96 code exists in src/ (grep over src/refdes/*.py returns
+  nothing), so all E-series prose is written as spec/presentation, never as a
+  claim about this tree.
+
+## Deliberate deviation: docs/index.md nav
+
+The task said to inspect how design pages are listed first. They are not:
+docs/index.md's Guides/Reference tables list user pages only, and no page in
+docs/ carries a list of docs/design/*.md -- design docs are linked from the
+user page that documents the feature (e.g. docs/math.md:285 "Design:
+[calc-sources](design/calc-sources.md)"). docs-site/refdes-project.yaml's nav
+lists top-level pages only (design pages fall in alphabetically, per its own
+comment at :15-16). So the nav change here is one added phrase on the Math row
+(the map's own unit), and the new design page is linked from docs/math.md's new
+section, which is the repo's convention for reaching a design record. No new
+nav section was invented for a single design page.
+
+## The lint-baseline question (important, and the premise was wrong)
+
+The task brief predicted tests/test_crossplatform_lint.py would FAIL on this
+branch alone because calc-solve.md/math.md contain ```calc fences in the new
+solve syntax that the current parser cannot parse. That is not how this lint
+works, and it was verified three ways:
+
+1. Scope: rules_for() returns [] for any non-.py path
+   (tests/test_crossplatform_lint.py:648-657) and iter_scanned_files globs
+   "*.py" (:673-679). docs/*.md are not scanned at all.
+2. The rules are Python-AST hygiene rules R1-R5 (tests/test_crossplatform_lint.py:93-97)
+   -- nothing to do with calc syntax.
+3. Ran it: `PYTHONPATH=<worktree>/src python3 -m pytest -q
+   tests/test_docs_anchors.py tests/test_crossplatform_lint.py` -> 28 passed
+   on this branch with the fences in place. The whole suite was run once on
+   this branch too (`-n 4 --dist worksteal`): 6519 passed, 2 skipped, with the
+   new fences present. docs/math.md's pre-existing calc fences (e.g. :104,
+   :214, :355) already use forms the parser checks nowhere, which is
+   consistent.
+
+Per the brief, tests/crossplatform_lint_baseline_update.py was run anyway
+after noting all of the above. It rewrote
+tests/crossplatform_lint_baseline.json byte-identically (`git status` shows
+the baseline unmodified; only the four docs files are dirty), which confirms
+the scan is docs-independent. Nothing from it is committed. At integration the
+merged tree does not need a baseline update for these fences; it needs the
+normal suite run (python -m pytest -q -n 4 --dist worksteal) on the merged
+tree. If a merged tree shows a ratchet diff, it comes from the feat branch's
+.py changes, not from these docs.
+
+## Not verified (said in the docs, not asserted)
+
+- All runtime behavior of the solve feature: parse acceptance, the root's
+  digits, diagnostic wording, the rendered/live-column presentation of the
+  series note. The docs describe the agreed spec; calc-solve.md's status
+  header says plainly that this tree has none of the code, and every
+  behavior claim in it is written as spec.
+- Diagnostic message wordings in docs/math.md are descriptive, not copied
+  from any code (there is no code to copy from on this branch).
+- No changelog.d fragment: the feature does not exist in this tree, and a
+  fragment would claim a shipped change. Suggest one on the feat/calc-solve
+  side (or at integration) where the code lands.
+
+## Status
+
+Finished: all four deliverables written and committed on
+docs/calc-solve-design. Not pushed, not merged. The fences to check at
+integration are listed in the final report.

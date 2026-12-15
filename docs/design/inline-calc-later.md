@@ -54,6 +54,22 @@ undo. The preview pane remains the optional "as published" view (owner D2).
 
 ## One-unknown solving and E-series
 
+> **Superseded by [calc-solve.md](calc-solve.md)** — one-unknown solving shipped
+> as a ```` ```calc ```` *line*, and that page carries the grammar, semantics and
+> decisions. This section stays as the record of the draft, including the
+> 2026-10-17 range-symbol decision it made, which that page carries forward.
+
+**Status: implemented** — as calc *lines*, not spans (the span feature was
+removed): `NAME = ? expr = target over lo .. hi` with the optional
+`near E24`/`near E96` suffix, parsed in `calc.evaluate_block` and searched by
+the pure-Python bisection in `src/refdes/calc_solve.py`. Documented in
+`docs/math.md`, "Solving for an unknown"; the root is an ordinary calc row, and
+the E-series pair is a presentation-only diagnostic, as decided below. Strict
+source order and the required explicit bracket both landed as the default
+recorded here. What is *not* implemented is the `refdes inline-calc fill`
+writing path above: the root is evaluated, never written into the source as a
+stored result.
+
 A candidate solve span was
 `` `Rbot := ? where 0.8 V * (1 + 10 kohm/Rbot) = 3.3 V from 1 kohm to 1 Mohm` ``.
 The unknown is the assigned name; explicit bounds give a one-dimensional root

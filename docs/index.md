@@ -24,7 +24,7 @@ build time.
 | [Generated blocks](blocks.md) | `{{index}}`, `{{cascade}}`, `{{compare}}`, `{{tree}}` and `{{calcblock}}` on narrative pages, and the parameters-not-expressions non-goal |
 | [IDs](ids.md) | Allocation, prefixes, why numbers are never reused |
 | [Links and traceability](links.md) | Link types, back-links, cross-references, hover previews |
-| [Math](math.md) | Calc blocks, units, tolerances, brackets, unit assertions |
+| [Math](math.md) | Calc blocks, units, tolerances, brackets, unit assertions, solving for an unknown |
 | [Checks](checks.md) | Limits, worst-case evaluation, failing the build |
 | [The design log](design-log.md) | Append-only entries, amendments, sealing |
 | [Coverage](coverage.md) | Open → addressed → claimed → satisfied → verified |
