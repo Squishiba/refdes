@@ -1,0 +1,36 @@
+Task: design doc for sequential display ids on follow-on log entries (owner
+Jared, 2026-12: id-less continuations are wrong; keys stay the identity).
+Design only, no implementation. Branch docs/log-entry-ids in the
+.scratch/design-log-ids worktree.
+
+What I read (main checkout, at main): docs/design/living-notes.md (capture
+moment, §2's id-less rows at :178 and :208-209), docs/design/threads.md §2 (the
+"permanently id-less" rule being superseded), docs/design/keys.md §2/§8,
+src/refdes/ids.py, keys.py, loader.py, parse.py (load_items' follows/id rule),
+links.py (composite_for, plan_follows_anchor), history.py (event keying,
+semantic digest), model.py, seal.py, cli.py (load/write notice, cmd_ls,
+cmd_thread), serve/edit.py (continue_thread), serve/server.py (pane save gate),
+serve/filters.py, plus the tests that pin id-less entries.
+
+Verified by running (probe project left in .scratch/probe-ids, hardware@3): an
+id-less continuation prints a blank ID column in `refdes ls`, labels the thread
+`LOG-001 -> bk8059gzh97`, is announced by key in the capture line, is `""` in
+`index`'s items[].id, creates no `.refdes/ids.yaml`, and draws zero
+diagnostics; `refdes id` says "no items are missing an id" while one exists.
+
+Design decisions taken: mint in a new writable-load step between key minting
+and link expansion (so a minted tip can be named by a full ID@key composite);
+prefix/number from the same high-water `refdes id` uses; the first writable
+load is also the migration (the load cannot distinguish new from old), with the
+"yell, don't rewrite" posture carried by the announcement, the ledger, and
+--no-write inertness; the editor's continue path keeps its existing mint and
+gains a tip mint, closing F16-2.
+
+Difficulty: the two migration policies (load-time mint vs mint-on-continuation)
+collapse into one mechanism, because the candidate predicate is identical for a
+new and a years-old id-less entry. Resolved by arguing the invariant has to be
+enforceable at load, and pointing at --no-write as the tested inert escape.
+
+Status: finished. docs/design/log-entry-ids.md written (status header,
+allocation point, keys-vs-ids, migration, surfaces, 5-phase checklist, 3 open
+questions for the owner).
