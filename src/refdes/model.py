@@ -964,6 +964,7 @@ class LoadWrites:
         return bool(
             self.minted_keys
             or self.minted_navi_keys
+            or self.rewritten_targets
             or self.rewritten_images
         )
 
@@ -990,7 +991,7 @@ class SplitTriggers:
     number_range: int | None = None
     markers: bool = False
 
-    def merge(self, over: "SplitTriggers") -> "SplitTriggers":
+    def merge(self, over: SplitTriggers) -> SplitTriggers:
         """`self` with every key `over` sets replacing it -- the per-file
         override over the per-type default (§2's precedence), key by key."""
         kwargs = {}

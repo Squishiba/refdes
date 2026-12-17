@@ -292,3 +292,501 @@ def check_manifests(project: Project) -> None:
                     file=logical_rel,
                     line=1,
                 )
+
+
+# ------------------------------------------------------------------ phase 2
+#
+# The writer (§3, §5). Everything is computed in memory and verified
+# before anything is written: the plan picks cut points only between
+# entry blocks, the builder emits chunk blobs whose strip-and-concat is
+# the original bytes exactly, and the merge reverses that arithmetic
+# against the recorded `split_of` digest. Entry text is copied, never
+# re-serialized (§4), so ids, keys, and sealed content hashes travel
+# with the bytes.
+
+
+class SplitError(Exception):
+    """A refused split/merge; the message is the whole refusal."""
+
+
+@dataclass
+class EntrySpan:
+    """One entry's location in a file's lines: [line, end) with the id and
+    date the triggers count, and `force` set when a manual split marker
+    sits directly above it (§2 markers)."""
+
+    line: int
+    end: int
+    item_id: str = ""
+    date: object = None
+    force: bool = False
+
+
+@dataclass
+class SplitPlan:
+    spans: list[EntrySpan]
+    cuts: list[int]  # entry indices that open chunks 2..N
+    head_lines: int
+    manifest_lines: int
+    preamble_lines: int
+
+
+@dataclass
+class ChunkBlob:
+    rel: str
+    part: int
+    text: str
+    manifest_bytes: int
+    preamble_bytes: int
+    first_id: str
+    last_id: str
+    lines: int
+
+
+def _is_yaml(rel: str) -> bool:
+    return rel.endswith((".yaml", ".yml"))
+
+
+def _entry_date(project: Project, raw: object):
+    if not raw:
+        return None
+    try:
+        return dates_mod.parse_date(raw, project.date_format)
+    except (ValueError, TypeError):
+        return None  # malformed dates are the build's to report
+
+
+def _md_head_block(parsed: dict) -> bool:
+    keys = {k for k in parsed if k != "__line__"}
+    return keys in ({"defaults"}, {"section"})
+
+
+def entry_spans_md(
+    project: Project, st: textio.SourceText, markers_on: bool
+) -> list[EntrySpan]:
+    """Entry spans of a .md file: every front-matter block that builds an
+    item (a head manifest, `defaults:`, `section:`, and honored
+    `split: true` markers are not entries). An entry's region runs to the
+    next block's opening fence -- so a marker line travels with the chunk
+    above it -- and the last entry's region runs to EOF."""
+    from .parse import (
+        md_front_matter_blocks,
+        split_manifest_block,
+        split_marker_block,
+    )
+
+    lines = st.lines
+    blocks, _errs, _dup, _warn = md_front_matter_blocks(lines)
+    n = len(lines)
+    entries: list[EntrySpan] = []
+    force = False
+    for index, (open_i, _close_i, parsed) in enumerate(blocks):
+        if index == 0 and split_manifest_block(parsed) is not None:
+            continue
+        if split_marker_block(parsed):
+            if markers_on:
+                force = True
+            continue
+        if _md_head_block(parsed):
+            force = False
+            continue
+        end = blocks[index + 1][0] if index + 1 < len(blocks) else n
+        raw_id = parsed.get("id")
+        entries.append(
+            EntrySpan(
+                line=open_i,
+                end=end,
+                item_id=str(raw_id) if raw_id is not None else "",
+                date=_entry_date(project, parsed.get("date")),
+                force=force,
+            )
+        )
+        force = False
+    return entries
+
+
+def entry_spans_yaml(
+    project: Project, items: list[Item], lines: list[str], markers_on: bool
+) -> list[EntrySpan]:
+    """Entry spans of a .yaml list file: every item's entry block, from its
+    `- id:` line to the next entry's (an entry carries its trailing
+    comments with it). With markers on, a `- split: true` line forces a
+    break on the entry below it (§2)."""
+    nlines = len(lines)
+    ordered = sorted(items, key=lambda it: it.source_line or 0)
+    spans: list[EntrySpan] = []
+    for i, item in enumerate(ordered):
+        start = max((item.source_line or 1) - 1, 0)
+        end = (
+            max((ordered[i + 1].source_line or 1) - 1, 0)
+            if i + 1 < len(ordered)
+            else nlines
+        )
+        spans.append(
+            EntrySpan(
+                line=start,
+                end=end,
+                item_id=item.id,
+                date=_entry_date(project, item.fields.get("date")),
+            )
+        )
+    if markers_on:
+        for index, line in enumerate(lines):
+            if line.strip() == "- split: true":
+                for span in spans:
+                    if span.line > index:
+                        span.force = True
+                        break
+    return spans
+
+
+def _prospective_breach(
+    triggers: SplitTriggers, entries: list[EntrySpan], lines: int
+) -> bool:
+    """Does this prospective chunk (entries, line count) exceed a trigger?
+    -- the planning twin of `_trigger_breaches`."""
+    if triggers.max_lines is not None and lines > triggers.max_lines:
+        return True
+    if triggers.max_entries is not None and len(entries) > triggers.max_entries:
+        return True
+    if triggers.date_span is not None:
+        days = dates_mod.parse_span(triggers.date_span)
+        dates = [e.date for e in entries if e.date is not None]
+        if (
+            days is not None
+            and len(dates) > 1
+            and (max(dates) - min(dates)).days > days
+        ):
+            return True
+    if triggers.number_range is not None:
+        by_prefix: dict[str, list[int]] = {}
+        for entry in entries:
+            split = ids_mod.split_id(entry.item_id) if entry.item_id else None
+            if split is not None:
+                by_prefix.setdefault(split[0], []).append(split[1])
+        for numbers in by_prefix.values():
+            if max(numbers) - min(numbers) + 1 > triggers.number_range:
+                return True
+    return False
+
+
+def plan_cuts(
+    triggers: SplitTriggers,
+    spans: list[EntrySpan],
+    *,
+    head_lines: int,
+    manifest_lines: int,
+    preamble_lines: int,
+) -> list[int]:
+    """Entry indices that open chunks 2..N, greedy per the trigger union
+    (§2: any trigger exceeded plans a break; the flags are a union too).
+    `head_lines` is what chunk 1 carries before its first entry,
+    `manifest_lines` the manifest region every chunk file gains,
+    `preamble_lines` the copied head every list-file chunk 2..N carries.
+    A forced entry (a manual marker directly above it) always cuts; an
+    entry that exceeds a trigger on its own keeps its chunk -- check
+    names it, §2's enforcement is report + command."""
+    cuts: list[int] = []
+    cur: list[EntrySpan] = []
+    cur_lines = 0
+    first = True
+    for index, span in enumerate(spans):
+        if cur:
+            lines = (
+                cur_lines
+                + (span.end - span.line)
+                + manifest_lines
+                + (head_lines if first else preamble_lines)
+            )
+            if span.force or _prospective_breach(triggers, cur + [span], lines):
+                cuts.append(index)
+                cur = []
+                cur_lines = 0
+                first = False
+        cur.append(span)
+        cur_lines += span.end - span.line
+    return cuts
+
+
+def _manifest_text(
+    base: str,
+    part: int,
+    of: int,
+    digest: str,
+    is_yaml: bool,
+    ending: str,
+    preamble_bytes: int | None,
+) -> str:
+    """The manifest region, self-measured: `manifest:` records the byte
+    length of the region itself (§5). Build, measure, rebuild while the
+    digit count moves; it settles in one pass."""
+
+    def render(manifest_len: int) -> str:
+        fields = [
+            f"file: {base}",
+            f"part: {part}",
+            f"of: {of}",
+            f"split_of: {digest}",
+            f"manifest: {manifest_len}",
+        ]
+        if preamble_bytes is not None:
+            fields.append(f"preamble: {preamble_bytes}")
+        line = ", ".join(fields)
+        if is_yaml:
+            return f"# refdes-split: {{{line}}}{ending}"
+        return f"---{ending}split: {{{line}}}{ending}---{ending}"
+
+    text = render(0)
+    for _ in range(4):
+        measured = len(text.encode("utf-8"))
+        rebuilt = render(measured)
+        if rebuilt == text:
+            break
+        text = rebuilt
+    return text
+
+
+def plan_split(
+    project: Project,
+    logical_rel: str,
+    text: str,
+    triggers: SplitTriggers,
+    markers_on: bool,
+    yaml_items: list[Item] | None = None,
+) -> SplitPlan | None:
+    """Locate the entries and choose the cut points. `yaml_items` are the
+    parsed items of this file (list files need them for entry lines); a
+    .md file scans its own blocks."""
+    st = textio.SourceText(text)
+    is_yaml = _is_yaml(logical_rel)
+    if is_yaml:
+        if yaml_items is None:
+            raise ValueError("plan_split needs the parsed items of a list file")
+        spans = entry_spans_yaml(project, yaml_items, st.lines, markers_on)
+    else:
+        spans = entry_spans_md(project, st, markers_on)
+    if not spans:
+        return None
+    head_lines = spans[0].line
+    manifest_lines = 1 if is_yaml else 3
+    preamble_lines = head_lines if is_yaml else 0
+    cuts = plan_cuts(
+        triggers,
+        spans,
+        head_lines=head_lines,
+        manifest_lines=manifest_lines,
+        preamble_lines=preamble_lines,
+    )
+    return SplitPlan(
+        spans=spans,
+        cuts=cuts,
+        head_lines=head_lines,
+        manifest_lines=manifest_lines,
+        preamble_lines=preamble_lines,
+    )
+
+
+def build_chunks(
+    logical_rel: str,
+    original_text: str,
+    plan: SplitPlan,
+    digest: str,
+) -> list[ChunkBlob]:
+    """The chunk blobs in part order, chunk 1 first. Chunk 1 is the
+    original text with the manifest inserted at its head -- every
+    original byte below it untouched (§1). Chunks 2..N open with the
+    manifest; list-file chunks 2..N also carry a verbatim copy of chunk
+    1's preamble (§1). Cut points are entry-block starts; entry text is
+    copied, never re-serialized (§4)."""
+    pieces = original_text.splitlines(keepends=True)
+    nlines = len(pieces)
+    starts = [plan.spans[cut].line for cut in plan.cuts]
+    bounds: list[tuple[int, int]] = []
+    prev = 0
+    for start in starts:
+        bounds.append((prev, start))
+        prev = start
+    bounds.append((prev, nlines))
+    count = len(bounds)
+    is_yaml = _is_yaml(logical_rel)
+    base = posixpath.basename(logical_rel)
+    st = textio.SourceText(original_text)
+    head = "".join(pieces[: plan.spans[0].line])
+    head_bytes = len(head.encode("utf-8"))
+
+    out: list[ChunkBlob] = []
+    for k, (start_line, end_line) in enumerate(bounds, start=1):
+        region = "".join(pieces[start_line:end_line])
+        part_spans = [s for s in plan.spans if start_line <= s.line < end_line]
+        ending = st.ending_at(max(start_line, 0))
+        manifest = _manifest_text(
+            base,
+            k,
+            count,
+            digest,
+            is_yaml,
+            ending,
+            head_bytes if (is_yaml and k > 1) else None,
+        )
+        blob_text = manifest + (head if (is_yaml and k > 1) else "") + region
+        out.append(
+            ChunkBlob(
+                rel=chunk_path_for(logical_rel, k),
+                part=k,
+                text=blob_text,
+                manifest_bytes=len(manifest.encode("utf-8")),
+                preamble_bytes=head_bytes if (is_yaml and k > 1) else 0,
+                first_id=part_spans[0].item_id if part_spans else "",
+                last_id=part_spans[-1].item_id if part_spans else "",
+                lines=len(textio.SourceText(blob_text)),
+            )
+        )
+    return out
+
+
+def strip_blob(blob: ChunkBlob) -> bytes:
+    """A chunk's bytes minus the regions the tool inserted (§5's byte
+    arithmetic)."""
+    return blob.text.encode("utf-8")[blob.manifest_bytes + blob.preamble_bytes :]
+
+
+def _strip_head(data: bytes, manifest_bytes: int, preamble_bytes: int, rel: str) -> bytes:
+    span = manifest_bytes + preamble_bytes
+    if span > len(data):
+        raise SplitError(
+            f"{rel} is shorter than the regions its manifest says the "
+            f"tool inserted ({span} bytes) -- the file no longer matches "
+            "its manifest"
+        )
+    marker = b"# refdes-split:" if _is_yaml(rel) else b"---"
+    if not data[:manifest_bytes].startswith(marker):
+        raise SplitError(
+            f"{rel} does not open with the region its manifest describes "
+            f"(expected {marker.decode()!r} at byte 0) -- the file no "
+            "longer matches its manifest"
+        )
+    return data[span:]
+
+
+def merge_chunks(project: Project, logical_rel: str) -> bytes:
+    """The merge: strip each chunk's recorded spans, concatenate in part
+    order, verify against the recorded `split_of:` -- all in memory,
+    before anything is written (§5). Every refusal is a SplitError naming
+    what disagrees: a hand-edited manifest lands here, never in a corrupt
+    merge."""
+    group = {
+        rel: chunk
+        for rel, chunk in project.split_chunks.items()
+        if logical_file_of(project, rel) == logical_rel
+    }
+    if not group:
+        raise SplitError(f"{logical_rel} is not a split file")
+    by_part: dict[int, tuple[str, SplitChunk]] = {}
+    for rel, chunk in group.items():
+        if chunk.part in by_part:
+            raise SplitError(
+                f"two chunks of {logical_rel} declare part {chunk.part} "
+                "-- the merge refuses to guess the order"
+            )
+        by_part[chunk.part] = (rel, chunk)
+    want = max(chunk.of for chunk in group.values())
+    missing = [
+        chunk_path_for(logical_rel, part)
+        for part in range(1, want + 1)
+        if part not in by_part
+    ]
+    if missing:
+        raise SplitError(
+            f"split of {logical_rel} claims {want} parts; "
+            f"{', '.join(missing)} missing -- 'refdes split --undo' "
+            "merges only the complete set"
+        )
+    digests = {chunk.split_of for chunk in group.values()}
+    if len(digests) > 1:
+        raise SplitError(
+            f"the chunks of {logical_rel} disagree on split_of -- restore "
+            "a manifest from version control; the merge will not guess "
+            "which is live"
+        )
+    digest = digests.pop()
+
+    rel1, chunk1 = by_part[1]
+    path1 = os.path.join(project.root, *rel1.split("/"))
+    if not os.path.isfile(path1):
+        raise SplitError(f"{rel1} (split part 1) is missing on disk")
+    with open(path1, "rb") as fh:
+        data1 = fh.read()
+    stripped1 = _strip_head(data1, chunk1.manifest, 0, rel1)
+
+    merged = bytearray(stripped1)
+    for part in range(2, want + 1):
+        rel, chunk = by_part[part]
+        path = os.path.join(project.root, *rel.split("/"))
+        if not os.path.isfile(path):
+            raise SplitError(f"{rel} (split part {part}) is missing on disk")
+        with open(path, "rb") as fh:
+            data = fh.read()
+        if chunk.preamble:
+            copied = data[chunk.manifest : chunk.manifest + chunk.preamble]
+            if copied != stripped1[: chunk.preamble]:
+                raise SplitError(
+                    f"{rel}'s preamble copy no longer matches chunk 1's "
+                    "head byte for byte -- the merge's arithmetic needs "
+                    "the verbatim copy §5 promises; restore it from "
+                    "version control"
+                )
+        merged += _strip_head(data, chunk.manifest, chunk.preamble, rel)
+
+    merged_bytes = bytes(merged)
+    if split_of_bytes(merged_bytes) != digest:
+        raise SplitError(
+            f"the merge of {logical_rel} does not reproduce the recorded "
+            f"split_of digest ({digest[:12]}...) -- the bytes the chunks "
+            "carry are not the bytes the split recorded; restore a chunk "
+            "from version control, finish the merge by hand, or re-split "
+            "from what remains"
+        )
+    return merged_bytes
+
+
+def item_fingerprint(item: Item) -> tuple:
+    """Everything reparse equality cares about (§3's verification, §4's
+    sealed-entry rule): type, fields, links, body -- the parts of
+    `build._hash_payload` that a verbatim byte move preserves (and it has
+    no file path, so chunks compare clean against the original). The body
+    is normalized exactly as the hash normalizes it (build.py:2394):
+    splitting a file hands its trailing newline to the last body of the
+    chunk it lands in, a whitespace difference the hash -- the thing §4
+    protects -- never sees."""
+    return (
+        item.type,
+        tuple(sorted((k, repr(v)) for k, v in item.fields.items())),
+        tuple(sorted((k, repr(v)) for k, v in item.links.items())),
+        re.sub(r"\s+", " ", item.body).strip(),
+    )
+
+
+def staged_project(project: Project, files: dict[str, str]) -> tuple[Project, str]:
+    """A throwaway project in a temp dir: the real config files and `files`
+    (rel -> text) as its only item sources, parse-loaded. The verify
+    ground for plan/apply (no build, no writes, no key minting); the
+    caller removes the returned temp dir."""
+    import shutil
+    import tempfile
+
+    from .parse import load_items
+    from .schema import PROJECT_SETTINGS_NAME, SCHEMA_NAME, load_project
+
+    tmp = tempfile.mkdtemp(prefix="refdes-split-")
+    for name in (PROJECT_SETTINGS_NAME, SCHEMA_NAME):
+        src = os.path.join(project.root, name)
+        if os.path.isfile(src):
+            shutil.copy2(src, os.path.join(tmp, name))
+    for rel, text in files.items():
+        dest = os.path.join(tmp, *rel.split("/"))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        with open(dest, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+    staged = load_project(config_path=os.path.join(tmp, PROJECT_SETTINGS_NAME))
+    load_items(staged)
+    return staged, tmp

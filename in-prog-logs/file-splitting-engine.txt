@@ -47,7 +47,22 @@ Notes / decisions:
 
 Phase 2 — split/merge writer + CLI
 ----------------------------------
-(in progress)
+DONE. split.py grew the engine (entry spans, plan_cuts, build_chunks,
+merge_chunks, item_fingerprint, staged_project) and cli.py got
+cmd_split/cmd_merge. Safety model per §3: verify everything in memory
+(arithmetic reproduces the original bytes; chunks reparse to the same
+item fingerprints and the same diagnostics) before writing; chunk files
+land before chunk 1; digest disagreement makes the merge refuse and
+touch nothing. tests/test_split_cli.py (14 tests) green; full suite
+green (6606 passed).
+
+Incident worth recording: the phase-1 commit silently deleted `or
+self.rewritten_targets` from LoadWrites.__bool__ (model.py) while
+inserting the split dataclasses — a whole-suite regression
+(test_load_time_writes) caught it in phase 2; restored, and phase-1's
+diff was audited line-by-line for other `-` lines (the rest were
+intentional). Lesson: after a big insertion via script, diff the commit
+for deletions before committing.
 
 Phase 1 status: DONE. tests/test_split_parse.py (35 tests) green;
 test_parse/markdown/equivalence, test_config_split, test_yaml_loaders,
