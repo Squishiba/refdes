@@ -43,3 +43,16 @@ load names fork tips by id. New test_threads capture test pins the
 announcement naming the minted id and zero "edited after captured"
 (§4 digest claim). Scoped run: threads+chains+history*(7 files)+no_write
 +lint+docs_anchors: 268 passed.
+
+Phase 3 landed: _continue_locked mints a keyed id-less tip's id in its own
+ledger window (shared marks so the continuation numbers above it), the
+`id:` line rides the SAME file payload as the appended block, flow-style
+tips get a new refusal (nothing written), keyless tips keep the old
+composite refusal, sealed tips were refused above the mint. Reserve-window
+OSError now restores the ledger snapshot when a tip id was reserved (new
+id's reserve alone keeps the old no-restore posture: atomic write, ledger
+intact). Capture announces the minted pair by ids. test_idless_tip_
+continue.py: refusal pin rewritten to mint+200+ledger pins, docstring
+records the supersession, pane-gate + id-bearing tests unchanged;
+test_continue_capture.py:428 rewritten the same. Scoped run: 5 continue
+files + 9 taskpane/preview files + lint + docs_anchors: 285 passed.

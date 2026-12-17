@@ -425,13 +425,12 @@ def test_a_keyless_tip_is_refused_and_captures_nothing(tmp_path):
     assert not os.path.isdir(os.path.join(str(tmp_path), ".refdes", "history"))
 
 
-def test_an_id_less_tip_is_refused_and_captures_nothing(tmp_path):
-    """Edge case (brief: id-less / keyed-only thread entries). The continue
-    operation names the tip with a DISPLAY-ID@key composite, which an id-less
-    tip cannot supply (links.composite_for returns None with no id), so it is
-    Refused -- no event, no announcement. (A keyed-only tip is addressed by key
-    for capture, living-notes.md:207, but the composite the save writes needs an
-    id; the refusal is the honest posture today, pinned here.)"""
+def test_an_id_less_tip_is_minted_one_inside_the_save(tmp_path):
+    """docs/design/log-entry-ids.md §2 retires the F16-2 refusal: a tip with a
+    key and no `id:` is minted its display id inside this same transaction.
+    The `id:` line rides into the file payload together with the appended
+    entry, BOTH ids reserve in the ledger window, and the capture announces
+    the pair by ids (the minted tip id, then the new entry's)."""
     _setup(tmp_path)
     tip_key = _load(tmp_path).item_by_id("LOG-SYS-002").key
     idless = (
@@ -445,10 +444,13 @@ def test_an_id_less_tip_is_refused_and_captures_nothing(tmp_path):
     _write(tmp_path, "items/log.yaml", idless)
 
     result = continue_thread(tmp_path, tip_key, [("T-rail", "done")], rev(tmp_path))
-    assert isinstance(result, Refused), result.message
-    assert "composite" in result.reason
-    assert result.announcements == ()  # today no attribute on Refused -> red
-    assert event_files(tmp_path) == []
+    assert isinstance(result, Applied), result
+    text = _read_bytes(tmp_path, "items/log.yaml").decode("utf-8")
+    assert f"  - id: LOG-SYS-002\n    key: {tip_key}\n" in text  # the tip is id'd
+    assert f"follows: [LOG-SYS-002@{tip_key}]" in text  # the composite is writable
+    assert "  - id: LOG-SYS-003\n" in text  # the continuation numbers above it
+    assert result.announcements == ("captured LOG-SYS-002: LOG-SYS-003 now follows it",)
+    assert len(event_files(tmp_path)) == 1
 
 
 def test_two_saves_in_a_row_add_a_second_event_leaving_the_first_untouched(tmp_path):
