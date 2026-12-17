@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import difflib
 import os
+import posixpath
 import re
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -630,6 +631,144 @@ def _only_key(mapping: dict[str, Any], key: str) -> bool:
     -- the same shape test that already distinguished a `defaults:`-only
     block from an item, generalized so `section:` markers use it too."""
     return {k for k in mapping if k != "__line__"} == {key}
+
+
+# The `split:` manifest block (docs/design/file-splitting.md §1): the tool's
+# own addition to every chunk of a split file, in the single-key marker-block
+# pattern `_only_key` already owns (precedents `defaults:` and `section:`).
+# `file:` names the chunk-1 basename (the logical identity), `part:` is the
+# authoritative order, `of:` the warn-only cross-check, `split_of:` the
+# sha256 of the pre-split bytes. `manifest:`/`preamble:` record the byte
+# lengths of every region the tool inserted at the chunk head -- the merge
+# is byte arithmetic over these spans (§5).
+SPLIT_MANIFEST_REQUIRED = ("file", "part", "of", "split_of")
+SPLIT_MANIFEST_KEYS = frozenset(
+    {*SPLIT_MANIFEST_REQUIRED, "manifest", "preamble"}
+)
+# The list-file spelling of the same manifest (§1): a comment line, because
+# YAML comments are invisible to the structural list loader.
+SPLIT_COMMENT_RE = re.compile(r"^# refdes-split:\s*(\{.*\})[ \t]*$")
+# A manifest block's `split_of:` must at least look like a sha256 hex: the
+# digest is what the merge verifies against, so a mangling is named at
+# parse time, not discovered by a refused merge.
+SPLIT_DIGEST_RE = re.compile(r"\A[0-9a-f]{64}\Z")
+
+
+def split_manifest_block(parsed: dict[str, Any]) -> dict[str, Any] | None:
+    """The facts of a Markdown front-matter mapping that is a `split:`
+    manifest block (single key `split:`, mapping value), else None.
+
+    Recognition is unconditional: a chunk file self-describes (§1), so the
+    manifest must be readable from the files themselves whatever the
+    project's `split:` settings say. Malformed facts are reported by
+    `_register_split_manifest`, not by falling through to item building --
+    a manifest is never an item.
+    """
+    if not _only_key(parsed, "split"):
+        return None
+    value = parsed.get("split")
+    if not isinstance(value, dict):
+        return None
+    return {k: v for k, v in value.items() if k != "__line__"}
+
+
+def split_marker_block(parsed: dict[str, Any]) -> bool:
+    """True for a block whose only key is `split: true` -- the manual split
+    marker (docs/design/file-splitting.md §7.4), the same single-key
+    marker-block mechanism as `section:`. Honored (skipped, not built) only
+    where `split.files.<path>.markers` is on; off by default so a prose
+    `---` rule stays literal (parse_markdown_file's own rule)."""
+    return _only_key(parsed, "split") and parsed.get("split") is True
+
+
+def split_manifest_comment(text: str) -> dict[str, Any] | None:
+    """The facts of a list file's `# refdes-split: {...}` tool-comment
+    manifest (§1) -- the first such line in the text, else None.
+
+    The structural YAML loader cannot see comments, so the list-file
+    manifest is recognized on the raw text; the merge strips it by the
+    recorded byte span, never by re-parsing (§5).
+    """
+    for line in text.split("\n"):
+        match = SPLIT_COMMENT_RE.match(line.strip())
+        if match is not None:
+            try:
+                facts = yaml_safe_load(match.group(1))
+            except yaml.YAMLError:
+                facts = None
+            if isinstance(facts, dict):
+                return {k: v for k, v in facts.items() if k != "__line__"}
+            # The line matched the manifest shape and its payload did not
+            # parse (or is not a mapping): name it as the mangling it is.
+            return {"__malformed__": True}
+    return None
+
+
+def _register_split_manifest(
+    project: Project, rel: str,     facts: dict[str, Any],
+) -> Any:
+    """Validate one recognized manifest's facts and register the chunk on
+    `project.split_chunks`; returns the SplitChunk, None when the manifest
+    is too malformed to name the group (each problem already reported)."""
+    from .model import SplitChunk
+
+    if facts.get("__malformed__"):
+        project.error(
+            "a `# refdes-split:` manifest comment is present but its "
+            "payload does not parse as a mapping -- the manifest is "
+            "written by 'refdes split'; restore it from version control "
+            "or re-split the file",
+            file=rel, line=1,
+        )
+        return None
+    problems: list[str] = []
+    for key in SPLIT_MANIFEST_REQUIRED:
+        if facts.get(key) is None:
+            problems.append(f"missing {key!r}")
+    for key in facts:
+        if key not in SPLIT_MANIFEST_KEYS:
+            problems.append(f"unknown key {key!r}")
+    file_name = facts.get("file")
+    if file_name is not None and not (isinstance(file_name, str) and file_name.strip()):
+        problems.append("'file' is not a file name")
+    part = facts.get("part")
+    of = facts.get("of")
+    for name, value in (("part", part), ("of", of)):
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
+            problems.append(f"{name!r} is not a positive whole number")
+    split_of = facts.get("split_of")
+    if split_of is not None and not (
+        isinstance(split_of, str) and SPLIT_DIGEST_RE.match(split_of)
+    ):
+        problems.append("'split_of' is not a sha256 hex digest")
+    spans = {}
+    for key in ("manifest", "preamble"):
+        value = facts.get(key, 0)
+        if value is None:
+            value = 0
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            problems.append(f"{key!r} is not a byte count")
+        else:
+            spans[key] = value
+    if problems:
+        project.error(
+            f"split: manifest is malformed: {', '.join(problems)} -- the "
+            "manifest is written by 'refdes split'; merge it back with "
+            f"'refdes split {rel} --undo' (by hand only if the tool "
+            "refuses the digest check)",
+            file=rel, line=1,
+        )
+        return None
+    chunk = SplitChunk(
+        file=str(file_name).strip(),
+        part=int(part),
+        of=int(of),
+        split_of=str(split_of),
+        manifest=spans["manifest"],
+        preamble=spans["preamble"],
+    )
+    project.split_chunks[rel] = chunk
+    return chunk
 
 
 # The two shapes a duplicate takes, and the one-line fix for each. A list file
@@ -1703,10 +1842,19 @@ def front_matter_defaults_block(blocks: list[tuple[int, int, dict]]) -> dict | N
     still inherits (nothing). None means "no block here", never "an empty
     one" -- the distinction `parse_markdown_file` needs to know that block
     zero was consumed rather than parsed as an item.
+
+    A recognized `split:` manifest block counts as block 0 for this rule
+    (docs/design/file-splitting.md §1): a split chunk's `defaults:` block
+    follows the manifest, so "first" means "first after any manifest".
     """
     if not blocks:
         return None
-    parsed = blocks[0][2]
+    index = 0
+    if split_manifest_block(blocks[0][2]) is not None:
+        index = 1
+        if len(blocks) < 2:
+            return None
+    parsed = blocks[index][2]
     if not _only_key(parsed, "defaults"):
         return None
     raw = parsed.get("defaults")
@@ -1771,18 +1919,36 @@ def parse_markdown_file(project: Project, path: str) -> list[Item]:
     if not blocks:
         return []
 
+    # A `split:` manifest block at the head of a chunk (§1) is consumed
+    # here -- it is the tool's own record, never an item. It counts as
+    # block 0 for the `defaults:`-must-be-first rule (see
+    # `front_matter_defaults_block`), so a chunk's defaults block follows it.
+    split_chunk = None
+    split_logical = rel
+    skip = 0
+    if blocks:
+        facts = split_manifest_block(blocks[0][2])
+        if facts is not None:
+            split_chunk = _register_split_manifest(project, rel, facts)
+            skip = 1
+            if split_chunk is not None:
+                split_logical = posixpath.join(
+                    posixpath.dirname(rel), split_chunk.file
+                )
     raw_defaults = front_matter_defaults_block(blocks)
     if raw_defaults is None:
         # No defaults block, or one that is not the first: block zero is an
         # item. `defaults_line` reads the raw parse for the bookkeeping key
         # the stripped mapping above no longer carries.
-        start = 0
+        start = skip
         defaults_line = None
         defaults = {}
     else:
-        start = 1
-        defaults_line = blocks[0][2]["defaults"].get("__line__")
+        start = skip + 1
+        defaults_block = blocks[skip][2]
+        defaults_line = defaults_block["defaults"].get("__line__")
         defaults = raw_defaults
+    markers_on = project.split.markers_enabled(split_logical)
     default_type = defaults.get("type")
 
     item_blocks = blocks[start:]
@@ -1810,6 +1976,10 @@ def parse_markdown_file(project: Project, path: str) -> list[Item]:
             # -- reporting "unknown field 'defaults'" on whatever type was
             # already active, then leaving every item after it wrongly typed
             # too, with nothing louder than that one warning to notice by.
+            # (A manifest block at the head is consumed above and never
+            # reaches this loop, so `blocks[0]` here is the defaults-rule's
+            # block 0 with the split manifest's "counts as block 0" rule
+            # already applied -- start skips the manifest when there is one.)
             project.error(
                 "'defaults:' only applies as the very first block in a file "
                 "-- a later one here doesn't take effect. Use "
@@ -1826,6 +1996,23 @@ def parse_markdown_file(project: Project, path: str) -> list[Item]:
                 section_line = line
             continue
 
+        if split_manifest_block(parsed) is not None:
+            # Same posture as a mid-file `defaults:` above: only blocks[0]
+            # is a manifest. A mid-chunk one is a hand-edited tool record.
+            project.error(
+                "a split: manifest block is only valid as the very first "
+                "block of a chunk -- a later one here is not read; merge "
+                "the split back and re-run 'refdes split' to repair it",
+                file=rel, line=line,
+            )
+            continue
+
+        if split_marker_block(parsed) and markers_on:
+            # Manual split marker (§7.4): a break point, not an item --
+            # honored only where split.files.<path>.markers is on, so a
+            # prose `---` rule stays literal everywhere else.
+            continue
+
         body = "\n".join(lines[close_i + 1 : body_end])
         body_line = close_i + 2
         own_keys = {k for k in parsed if k != "__line__"}
@@ -1839,6 +2026,9 @@ def parse_markdown_file(project: Project, path: str) -> list[Item]:
             inherited=inherited, defaults_line=defaults_line, body_line=body_line,
         )
         if item:
+            if split_chunk is not None:
+                item.logical_file = split_logical
+                item.split_part = split_chunk.part
             out.append(item)
     _warn_dead_defaults_status(project, defaults, out, rel, defaults_line)
     return out
@@ -1847,6 +2037,19 @@ def parse_markdown_file(project: Project, path: str) -> list[Item]:
 def parse_list_file(project: Project, path: str) -> list[Item]:
     rel = _relpath(project, path)
     text = read_source(project, path)
+    # The list-file spelling of the chunk manifest (§1): a tool-comment
+    # line, recognized on the raw text -- the structural loader is blind
+    # to comments, which is exactly why the manifest is one.
+    split_chunk = None
+    split_logical = rel
+    facts = split_manifest_comment(text)
+    if facts is not None:
+        split_chunk = _register_split_manifest(project, rel, facts)
+        if split_chunk is not None:
+            split_logical = posixpath.join(
+                posixpath.dirname(rel), split_chunk.file
+            )
+    markers_on = project.split.markers_enabled(split_logical)
     try:
         raw, duplicates = _load_line_marked(text, _LineLoader) or ({}, [])
     except yaml.YAMLError as exc:
@@ -1930,6 +2133,12 @@ def parse_list_file(project: Project, path: str) -> list[Item]:
                 section_line = line
             continue
 
+        if split_marker_block(entry) and markers_on:
+            # `- split: true` (§7.4): the list-file spelling of the manual
+            # split marker -- honored only where split.files.<path>.markers
+            # is on, exactly as in a Markdown chunk.
+            continue
+
         own_keys = {k for k in entry if k != "__line__"}
         inherited = frozenset(defaults) - own_keys
         merged: dict[str, Any] = dict(defaults)
@@ -1941,9 +2150,14 @@ def parse_list_file(project: Project, path: str) -> list[Item]:
             inherited=inherited, defaults_line=defaults_line,
         )
         if item:
+            if split_chunk is not None:
+                item.logical_file = split_logical
+                item.split_part = split_chunk.part
             out.append(item)
     _warn_dead_defaults_status(project, defaults, out, rel, defaults_line)
     return out
+
+
 def overlay_key(path: str) -> str:
     """The form a path takes as a `Project.source_overlay` key."""
     return os.path.normcase(os.path.abspath(path))

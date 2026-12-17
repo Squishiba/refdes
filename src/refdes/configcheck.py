@@ -40,6 +40,7 @@ from __future__ import annotations
 import difflib
 from typing import Any
 
+from . import dates as dates_mod
 from . import docs_url as docs_url_mod
 from . import parse as parse_mod
 from . import theme as theme_mod
@@ -49,6 +50,9 @@ from .model import (
     SEALING_MODES,
     SchemaError,
     on_change_log_renamed_message,
+)
+from .model import (
+    SPLIT_TRIGGER_KEYS as _SPLIT_TRIGGER_LIMIT_KEYS,
 )
 from .parse import DuplicateKey
 
@@ -112,6 +116,12 @@ FIELD_KEYS = frozenset(
         "differs_from",
     }
 )
+SPLIT_KEYS = frozenset({"by_default", "files"})
+# The keys a `split:` triggers entry (per-type default or per-file
+# override) takes: the four measured triggers from model.py's shared list
+# plus `markers`, the per-file manual-marker opt-in (the bool has a real
+# default, so it is not in the measured-keys tuple).
+SPLIT_TRIGGER_KEYS = frozenset(_SPLIT_TRIGGER_LIMIT_KEYS) | {"markers"}
 BODY_KEYS = frozenset({"on_change", "required"})
 
 # A set is a fragment of the type's own spec and carries exactly these
@@ -513,6 +523,65 @@ class BlockChecker:
             }
         return workspaces
 
+    def split(self, raw: dict) -> dict:
+        """The `split:` block of docs/design/file-splitting.md §2.
+
+        Returns the two mappings in model.SplitSettings's shape: per-type
+        defaults and per-file overrides, each entry a resolved triggers dict
+        (absent keys stay absent -- "no limit" is the absence of the key,
+        not zero). Enforcement is permanently report + command (§7.2), so
+        there is nothing here beyond shape.
+        """
+        block = self.mapping(
+            raw.get("split"), "split", "a mapping of splitting settings"
+        )
+        self.keys(block, SPLIT_KEYS, "split", "split:")
+        by_default_block = self.mapping(
+            block.get("by_default"),
+            "split.by_default",
+            "a mapping of item type to split triggers",
+        )
+        by_default = {
+            str(tname): self._split_triggers(entry, f"split.by_default.{tname}")
+            for tname, entry in by_default_block.items()
+        }
+        files_block = self.mapping(
+            block.get("files"),
+            "split.files",
+            "a mapping of logical file path to split triggers",
+        )
+        files = {
+            str(fpath): self._split_triggers(entry, f"split.files.{fpath}")
+            for fpath, entry in files_block.items()
+        }
+        return {"by_default": by_default, "files": files}
+
+    def _split_triggers(self, entry: Any, path: str) -> dict:
+        spec = self.mapping(entry, path, "a mapping of split triggers")
+        self.keys(spec, SPLIT_TRIGGER_KEYS, path, "a split triggers entry")
+        triggers: dict[str, Any] = {}
+        for key in ("max_entries", "max_lines", "number_range"):
+            value = spec.get(key)
+            if value is None:
+                continue
+            whole = self.whole(value, f"{path}.{key}", 1)
+            if whole < 1:
+                raise self.error(
+                    f"{path}.{key} must be at least 1, got {whole} -- no "
+                    "chunk can satisfy a limit of zero entries"
+                )
+            triggers[key] = whole
+        if spec.get("date_span") is not None:
+            span = self.string(spec.get("date_span"), f"{path}.date_span")
+            if dates_mod.parse_span(span) is None:
+                raise self.error(
+                    f"{path}.date_span must be a span like 30d, 8w, 3mo, 1y, "
+                    f"got {_got(span)}"
+                )
+            triggers["date_span"] = span
+        triggers["markers"] = self.boolean(spec.get("markers"), f"{path}.markers")
+        return triggers
+
     def imports(self, raw: dict) -> list[dict]:
         entries = self.list_of(raw.get("imports"), "imports", "a list of entries")
         specs: list[dict] = []
@@ -682,6 +751,7 @@ def validate_settings(
         "boards": check.boards(raw),
         "workspaces": check.workspaces(raw),
         "imports": check.imports(raw),
+        "split": check.split(raw),
     }
 
 

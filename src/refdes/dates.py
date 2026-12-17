@@ -88,3 +88,21 @@ def parse_date(value: object, date_format: str) -> date:
         int(match.group("month")),
         int(match.group("day")),
     )
+
+
+# A date-span token for the split trigger `split.*.date_span`
+# (docs/design/file-splitting.md §2): days, weeks, months, years. Months
+# are 30 days and years 365 -- the trigger compares newest-minus-oldest
+# within a chunk, and the token is a budget, not calendar arithmetic.
+_SPAN_RE = re.compile(r"\A(\d+)(d|w|mo|y)\Z")
+_SPAN_DAYS = {"d": 1, "w": 7, "mo": 30, "y": 365}
+
+
+def parse_span(value: object) -> int | None:
+    """A date-span token (`30d`, `8w`, `3mo`, `1y`) as days; None for
+    anything that is not one. A bare number is not a span: the unit is
+    what makes `3` mean three of anything at all."""
+    match = _SPAN_RE.fullmatch(str(value).strip())
+    if match is None:
+        return None
+    return int(match.group(1)) * _SPAN_DAYS[match.group(2)]

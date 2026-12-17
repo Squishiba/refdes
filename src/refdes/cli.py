@@ -35,6 +35,7 @@ from . import revise as revise_mod
 from . import scaffold as scaffold_mod
 from . import schema_json as schema_json_mod
 from . import seal as seal_mod
+from . import split as split_mod
 from . import stub_tests as stub_tests_mod
 from . import threads as threads_mod
 from . import workspaces as workspaces_mod
@@ -554,6 +555,11 @@ def cmd_check(args) -> int:
     # The whole project still parses and resolves links regardless of --board/
     # --workspace -- only what gets reported below is narrowed.
     build_mod.build(project, seal_write=False, reseal=False)
+    # Split-file facts (docs/design/file-splitting.md §2/§6): over-limit files
+    # warn -- permanently, never a gate (§7.2, and never a release-gate rule) --
+    # and a split manifest that no longer describes the files on disk reports
+    # its own inconsistencies.
+    split_mod.check_project(project)
     if args.allow_unreachable and not args.refresh:
         print(
             f"note: {citations_mod.ALLOW_UNREACHABLE_FLAG} without --refresh has "
