@@ -945,6 +945,11 @@ class LoadWrites:
     #: `minted_keys` because they land in bodies (visible body edits), not
     #: in front matter.
     minted_navi_keys: int = 0
+    #: Continuation display ids minted by `ids.mint_continuations()` during
+    #: this load (docs/design/log-entry-ids.md §2): sequential ids for the
+    #: `follows:`-declaring entries that used to be permanently id-less.
+    #: Counted apart from `minted_keys` because they burn ledger numbers.
+    minted_ids: int = 0
     rewritten_targets: int = 0
     rewritten_images: int = 0
     #: Project-relative paths this load tried to write and could not, in the
@@ -957,6 +962,7 @@ class LoadWrites:
         return bool(
             self.minted_keys
             or self.minted_navi_keys
+            or self.minted_ids
             or self.rewritten_targets
             or self.rewritten_images
         )

@@ -37,6 +37,11 @@ WORKSPACES_DOCS = f"{DOCS_URL}/workspaces.html"
 # troubleshooting.md's own `## Surrogate keys` heading.
 SURROGATE_KEYS_DOCS = f"{DOCS_URL}/troubleshooting.html#surrogate-keys"
 
+# The user docs for display ids: allocation, the ledger, and the load-time
+# mint of sequential ids for `follows:` continuations (docs/design/
+# log-entry-ids.md). The `ids` page in the nav.
+IDS_DOCS = f"{DOCS_URL}/ids.html"
+
 # The user docs for a structured reference that resolves to nothing: the
 # `<link verb> points at 'X', which does not exist` family, and what to do
 # when the item was renamed by hand. troubleshooting.md's own `## Links`

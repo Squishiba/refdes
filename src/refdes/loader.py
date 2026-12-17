@@ -21,6 +21,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from . import build as build_mod
+from . import ids as ids_mod
 from . import image_freeze as image_freeze_mod
 from . import imports as imports_mod
 from . import keys as keys_mod
@@ -112,6 +113,18 @@ def load_tree(
     minted = keys_mod.mint_missing(project, write=write)
     if minted:
         project.load_writes.minted_keys = len(minted)
+        parse_span = parse_items(project, require_ids, discard=parse_span)
+
+    # docs/design/log-entry-ids.md §2: mint a sequential display id for every
+    # id-less `follows:` continuation, between key minting and link expansion
+    # -- after the keys (a composite needs the target's key), before the
+    # expansion passes (so a minted tip can be named by a full
+    # `DISPLAY-ID@key`). It inserts an `id:` line, so it reparses on freshly
+    # written positions, the discipline `mint_missing()` above forces. No
+    # `imports_loaded` reset: this runs before the first `load_imports()`.
+    minted_ids = ids_mod.mint_continuations(project, write=write)
+    if minted_ids:
+        project.load_writes.minted_ids = len(minted_ids)
         parse_span = parse_items(project, require_ids, discard=parse_span)
 
     # Imported artifacts join the resolution scope before structured link

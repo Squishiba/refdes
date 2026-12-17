@@ -16,3 +16,17 @@ Planned deviations (record as they happen):
   load_writes.blocked as §2/phase-1 tests require.
 - mint step placed before imports_mod.load_imports() (loader.py:121), so no
   imports_loaded reset is needed; doc's phase-1 line lists the reset.
+
+Phase 1 landed: ids.plan_continuation_ids/continuation_candidates/
+mint_continuations (oldest-first via links._follows_date_order, lazy import
+to dodge ids->links->keys->ids), ids.allocate gained an optional shared
+`marks` so cmd_id --dry-run previews mint-then-allocate with one high-water;
+LoadWrites.minted_ids (+__bool__); loader step between key minting and
+expansion; cli notice "minted N id(s)"; --no-write info line (new
+docs_url.IDS_DOCS); flow-style refusal + sealing: build refuse-and-warn
+(is_sealed covers append_only+build only, matching §2). Ledger is not
+created when nothing lands (a refused flow mint burns nothing).
+Scoped runs: test_ids(53p), test_load_time_writes/test_cli_load_errors(73p),
+then test_ids+load_time_writes+no_write+index_help+cli_load_errors+
+crossplatform_lint+docs_anchors: 198 passed. crossplatform lint forced
+newline="" on the new test fixtures (R1 ratchet).
