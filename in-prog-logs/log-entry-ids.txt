@@ -1,0 +1,18 @@
+Task: implement LOG-ENTRY-IDS per docs/design/log-entry-ids.md (owner decisions
+in its §7). Worktree feat/log-entry-ids on 0.8.1.
+
+Phase 0 (this commit): copied the design doc from the docs/log-entry-ids
+branch into docs/design/log-entry-ids.md; opened this log. Verified the doc's
+core citations before touching code: parse.py:2014-2035 (follows rule),
+loader.py:112-150 (load steps), ids.py:211-230/301-319/553-661 (prefix/format/
+ledger/allocate), links.py:312-320/749-751 (composite_for, anchor target),
+edit.py:2543-2560 (continue plan + composite refusal), model.py:920-960
+(LoadWrites), render.py:1337-1372 (prune/_write_html seams). All match.
+
+Planned deviations (record as they happen):
+- mint_continuations writes via revise.write_rewrites_verified (the
+  load-time parse-guard + blocked-tracking seam keys.mint_missing uses), not
+  allocate()'s direct atomic_write_text, so blocked files land in
+  load_writes.blocked as §2/phase-1 tests require.
+- mint step placed before imports_mod.load_imports() (loader.py:121), so no
+  imports_loaded reset is needed; doc's phase-1 line lists the reset.
