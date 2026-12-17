@@ -1622,6 +1622,7 @@ def render_site(project: Project, draft: bool = False) -> str:
     )
 
     item_tpl = env.get_template("item.html.j2")
+    redirect_tpl = env.get_template("redirect.html.j2")
     for item in project.items.values():
         spec = project.types.get(item.type)
         if spec is None:  # imported item of a type this schema does not declare
@@ -1634,6 +1635,26 @@ def render_site(project: Project, draft: bool = False) -> str:
             previews_json=previews_json,
             figured=_figured(project, [item.body_html]),
         )
+        # docs/design/log-entry-ids.md §4 (owner decision §7.2): the
+        # migration's former-slug redirect, ONE release. A minted
+        # continuation's slug moved from its key to its id, so the old
+        # `<key>.html` becomes a stub at the same seam every page is
+        # written through -- manifest-tracked, so deleting this writer
+        # after one release retires the stubs through the prune (R1 of
+        # docs/design/render.md's asset posture; no cleanup code).
+        if item.id and item.key and item.links.get("follows"):
+            stub = f"{item.key}.html"
+            if stub not in written:
+                _write_html(
+                    out_dir,
+                    written,
+                    stub,
+                    redirect_tpl,
+                    project=project,
+                    target=f"{item.slug}.html",
+                    label=item.id,
+                    former=item.key,
+                )
 
     known_slugs = {item.slug for item in project.items.values()}
     document_tpl = env.get_template("document.html.j2")

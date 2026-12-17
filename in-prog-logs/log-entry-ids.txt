@@ -56,3 +56,20 @@ continue.py: refusal pin rewritten to mint+200+ledger pins, docstring
 records the supersession, pane-gate + id-bearing tests unchanged;
 test_continue_capture.py:428 rewritten the same. Scoped run: 5 continue
 files + 9 taskpane/preview files + lint + docs_anchors: 285 passed.
+
+Phase 4 landed: redirect.html.j2 + render_site writes the minted
+continuation's former-slug `<key>.html` as a manifest-tracked redirect
+through _write_html (one-release; the prune retires it, pinned by
+test_threads_render.py's write-then-prune test). Docs: threads.md §2 +
+slug section supersession notes, living-notes.md:178/:208-209,
+design-log.md (author-facing: continuations mint their id), ids.md new
+"Continuations are allocated by the load" section, cli-reference.md
+(--no-write row, ls intro, thread labels, work labels, id dry-run
+preview -- wording verified against cli.py:1642-1643). changelog.d:
+continuation-display-ids.added.md + key-slug-redirects.changed.md.
+Design doc Status: phases 1-4 landed. Scoped: threads_render/
+projection/thread_cli/work/render_assets/no_write/load_time_writes/
+index_help/docs_anchors 221 + threads/chains/ids/cli_load_errors/
+render_* /serve_list_rows 166 passed. Design-doc stub predicate
+(id+key+follows) also names never-migrated continuations; harmless,
+disclosed in the fragment.

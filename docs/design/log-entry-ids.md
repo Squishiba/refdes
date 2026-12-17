@@ -1,4 +1,6 @@
-Status: Decided — implementing. The owner (Jared, 2026-12) overruled the
+Status: Decided — implementing (phases 1-4 landed: engine mint, links and
+history, editor continue, surfaces/docs/redirect stubs; phase 5 verification
+is the integration run). The owner (Jared, 2026-12) overruled the
 id-less-continuation rule this repo has shipped since threads.md §2:
 
 > "refdes deliberately leaves follow-on log entries id-less and identifies them
