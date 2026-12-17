@@ -1,39 +1,27 @@
 Task: design doc for optional file splitting (docs/design/file-splitting.md)
 Branch: docs/file-splitting (worktree .scratch/design-file-split). Design
-pass 1 only, no implementation. Status: finished (design delivered).
+only, no implementation. Status: finished — pass 2 records owner decisions.
 
-What I did:
-- Explored the real code paths before writing: parse.py (multi-item .md
-  layout, marker blocks, discovery), model.py (Item source_file/line),
-  loader.py (load-time writes), schema.py + configcheck.py (where a new
-  `split:` setting must be registered), boards.py (board = directory
-  segment, so same-directory chunking is board-neutral), build.py
-  _hash_payload (seals hash content only, no path), seal.py (sealing =
-  hash check, not location), textio.py (terminator fidelity), patcher.py
-  (bounded-span philosophy), revise.py (in-memory verify-all-then-write),
-  cli.py (cli.main wraps writers in project_write_lock), serve/edit.py
-  (per-file expected_revision, sealed refusal), living-notes.md.
-- Ran `refdes schema`, `refdes --help`, `refdes work/thread/keys adopt
-  --help` from the repo src (the venv console script is 0.5.0, older than
-  the tree; used PYTHONPATH=<repo>/src for current behavior).
+Pass 1: explored the real code paths (parse/loader/model/boards/build/seal/
+textio/patcher/revise/cli/serve/edit, living-notes) and ran `refdes schema`
+plus the relevant `--help`s from the repo src (the venv console script is
+0.5.0, older than the tree; used PYTHONPATH=<repo>/src). Chose a front-matter
+manifest block in each chunk over a .refdes sidecar. The task listed
+src/refdes/project.py — it does not exist; config is schema.py::load_project
++ configcheck.py, cited as such. tree.py is HTML rendering; discovery is
+parse.source_files. Fixed three off-by-one citations after grep re-checks.
 
-Decisions taken in the design:
-- Manifest lives in each chunk's front matter (`split:` marker block,
-  pattern of the existing `section:`/`defaults:` single-key blocks), not
-  a .refdes sidecar — argued from items/ discovery never reading sidecars
-  and .refdes being regenerable tool state.
-- v1 = .md files only; .yaml list files deferred (re-emitting shared
-  defaults: per chunk breaks the byte-copy reversibility story).
-- Enforcement = check warning + explicit `refdes split` command; no
-  load-time writing.
-
-Difficulties:
-- The task listed src/refdes/project.py; it does not exist — config
-  parsing is schema.py::load_project + configcheck.py. Cited those.
-- tree.py is HTML tree rendering, not file discovery; discovery is
-  parse.source_files. Cited accordingly.
-- Line-citation discipline: verified each cited range by reading the
-  file; fixed three off-by-one citations (revise.py safety model,
-  adopt.py marker, _disk_write_lock) after re-checking with grep -n.
-
-Kept the doc to 284 lines (cap ~280; the last trim pass cut 11).
+Pass 2 (owner answers, 2026-12):
+1. .yaml list files are v1. New design: chunks 2..N open with a tool comment
+   manifest, then a verbatim byte copy of chunk 1's preamble (defaults:/
+   items:/comments); the manifest records the byte length of every inserted
+   region, so merge is pure byte arithmetic verified against split_of before
+   any write. YAML comments are invisible to the structural list loader
+   (parse.py:1864-1869) — verified by reading parse_list_file.
+2. Enforcement: plain check warning, permanent; no release-gate rule.
+3. Editor logical-file view is v1: logical save carries
+   expected_revisions {path: sha256} per chunk (server exposes one
+   logical_revision digest); per-chunk Conflict, never merge; journal is
+   already multi-file (editor_journal.begin takes entries, :574).
+4. Marker spelling: `split: true`.
+Doc grew to 332 lines (cap ~330); trimmed 3 passes to fit.

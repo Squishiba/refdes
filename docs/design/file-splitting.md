@@ -1,6 +1,8 @@
 # Optional file splitting for long multi-entry files
 
-Status: Proposed — design pass 1, 2026-12. No implementation.
+Status: Decided — design pass 2, 2026-12, to be implemented (v1 scope:
+`.md` + `.yaml`, logical-file editor view). The owner's four answers of
+2026-12 are recorded in §7 and wired through §1, §2, §4 and §6.
 
 Owner decisions (Jared, 2026-12), taken as constraints, not options:
 
@@ -33,10 +35,13 @@ opener (`parse.py:1629-1632`), fenced code protects `---` lines
 **A logical file is an ordered set of chunk files on disk plus a manifest
 carried in the chunks' own front matter.** A split of `items/logs.md` becomes:
 
-- chunk 1: `items/logs.md` — the original file, truncated at the split point,
-  bytes otherwise untouched (its `defaults:`/leading prose keep their place);
-- chunks 2..N: `items/logs.02.md`, `items/logs.03.md`, …, each opening with a
-  manifest block, then the entries it carries, verbatim.
+- chunk 1: `items/logs.md` — the original file, truncated at the split
+  point; the manifest block is the tool's one addition (recorded, §5), and
+  every original byte below it is untouched (`defaults:`/leading prose
+  keep their place);
+- chunks 2..N: `items/logs.02.md`, `items/logs.03.md`, …, each opening with
+  the manifest block, then the entries it carries, verbatim.
+Every chunk self-describes — chunk 1 included — so no chunk is orphanable.
 
 **Manifest choice: a `split:` front-matter block in each chunk, not a sidecar
 `.refdes/` entry.** Argued:
@@ -69,8 +74,18 @@ today such a block would build as an item with unknown field `split:` —
 exactly the shape `section:` already solved (`parse.py:1793-1827`). A
 recognized split block counts as block 0 for the `defaults:`-must-be-first
 rule (`parse.py:1687-1713`): a split chunk's `defaults:` block follows it.
-The `.md` serialization is v1 scope; `.yaml` list files (bulk items sharing
-`defaults:`, `parse.py:8`) are deferred (§6 phase 3, Q1).
+`.yaml` list files split under the same model and are **v1 scope** (§7.1).
+A list file is a mapping document with `defaults:` and an `items:` list
+(`parse_list_file`, `parse.py:1859-1869`, `parse.py:1879`), and YAML
+comments are invisible to that structural loader, so chunk manifests here
+are comment lines: each chunk opens with the tool's line
+`# refdes-split: {file: reqs.yaml, part: 2, of: 3, split_of: 9f2ac1…,
+preamble: <bytes>}`, and chunks 2..N then carry a **verbatim copy** of
+chunk 1's preamble — the original head bytes up to the first entry's start
+(`defaults:`, `items:`, any comments) — so every chunk's entries inherit
+identically, and the merge is byte arithmetic over the recorded spans
+(§5): the manifest records the byte length of every inserted region, and a
+verbatim copy is information-preserving by construction.
 
 ## 2. Configuration (`refdes-project.yaml`)
 
@@ -100,22 +115,23 @@ Semantics per trigger:
   `textio.py:123-141`). Chunk boundaries land only between entry blocks.
 - `date_span`: from each entry's `date:` field (optional on `log`,
   `standards/hardware/v3/base.yaml:295`); an undated entry travels with the
-  dated entry above it, a leading undated run opens the first chunk.
+  dated entry above; a leading undated run opens chunk 1.
 - `number_range`: `ids.split_id` (`ids.py:110`), per declared prefix; an entry
   with no display id yet (pending, `parse.py:2014-2026`) counts into the
   chunk its file position puts it in.
 - `markers`: a block whose only key is `split: true` between entries forces a
-  break (same marker-block mechanism; recognized only where
-  `files.<path>.markers` is on, off by default so prose `---` rules stay
-  literal — `parse.py:1721-1725` keeps them safe by default).
+  break (same marker-block mechanism; spelling decided, §7.4; recognized
+  only where `files.<path>.markers` is on, off by default so prose `---`
+  rules stay literal — `parse.py:1721-1725` keeps them safe by default).
 
 Precedence: `files.<path>` beats `by_default.<type>` beats "no splitting"
 (the default posture — adopting the feature never reorganizes a project that
 did not ask, matching how `boards:`/workspaces opt in, `boards.py:7-10`).
-Triggers are a union: any one exceeded plans a break. Enforcement is **report
-+ command**, not a build gate: `refdes check` gains a warning naming files
-over their limits; nothing auto-writes (load-time writing is the key-minting
-posture, `loader.py:104-115`, far too strong here).
+Triggers are a union: any one exceeded plans a break. Enforcement is
+permanently **report + command** (decided, §7.2): `refdes check` gains a
+warning naming files over their limits — never a release-gate rule — and
+nothing auto-writes (load-time writing is the key-minting posture,
+`loader.py:104-115`, far too strong here).
 
 ## 3. Operations: `refdes split`
 
@@ -127,8 +143,9 @@ refdes split <file> --replan        # re-cut chunks to current config
 refdes merge <file>                 # alias of --undo
 ```
 
-`<file>` names a chunk, its logical file, or a not-yet-split file. `--by`
-repeats; given flags override config for this run. `refdes split <file>
+`<file>` names a chunk, its logical file, or a not-yet-split file, of
+either serialization (§1). `--by` repeats; given flags override config for
+this run. `refdes split <file>
 --dry-run` prints the planned chunk boundaries (ids and line counts) without
 writing, following `refdes keys adopt --dry-run` ("show the complete plan
 without writing", `refdes keys adopt --help`).
@@ -136,14 +153,13 @@ without writing", `refdes keys adopt --help`).
 Atomicity, in the established shape:
 
 - `cli.main` wraps every writing command in `project_write_lock` before the
-  load (`cli.py:4300-4308`, `write_lock.py:19-85`); the editor saves take the
-  same lock (`serve/edit.py:355-360`). `split` needs no new lock, only the
-  `--no-write` refusal (`cli._refuse_no_write`, `cli.py:99`).
+  load (`cli.py:4300-4308`, `write_lock.py:19-85`), and editor saves take
+  the same lock (`serve/edit.py:352-360`); `split` needs no new lock, only
+  the `--no-write` refusal (`cli._refuse_no_write`, `cli.py:99`).
 - Compute the whole plan in memory, verify the full result, and write
   nothing until every file is proven — the `revise.apply()` safety model
-  verbatim (`revise.py:22-27`), and the multi-file precedent
-  (`keys adopt`: "Any failure restores every touched file",
-  `refdes keys adopt --help`).
+  verbatim (`revise.py:22-27`), and the multi-file precedent of
+  `keys adopt` ("Any failure restores every touched file", `--help`).
 - Each file lands with `textio.atomic_write_text` (temp + fsync + replace,
   `textio.py:361-388`); chunk 1 is rewritten last, from the verified plan, so
   a mid-run crash never truncates the pre-split file. Verification re-runs
@@ -177,10 +193,10 @@ behind the tool's back — a warning naming the missing part, never a repair.
   hash move. The editor's refusal to *edit* sealed items (`edit.py:491-495`,
   `seal.is_sealed`, `seal.py:407`) is a mutation rule, not a location rule —
   splitting is not an edit of the entry.
-- **Order.** Entry order is manifest `part:` order, then file order within a
-  chunk. Log/thread order is content-driven (`follows:` edges,
-  `docs/design/living-notes.md`), not file-position-driven, so thread views
-  (`refdes thread`) and the worklist (`refdes work`) are unchanged by design.
+- **Order.** Entry order is manifest `part:` order, then file order within
+  a chunk. Thread order is content-driven (`follows:` edges,
+  `docs/design/living-notes.md`), not file position, so `refdes thread` and
+  `refdes work` are unchanged by design.
 - **`source_file` changes; board/workspace do not.** Items in chunks 2..N
   report the new `source_file` (`parse.py:1246-1249`); diagnostics,
   `refdes ls`, and audit lines simply name the chunk
@@ -194,14 +210,29 @@ behind the tool's back — a warning naming the missing part, never a repair.
   `provisional_handle` embeds `source_file:source_line`
   (`model.py:722-739`) — in-memory only, never persisted, so it follows
   automatically.
-- **Editor.** The save contract is per *file*: `expected_revision` is the
-  revision "of the target FILE" (`edit.py:181`), `file_revision` is sha256 of
-  its bytes (`edit.py:340-346`), a mismatch is a `Conflict` with a diff and
-  "nothing is merged" (`edit.py:487-489`, save steps 1-7 `edit.py:13-45`),
-  under the same disk lock a split holds (`edit.py:352-360`). One file = one
-  textarea stays mechanically true: each chunk is a file; a save racing a
-  split gets the ordinary `Conflict` and reloads. "One logical file = one
-  textarea" is an editor-surface projection (chunk tabs), not storage — Q3.
+- **Editor (v1, owner-required, §7.3): one logical file = one textarea.**
+  Today's contract is per *file*: `expected_revision` is the revision "of
+  the target FILE" (`edit.py:181`), `file_revision` is sha256 of its bytes
+  (`edit.py:340-346`), a mismatch is a `Conflict` with a diff and "nothing
+  is merged" (`edit.py:487-489`, save steps 1-7 `edit.py:13-45`), under the
+  same disk lock a split holds (`edit.py:352-360`). The logical save
+  generalizes each piece: the request carries `expected_revisions:
+  {path: revision}` covering every chunk (the server hands the client one
+  `logical_revision` = sha256 over the sorted (path, revision) pairs), a
+  mismatch on any chunk is that chunk's `Conflict` + diff, never a merge;
+  the client sends the whole new logical text, the server re-cuts at entry
+  boundaries preserving membership (entry → `part:` by id/key; a new entry
+  inherits the part of the entry above it; a manual marker opens a chunk),
+  runs the same delta diagnostic gate on the concatenated candidate (step
+  6, `edit.py:32-37`), journals all chunks through the journal that
+  already "replaces several files" (`editor_journal.py:1-8`,
+  `editor_journal.py:574`), lands them in one lock section
+  (`edit.py:13-24`), and threads each file's expected revision into that
+  replace's own read, as today's swap does (`edit.py:44-45`,
+  `edit.py:625`). The sealed guard is per entry: a save rewriting a span
+  of an entry where `seal.is_sealed` (`seal.py:407`) is true is refused
+  — the single-file refusal generalized (`edit.py:491-495`) — and
+  manifest lines are tool-owned, never entry text.
 
 ## 5. Reversibility
 
@@ -209,35 +240,46 @@ behind the tool's back — a warning naming the missing part, never a repair.
 byte**. The construction makes this a theorem, not a promise:
 
 - The split is a *cut on line boundaries between entry blocks* — a pure
-  redistribution of original lines, plus a tool-inserted manifest block at
-  each chunk head (chunks 2..N; chunk 1 keeps its original head bytes). No
-  line is re-emitted: the `textio` fidelity contract ("LF stays LF",
-  `textio.py:200-234`) exists to protect edits (`textio.py:1-41`); a copy
-  never enters it.
-- Manifest lines inserted into an existing head (chunk 1 case, re-split) take
-  the neighbour's line ending, the documented rule for inserted lines
-  (`textio.py:25-32`, `SourceText.ending_at`, `textio.py:179-187`;
-  `append_ending`, `textio.py:292-308`). CRLF files split as CRLF.
+  redistribution of original lines, plus the manifest regions at the chunk
+  heads (below them, every original byte — chunk 1 included — is
+  untouched). No line is re-emitted: the `textio` fidelity contract ("LF
+  stays LF", `textio.py:200-234`) exists to protect edits
+  (`textio.py:1-41`); a copy never enters it.
+- A manifest inserted into an existing head (chunk 1, re-splits) takes the
+  neighbour's line ending, the documented rule for inserted lines
+  (`textio.py:25-32`, `SourceText.ending_at`, `textio.py:179-187`).
+  CRLF files split as CRLF.
 - A file whose last line has no trailing break: that ending belongs to the
   last chunk's last line (`textio.py:259-284`), and the merge's concatenation
   restores exactly that byte shape.
-- The merge strips exactly the recorded manifest blocks, concatenates chunks
-  2..N onto chunk 1's bytes, and verifies the reconstruction in memory —
-  against the manifest's recorded `split_of` (sha256 of the pre-split bytes;
-  (the first split's value derives from the file as found) — before writing
-  anything, refusing loudly on mismatch with all files untouched. No git
-  dependency; git is the human's second layer (living-notes decision 3,
-  `docs/design/living-notes.md`).
-- `--replan` (move entries between chunks, change triggers) re-cuts from the
-  current chunks; the digest of the *logical* content is preserved across
+- The merge is byte arithmetic over recorded spans: the manifest records
+  the byte length of every region the tool inserted (the manifest region
+  itself in every chunk; the head *preamble copy* in list-file chunks
+  2..N), and the inserted text is only ever the manifest (tool-owned) and
+  a verbatim byte copy of chunk 1's preamble. Merge strips the recorded
+  spans, concatenates chunks 2..N onto chunk 1, and verifies the
+  reconstruction in memory — against the manifest's recorded `split_of`
+  (sha256 of the pre-split bytes; the first split's value derives from the
+  file as found) — before writing anything, refusing loudly on mismatch
+  with all files untouched; a hand-edited manifest breaks the arithmetic
+  into that loud refusal, never a corrupt merge. No git dependency (see
+  living-notes decision 3).
+- The preamble copy (list files) inherits the *same bytes* of
+  `defaults:`/`items:` (`parse.py:1859-1869`, `parse.py:1879`), so the
+  reparse equality is exact and the splice reverses exactly — comments
+  and CRLF inside the preamble included; the manifest comment line takes
+  its ending from the line below the insertion (`textio.py:179-187`).
+- `--replan` re-cuts from the current chunks; `split_of` is carried across
   re-cuts, so reversibility survives any edit sequence.
 
 ## 6. Implementation phases
 
 Phase 1 — parsing + config (read-only):
-- `parse.py`: recognize the `split:` marker block (pattern of `section:`,
-  `parse.py:1793-1827`); expose logical grouping in the parse result; split
-  blocks count as block 0 before `defaults:`.
+- `parse.py`: recognize the `split:` marker block (md; pattern of
+  `section:`, `parse.py:1793-1827`) and the `# refdes-split:` comment
+  (list files; the loader is structural, `parse.py:1864-1869`); expose
+  logical grouping in the parse result; a manifest block counts as block 0
+  before `defaults:`.
 - `model.py`: `Item.logical_file`/`split_part` fields; `Project.split`
   settings beside `sigfigs` (`model.py:1154-1183`).
 - `schema.py` (`_KNOWN_SETTINGS`, `schema.py:79-87`) + `configcheck.py`
@@ -245,40 +287,46 @@ Phase 1 — parsing + config (read-only):
 - `check`: over-limit warning + manifest cross-check (missing/duplicate
   `part:`, `of:` mismatch, digest present).
 - Tests: `tests/test_split_parse.py` (marker blocks, fences, `defaults:`
-  ordering, CRLF fixtures).
+  ordering, comment manifests, CRLF fixtures).
 
-Phase 2 — `refdes split` (the writer):
-- new `split.py`: plan (cut points per triggers) → verify (reparse equality,
-  sealed-hash re-check, digest) → write via `textio.atomic_write_text`;
-  `--dry-run` plan print.
+Phase 2 — `refdes split` writer, md + yaml (one engine):
+- new `split.py`: plan (cut points per triggers) → verify (reparse
+  equality, sealed-hash re-check, `split_of`) → write via
+  `textio.atomic_write_text`; `--dry-run` plan print.
 - `cli.py`: register `split`/`merge`, `_refuse_no_write` (`cli.py:99`); the
   lock is inherited from `cli.main` (`cli.py:4300-4308`).
-- Tests: `tests/test_split_roundtrip.py` — byte-exact split→merge identity on
-  LF/CRLF/mixed/no-trailing-newline fixtures, sealed-log fixtures green,
-  board scoping intact, load-write idempotence (`loader.load_tree`).
+- Tests: `tests/test_split_roundtrip.py` — byte-exact split→merge identity
+  on `.md` and list-file fixtures incl. comments and LF/CRLF/mixed/
+  no-trailing-newline, sealed-log fixtures green, board scoping intact,
+  load-write idempotence (`loader.load_tree`).
 
-Phase 3 — surface + extensions:
-- editor: logical-file view (chunk tabs) in `serve/` (Q3);
-- `refdes audit`: split-manifest section beside board/workspace moves;
-- `.yaml` list files (each chunk re-emits shared `defaults:`; byte-reversal
-  via recorded inserted text) — gated on Q1.
-- Docs: user page (`docs/splitting.md`) + `docs/config`-area settings
-  reference (`docs/schema-reference.md`), `docs/cli-reference.md` entry.
+Phase 3 — editor logical-file view (v1, §7.3):
+- `serve/edit.py`: the logical save of §4 (`expected_revisions` map,
+  `logical_revision`, membership-preserving re-cut, multi-chunk journal +
+  single lock section, per-chunk `Conflict`, per-entry sealed guard);
+  the `serve/` UI shows one textarea over the logical text (manifest lines
+  hidden) with chunk tabs.
+- Tests: `tests/serve_*` fixtures — a save lands all chunks as one
+  journaled unit, a stale chunk yields its own `Conflict` with diff, a
+  sealed-span rewrite is refused (`edit.py:491-495` precedent).
 
-## 7. Open questions for the owner
+Phase 4 — surface, docs, verify:
+- `refdes audit`: split-manifest section beside board/workspace moves.
+- Docs: user page (`docs/splitting.md`) + settings reference
+  (`docs/schema-reference.md`) + `docs/cli-reference.md` entry; full suite
+  once (`python -m pytest -q -n 4 --dist worksteal`, README.md:409).
 
-1. **`.yaml` list files.** Byte-reversible splitting of list files (shared
-   `defaults:`, `parse.py:8`) requires re-emitting a `defaults:` header per
-   chunk. Accept v1 = `.md` only, list files get a "not splittable yet"
-   diagnostic?
-2. **Enforcement teeth.** Proposed: `check` warns, never blocks, and only the
-   explicit command re-cuts. Should an over-limit file ever be a release-gate
-   rule (`release_gate:`, `schema.py:291-338`) instead of a plain warning?
-3. **Editor surface.** Is the per-chunk textarea (today's mechanical truth,
-   §4) acceptable for v1, with the logical-file view as phase 3 — or must the
-   editor show one logical file immediately?
-4. **Manual-marker spelling.** Reusing the marker-block mechanism with
-   `split: true` as its own `---` block is the minimal-parser choice; is it
-   distinctive enough in prose-heavy files, or should it be
-   `split-here: true` (a distinct word, at the cost of a second marker
-   concept)?
+## 7. Owner decisions (2026-12)
+
+1. **`.yaml` list files are v1, not deferred.** "Make yamls reversible too.
+   It should be part of v1." Designed: preamble copy + manifest-recorded
+   byte spans (§1), byte-arithmetic merge (§5), writer and roundtrip
+   tests in phase 2.
+2. **Enforcement: plain warning, permanent.** Over-limit files warn under
+   `refdes check`; never a release-gate rule; only the explicit command
+   re-cuts (§2).
+3. **The logical-file view is v1.** One logical file = one textarea with
+   the multi-file revision contract of §4 (phase 3); per-chunk textareas
+   are not the shipped surface.
+4. **Manual-marker spelling: `split: true`** — the single-key marker block
+   of §2; no second `split-here:` concept.
