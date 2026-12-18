@@ -1917,6 +1917,7 @@ def _upload_asset(app, query: dict[str, list[str]], body) -> tuple[int, dict]:
     project = app.state.snapshot.project
 
     item = None
+    defaulted_dest = False
     if item_ref:
         item, _handle = _find_item(project, item_ref)
         if item is None:
@@ -1930,7 +1931,15 @@ def _upload_asset(app, query: dict[str, list[str]], body) -> tuple[int, dict]:
             return 400, {
                 "error": "this item has no source file, so there is no directory beside it to write to"
             }
-        dest = posixpath.dirname(item.source_file.replace("\\", "/"))
+        # Filed, not scattered: the default lands in an `assets/` subfolder
+        # of the item's own directory, so uploads do not clutter the folder
+        # the author browses and reviews. This is the ONE destination the
+        # endpoint creates (the first upload makes the folder); a client-
+        # supplied `dest` still has to name an existing directory.
+        dest = posixpath.join(
+            posixpath.dirname(item.source_file.replace("\\", "/")), "assets"
+        )
+        defaulted_dest = True
 
     result = upload_mod.store_asset(
         project,
@@ -1942,6 +1951,7 @@ def _upload_asset(app, query: dict[str, list[str]], body) -> tuple[int, dict]:
         # sealed target is refused inside `store_asset`, under the write lock,
         # before any byte is written.
         item=item,
+        create_missing_dir=defaulted_dest,
     )
 
     if isinstance(result, upload_mod.Uploaded):

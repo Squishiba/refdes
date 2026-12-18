@@ -1,0 +1,29 @@
+Task: VS Code "Open in editor" CodeLens did nothing when clicked.
+
+Diagnosis (extension.js, read only — no VS Code available here to run it):
+commandOpenInEditor's line `if (!client || !client.ready) return;` trusted
+the comment "startServe already said why, loudly". ensureServe() returns
+null in two quiet states: (1) no refdes-project.yaml found (setServeState
+"none", no message), (2) the sticky serveFailed flag set by an EARLIER
+background boot failure (save-check/hover on a machine where `refdes` is
+not on the GUI PATH — the venv bin is not in a GUI-launched VS Code's
+PATH). The loud error fired during a background attempt the author never
+watched; every lens click after it returned in silence. The navis row
+path (navisCommands.js openInEditor) already warns NOT_RUNNING — the
+CodeLens path did not.
+
+Fix: the click path never fails quietly. No project root -> dedicated
+message naming refdes-project.yaml. Dead-end boot -> showErrorMessage
+with "Retry" (clears serveFailed, calls startServe) and "Show server log"
+(output.show). The retry's own failure is loud by construction (startServe
+shows its own error + opens the output channel), so its null-check may
+stay bare.
+
+Test: tests/test_vscode_extension.py::test_open_in_editor_never_fails_-
+silently pins the absence of the silent-return guard and the presence of
+the three exits (message, Retry clearing the flag, log). Node --check
+parses extension.js. 37 vscode tests green. The CodeLens-on-click happy
+path cannot be exercised here (needs a live VS Code host); the pinned
+contract is the source-level guarantee.
+
+Finished: yes. Branch fix/vscode-open-in-editor, PR to main.
