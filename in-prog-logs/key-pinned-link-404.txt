@@ -1,0 +1,40 @@
+Task: fix issue #532 -- key-pinned (composite `ID@key`) link targets
+rendered as 404 hrefs on the design-log page (and the same pattern
+wherever a template read raw link text).
+
+Reproduced first: a writable-load-built project with `amends: LOG-001`
+stores the raw composite `LOG-001@<key>` in Item.links; log.html.j2
+built `href = ref | lower + ".html"` from it -> log-001@<key>.html,
+while the page is log-001.html. Exactly the ticket's symptom.
+
+Findings while scoping the ticket's list:
+- log.html.j2 (lines 27/30/35/38): read entry.links raw -- THE bug.
+  Fixed to entry.resolved_links (model.py:592: always-bare, current
+  display ids; id-less targets resolve to their key, and the key-slug
+  page is exactly key.html, so id-less targets stay reachable).
+- coverage.html.j2:55/96 (ticket predicted breakage): fed
+  cov.addressed_by/claimed_by/... which build.py:1277-1291 builds from
+  resolved_links/backlinks -- already resolved, no change needed.
+- index.html.j2:37 / item.html.j2:220 `check.against` (ticket asked to
+  check): CheckResult.against is the display id (build.py:2224,
+  "never the raw composite text") EXCEPT the malformed-key refusal row
+  (build.py:2215) which appended the raw target -- fixed to show the
+  display half, pinned in tests/test_checks_keys.py.
+- The grep for `entry.links`/`item.links[` in templates now returns
+  nothing: no raw-link-reading template remains.
+
+Tests: tests/test_threads_render.py
+test_the_log_page_links_key_pinned_targets_by_id_not_composite --
+authors two valid keys (keys_mod.check_char over 10-char Crockford
+data; minted keys are random per load, so the composite must be
+authored to be stable), renders, pins raw composite in links, resolved
+bare, hrefs log-001.html/req-001.html, no '@' on any timeline ref line.
+test_malformed_key_in_against_reports_layer1 extended to pin
+row.against == "BND-001".
+The fixture schema gained amends/addresses link types (additive).
+
+Ticket's second part (unidentified 404 after a site-packages stopgap)
+has no URL captured -- left open; the /assets/... content issue is the
+project's, not refdes's.
+
+Finished: yes (pending owner merge). Not released from this branch.
