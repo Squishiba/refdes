@@ -94,7 +94,7 @@ export const HELP_TEXTS = [
   { sel: '#sidebar .clear-filters', title: 'Clear all filters', text: 'One press wipes every filter and shows the whole project again. Nothing is lost — filters are a view, never an edit.' },
 
   // ---- list rows (list.js) ---------------------------------------------------
-  { sel: '#list .item-row', title: 'An item row', text: 'Line one: a status dot, the bold id, and the type on the right. Line two: the title. Click anywhere on the row to open the item.' },
+  { sel: '#list .item-row', title: 'An item row', text: 'The first line is a status dot, the bold id, and the type on the right. Line two: the title. Click anywhere on the row to open the item.' },
   { sel: '#list .item-dot', title: 'The status dot', text: 'Read the dot before you read anything else: red means a check is failing, amber means a coverage stage is still open, grey means quiet. It is the fastest triage in the app.' },
   { sel: '#list .item-id', title: 'The id', text: 'The item’s id, minted by the service from the type’s prefix. It is what you cite in prose and paste into links — the one name that never changes.' },
   { sel: '#list .item-title', title: 'The title', text: 'The item’s own title, clamped to two lines so the list stays scannable. The full title is in the item pane header.' },
