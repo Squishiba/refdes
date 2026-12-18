@@ -265,20 +265,49 @@ def post_declaring_length(client, path: str, content_length: int) -> int:
 # ------------------------------------------------------------- where they land
 
 
-def test_upload_lands_beside_the_source_file(served):
-    """§4's default and §7's return value: the item's own directory, and
-    `from_source` spelled the way that item's body has to write it."""
+def test_upload_lands_in_the_items_assets_folder(served):
+    """The filed-asset amendment to §4's default: the item directory's
+    `assets/` subfolder (created on first upload), and `from_source` spelled
+    the way that item's body has to write it."""
     _app, client, root = served
     status, body = upload(client, name="curve.png", item="REQ-001")
     assert status == 200, body
     payload = body
     assert payload["kind"] == "uploaded"
     assert payload["created"] is True
-    assert payload["rel"] == "items/curve.png"
-    assert payload["from_source"] == "curve.png"
+    assert payload["rel"] == "items/assets/curve.png"
+    assert payload["from_source"] == "assets/curve.png"
     assert payload["bytes"] == len(PNG)
     assert payload["hash"] == "sha256:" + hashlib.sha256(PNG).hexdigest()
-    assert (root / "items" / "curve.png").read_bytes() == PNG
+    assert (root / "items" / "assets" / "curve.png").read_bytes() == PNG
+
+
+def test_only_the_default_destination_may_be_created(served):
+    """The creation right belongs to the server-computed assets/ default
+    alone: an explicit `dest` naming a missing directory still refuses with
+    nothing written (the endpoint does not let a client reshape the tree)."""
+    _app, client, root = served
+    before = snapshot_tree(root)
+    status, payload = upload(client, name="curve.png", item="REQ-001", dest="items/diagrams")
+    assert status == 400, payload
+    assert "creates no directories" in payload["error"]
+    assert not (root / "items" / "diagrams").exists()
+    assert snapshot_tree(root) == before
+
+
+def test_the_assets_folder_is_created_once_and_reused(served):
+    """Two uploads for two items in one folder share the one assets/
+    directory; the second lands beside the first, not inside a nested copy."""
+    _app, client, root = served
+    status, first = upload(client, name="one.png", item="REQ-001")
+    assert status == 200, first
+    status, second = upload(client, name="two.png", item="REQ-002")
+    assert status == 200, second
+    assert second["rel"] == "items/assets/two.png"
+    assert sorted(p.name for p in (root / "items" / "assets").iterdir()) == [
+        "one.png",
+        "two.png",
+    ]
 
 
 def test_upload_destination_override_lands_where_it_says(served):
@@ -418,7 +447,7 @@ def test_every_accepted_signature_lands_with_a_matching_extension(served, name, 
     _app, client, root = served
     status, payload = upload(client, name=name, item="REQ-001", data=data)
     assert status == 200, payload
-    assert (root / "items" / name).read_bytes() == data
+    assert (root / "items" / "assets" / name).read_bytes() == data
 
 
 def test_type_is_sniffed_not_trusted(served):
@@ -476,7 +505,7 @@ def test_a_lying_content_type_decides_nothing(served):
         content_type="application/octet-stream; charset=binary",
     )
     assert status == 200, payload
-    assert (root / "items" / "curve.png").read_bytes() == PNG
+    assert (root / "items" / "assets" / "curve.png").read_bytes() == PNG
 
     before = snapshot_tree(root)
     status, payload = upload(
@@ -534,7 +563,7 @@ def test_identical_bytes_are_not_a_conflict(served):
     """§5 row 2: re-dropping the same file is idempotent. No write -- not even a
     rewrite of the same bytes -- and the client still inserts the reference."""
     _app, client, root = served
-    target = root / "items" / "curve.png"
+    target = root / "items" / "assets" / "curve.png"
     first = upload(client, name="curve.png", item="REQ-001")
     assert first[0] == 200
     mtime = os.stat(target).st_mtime_ns
@@ -552,18 +581,20 @@ def test_different_bytes_at_target_refuse_without_replace(served):
     names the existing path, its size and its hash, because those are the facts
     an author needs to choose between replacing it (Phase 2) and renaming."""
     _app, client, root = served
-    target = root / "items" / "curve.png"
+    target = root / "items" / "assets" / "curve.png"
     upload(client, name="curve.png", item="REQ-001", data=PNG)
     newcomer = PNG + b" the bytes that want to replace them"
 
     status, payload = upload(client, name="curve.png", item="REQ-001", data=newcomer)
     assert status == 409
     assert payload["kind"] == "conflict"
-    assert payload["path"] == "items/curve.png"
+    assert payload["path"] == "items/assets/curve.png"
     assert str(len(PNG)) in payload["error"], "the refusal names the existing file's size"
     assert hashlib.sha256(PNG).hexdigest() in payload["error"]
     assert target.read_bytes() == PNG
-    assert not (root / "items" / "curve-1.png").exists(), "nothing is renamed for the author"
+    assert not (root / "items" / "assets" / "curve-1.png").exists(), (
+        "nothing is renamed for the author"
+    )
 
 
 @pytest.mark.skipif(os.name != "nt", reason="needs a case-insensitive filesystem")
@@ -848,7 +879,7 @@ def test_an_upload_that_cannot_make_anything_ambiguous_is_not_refused(tmp_path):
     try:
         status, payload = upload(client, name="curve.png", item="REQ-001", data=NEW_CURVE)
         assert status == 200, payload
-        assert (root / "items" / "curve.png").read_bytes() == NEW_CURVE
+        assert (root / "items" / "assets" / "curve.png").read_bytes() == NEW_CURVE
 
         status, payload = upload(client, name="new-plot.png", dest="figures", data=NEW_CURVE)
         assert status == 200, payload
@@ -1761,7 +1792,7 @@ def test_upload_then_body_edit_saves(served):
     )
     assert status == 200, result
     _status, _headers, page = client.page("/preview/req-001.html")
-    assert b'<img src="assets/items/curve.' in page
+    assert b'<img src="assets/items/assets/curve.' in page
 
 
 # ------------------------------------------------------------ preview freshness
@@ -1791,13 +1822,13 @@ def test_upload_forces_a_preview_rebuild(served):
 
 
 def test_an_upload_outside_an_asset_directory_is_a_correct_no_op(served):
-    """§7's orphan: a file beside the source is not a build input until a body
+    """§7's orphan: a file in the assets/ folder beside the source is not a build input until a body
     references it, so the forced refresh rebuilds nothing and the revision does
     not move. It is on disk, visible to `git status`, and left alone."""
     _app, client, root = served
     before = client.api_get("/api/revision")[1]["revision"]
     upload(client, name="curve.png", item="REQ-001")
-    assert (root / "items" / "curve.png").exists()
+    assert (root / "items" / "assets" / "curve.png").exists()
     assert client.api_get("/api/revision")[1]["revision"] == before
 
 

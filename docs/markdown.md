@@ -297,9 +297,11 @@ When editing an item with `refdes serve`, the image panel can also upload a
 local PNG, JPEG, GIF, or WebP file (the editor's formatting bar and its
 **Image** button are in [the browser editor guide](browser-editor.md)). The
 editor previews the picked bytes before
-uploading. By default, the file is written beside the item's source file; the
+uploading. By default, the file is filed into an `assets/` subfolder of the
+item's own directory (created on first upload), and the reference the editor
+inserts is `assets/<name>`; the
 server accepts an explicit existing project directory as an alternate
-destination. It does not create directories. The filename must be a single
+destination, and otherwise creates no directories. The filename must be a single
 safe path segment, the extension must match the file signature, and files are
 limited to 8 MiB. SVG and other formats are refused.
 
