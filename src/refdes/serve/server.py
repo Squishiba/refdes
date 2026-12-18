@@ -1030,7 +1030,7 @@ class _Handler(BaseHTTPRequestHandler):
             parts = ["index.html"]
         fh = self.app.preview.open_file(parts)
         if fh is None:
-            return self._deny(404, "not found")
+            return self._preview_404(parts)
         with fh:
             data = fh.read()
         name = parts[-1]
@@ -1040,6 +1040,54 @@ class _Handler(BaseHTTPRequestHandler):
         else:
             ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
         self._send(200, data, ctype, csp=security.PREVIEW_CSP)
+
+    def _preview_404(self, parts: list[str]) -> None:
+        """A descriptive 404 for the rendered site.
+
+        A plain "not found" sends a reader with a broken link back to
+        clicking it again; this page names the path, says what a missing
+        page at this shape usually means, and links the page the link
+        probably wanted. Only reached for paths that resolved safely
+        inside the site directory -- traversal and the auth refusals stay
+        the generic text/plain deny, so probing reveals nothing new.
+        """
+        name = parts[-1]
+        requested = "/preview/" + "/".join(parts)
+        rows = [f"<p><strong>No page</strong> <code>{html_mod.escape(requested)}</code></p>"]
+        target: str | None = None
+        if "@" in name:
+            rows.append(
+                "<p>The link names a surrogate key (<code>@&#8230;</code>). Pages are "
+                "named for the item&#39;s display id, never for a key: a site built "
+                "with refdes 0.9.0 or later never writes links like this, so this "
+                "site is older than that fix &mdash; rebuild it with "
+                "<code>refdes build</code>.</p>"
+            )
+            stem, ext = os.path.splitext(name)
+            bare = stem.split("@", 1)[0] + ext
+            probe = self.app.preview.open_file(parts[:-1] + [bare])
+            if probe is not None:
+                probe.close()
+                target = bare
+        if target is not None:
+            href = "/preview/" + "/".join(parts[:-1] + [target])
+            rows.append(f'<p><a href="{html_mod.escape(href)}">Open {html_mod.escape(target)}</a></p>')
+        rows.append(
+            '<p class="muted"><a href="/preview/">Site index</a> &middot; '
+            '<a href="/edit/">Editor</a> &middot; if this page existed once, '
+            "the site is stale: run <code>refdes build</code> (or the editor&#39;s "
+            "Rendered site reload).</p>"
+        )
+        page = (
+            "<!doctype html><meta charset=utf-8>"
+            "<title>404 &mdash; no page here</title>"
+            "<style>body{font:14px/1.5 system-ui,sans-serif;max-width:44rem;"
+            "margin:3rem auto;padding:0 1rem;color:#1f2933}"
+            "code{background:#eef1f4;padding:1px 5px;border-radius:3px}"
+            ".muted{color:#5b6672}</style>"
+            "<h1>404 &mdash; no page here</h1>" + "".join(rows)
+        )
+        self._send(404, page.encode("utf-8"), "text/html; charset=utf-8", csp=security.PREVIEW_CSP)
 
     def _decorate(self, data: bytes, filename: str) -> bytes:
         """Inject the server-only editor toolbar into a preview page's HTTP
