@@ -2187,6 +2187,19 @@ def source_files(project: Project) -> list[str]:
         for dirpath, dirnames, filenames in os.walk(items_dir):
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
             for name in sorted(filenames):
+                if name == "refdes-project.yaml":
+                    # A stub in the item tree is invisible to config discovery
+                    # (the walk up stops at the project root) and invisible to
+                    # the loader (this filter takes .yaml item files, and a
+                    # marker is not one). Warn at the walk that sees it --
+                    # owner report, 2026-12-18.
+                    project.warn(
+                        f"{os.path.join(dirpath, name)}: a {name} inside the item "
+                        f"tree is ignored by the builder (the project marker at the "
+                        f"root is the project). A `refdes init` run in a "
+                        f"subdirectory writes exactly this -- delete it."
+                    )
+                    continue
                 if _is_source_name(name):
                     found.append(os.path.join(dirpath, name))
     if project.source_overlay:
