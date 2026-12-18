@@ -31,8 +31,6 @@ and this project uses [Semantic Versioning](https://semver.org/).
   at each, labelling the one that does not undershoot the target with `prefer`;
   those are presentation on the row's note, never the stored value. See
   `docs/math.md`, "Solving for an unknown".
-
-### Added
 - The item body box (markdown editor + live calc column) is now resizable:
   drag the thin grip under the box to set its height (320–4000 px), so a
   long log can fill the screen instead of scrolling inside a fixed 280 px
