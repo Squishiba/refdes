@@ -287,22 +287,22 @@ def test_a_refused_record_write_costs_no_diagnostic(tmp_path, capsys):
     `textio.write_text` the chosen writer is the success side, exercised
     by every writable test in this file. Silent skip, note prints, counts
     identical to the control project without the overlay."""
-    cfg = _setup(tmp_path, BASE + OPT_IN)
+    cfg = _setup_in(tmp_path / "main", BASE + OPT_IN)
     _run(capsys, cfg, "check")  # writable run: the record lands, keys mint
-    state = _state_file(tmp_path)
+    state = _state_file(tmp_path / "main")
     state.write_text('{"opted_in": ["other"]}\n', encoding="utf-8")  # out of step
     state.chmod(0o444)  # the record file itself unwritable, its dir unwritable
-    (tmp_path / ".refdes").chmod(0o555)
+    (tmp_path / "main" / ".refdes").chmod(0o555)
     try:
         code, output = _run(capsys, cfg, "check")
     finally:
-        (tmp_path / ".refdes").chmod(0o755)
+        (tmp_path / "main" / ".refdes").chmod(0o755)
         state.chmod(0o644)
     assert code == 0
     assert len(_notes(output)) == 1  # prints; the recording was skipped
     assert "sealing-optin.json" not in output  # and said nothing about it
     assert _summary(output) == "1 items, 0 errors, 0 warnings"
-    control = _setup_in(tmp_path / "control", BASE)  # no overlay, same tree
+    control = _setup_in(tmp_path / "control", BASE)  # no overlay, sibling tree
     code, output = _run(capsys, control, "check")
     assert code == 0
     assert _summary(output) == "1 items, 0 errors, 0 warnings"
