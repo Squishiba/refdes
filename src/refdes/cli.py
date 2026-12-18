@@ -5,8 +5,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import posixpath
 import re
+import shutil
 import sys
+from dataclasses import replace
 from importlib.metadata import PackageNotFoundError
 
 from . import adopt as adopt_mod
@@ -35,6 +38,7 @@ from . import revise as revise_mod
 from . import scaffold as scaffold_mod
 from . import schema_json as schema_json_mod
 from . import seal as seal_mod
+from . import split as split_mod
 from . import stub_tests as stub_tests_mod
 from . import threads as threads_mod
 from . import workspaces as workspaces_mod
@@ -556,6 +560,11 @@ def cmd_check(args) -> int:
     # The whole project still parses and resolves links regardless of --board/
     # --workspace -- only what gets reported below is narrowed.
     build_mod.build(project, seal_write=False, reseal=False)
+    # Split-file facts (docs/design/file-splitting.md §2/§6): over-limit files
+    # warn -- permanently, never a gate (§7.2, and never a release-gate rule) --
+    # and a split manifest that no longer describes the files on disk reports
+    # its own inconsistencies.
+    split_mod.check_project(project)
     if args.allow_unreachable and not args.refresh:
         print(
             f"note: {citations_mod.ALLOW_UNREACHABLE_FLAG} without --refresh has "
@@ -3329,6 +3338,308 @@ def cmd_navis(args) -> int:
     return 1 if load_errors else 0
 
 
+def _split_logical(project: Project, target: str) -> str:
+    """Resolve a `refdes split <file>` argument to a logical (chunk-1)
+    path: a chunk name resolves through its manifest (§3: the argument
+    names a chunk, its logical file, or a not-yet-split file)."""
+    rel = posixpath.normpath(target.replace(os.sep, "/"))
+    return split_mod.logical_file_of(project, rel)
+
+
+def _split_by_overrides(args) -> tuple[dict, str | None]:
+    """The `--by` flags as trigger-field overrides for this run (§3: given
+    flags override config). The design doc's `--by numbers=` / `--by
+    dates=` spellings are accepted as aliases of `id-range=` /
+    `date-span=`."""
+    overrides: dict = {}
+    for spec in args.by or []:
+        key, sep, value = spec.partition("=")
+        key, value = key.strip().lower(), value.strip()
+        if not sep:
+            return {}, (
+                f"--by {spec!r}: expected KEY=VALUE -- entries=N, lines=N, "
+                "id-range=N, date-span=TOK (aliases: numbers=N, dates=TOK)"
+            )
+        if key in ("date-span", "dates"):
+            if dates_mod.parse_span(value) is None:
+                return {}, f"--by {spec!r}: expected a span like 30d, 8w, 3mo, 1y"
+            overrides["date_span"] = value
+            continue
+        field = {
+            "entries": "max_entries",
+            "lines": "max_lines",
+            "id-range": "number_range",
+            "numbers": "number_range",
+        }.get(key)
+        if field is None:
+            return {}, (
+                f"--by {key!r}: expected entries, lines, id-range or "
+                "date-span (aliases: numbers, dates)"
+            )
+        try:
+            number = int(value)
+        except ValueError:
+            number = 0
+        if number < 1:
+            return {}, f"--by {spec!r}: expected a positive whole number"
+        overrides[field] = number
+    return overrides, None
+
+
+def _split_diag_multiset(project: Project, files: set[str] | None) -> list:
+    return sorted(
+        (d.level, d.message)
+        for d in project.diagnostics
+        if files is None or d.file in files
+    )
+
+
+def _split_verify(
+    before_pr: Project, after_pr: Project, logical: str, before_files: set[str]
+) -> list[str]:
+    """The §3 verification, in memory: reparse equality of the logical
+    file's items (ids, fields, links, body -- everything §4 says travels
+    inside verbatim entry bytes, sealed content hashes included), and no
+    drift in the parse diagnostics."""
+    problems: list[str] = []
+
+    def fingerprints(pr: Project) -> dict:
+        out: dict[str, list] = {}
+        for item in pr.local_items:
+            if (
+                item.source_file
+                and split_mod.logical_file_of(pr, item.source_file) == logical
+            ):
+                out.setdefault(item.id, []).append(split_mod.item_fingerprint(item))
+        return out
+
+    before, after = fingerprints(before_pr), fingerprints(after_pr)
+    if sorted(before) != sorted(after):
+        missing = sorted(set(before) - set(after))
+        extra = sorted(set(after) - set(before))
+        problems.append(
+            "the chunks do not reparse to the file's items"
+            + (f": missing {', '.join(missing)}" if missing else "")
+            + (f"; unexpected {', '.join(extra)}" if extra else "")
+        )
+    for item_id in sorted(set(before) & set(after)):
+        if before[item_id] != after[item_id]:
+            problems.append(
+                f"{item_id} reparses with different content in the chunks"
+            )
+    if _split_diag_multiset(before_pr, before_files) != _split_diag_multiset(
+        after_pr, None
+    ):
+        problems.append("the chunks change the parse diagnostics")
+    return problems
+
+
+def _split_merge(project: Project, logical: str, group: dict, dry_run: bool) -> int:
+    """--undo (and `refdes merge`): merge all chunks back into the
+    original, byte for byte (§5), verified against the recorded
+    `split_of:` and reparsed before a single file is written."""
+    if not group:
+        print(f"{logical} is not split; nothing to merge", file=sys.stderr)
+        return 2
+    try:
+        merged = split_mod.merge_chunks(project, logical)
+    except split_mod.SplitError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    problems: list[str] = []
+    staged_dir = None
+    try:
+        staged, staged_dir = split_mod.staged_project(
+            project, {logical: merged.decode("utf-8")}
+        )
+        problems = _split_verify(project, staged, logical, set(group) | {logical})
+    finally:
+        if staged_dir is not None:
+            shutil.rmtree(staged_dir, ignore_errors=True)
+    for message in problems:
+        print(f"{message} -- nothing was written", file=sys.stderr)
+        return 2
+    if dry_run:
+        print(
+            f"merge of {logical} verified: {len(group)} chunks, "
+            f"{len(merged)} bytes, split_of matches -- no files written "
+            "(--dry-run)"
+        )
+        return 0
+    textio.atomic_write_text(
+        os.path.join(project.root, *logical.split("/")), merged.decode("utf-8")
+    )
+    for rel, chunk in group.items():
+        if chunk.part > 1:
+            os.remove(os.path.join(project.root, *rel.split("/")))
+    print(f"merged {len(group)} chunks into {logical}")
+    return 0
+
+
+def cmd_split(args) -> int:
+    """`refdes split` (docs/design/file-splitting.md §3): plan the cut,
+    verify the whole result in memory, and write nothing until every
+    file is proven -- the revise.apply() safety model on a file set.
+    Chunk files land first, chunk 1 (the truncation of the original)
+    last, so a mid-run crash never truncates the pre-split file."""
+    if args.no_write:
+        # split carries its own --dry-run; --no-write is the promise to
+        # run read-only, and a split is not a read-only operation.
+        return _refuse_no_write("refdes split", "source files")
+    project, _stale = _load(args)
+    overrides, by_error = _split_by_overrides(args)
+    if by_error:
+        print(by_error, file=sys.stderr)
+        return 2
+    logical = _split_logical(project, args.file)
+    group = {
+        rel: chunk
+        for rel, chunk in project.split_chunks.items()
+        if split_mod.logical_file_of(project, rel) == logical
+    }
+    if args.undo:
+        if args.by:
+            print("--by does not apply to --undo", file=sys.stderr)
+            return 2
+        return _split_merge(project, logical, group, args.dry_run)
+    if args.by and args.replan:
+        print(
+            "--replan re-cuts to the configured triggers; pass --by on a "
+            "plain 'refdes split' to override them for one run",
+            file=sys.stderr,
+        )
+        return 2
+    if group and not args.replan:
+        print(
+            f"{logical} is already split into {len(group)} chunks -- "
+            f"'refdes split {logical} --replan' re-cuts it, "
+            f"'refdes split {logical} --undo' merges it back",
+            file=sys.stderr,
+        )
+        return 2
+    if args.replan and not group:
+        print(
+            f"{logical} is not split; --replan re-cuts an existing split",
+            file=sys.stderr,
+        )
+        return 2
+
+    staged_dir = staged2_dir = None
+    try:
+        if group:
+            try:
+                merged = split_mod.merge_chunks(project, logical)
+            except split_mod.SplitError as exc:
+                print(str(exc), file=sys.stderr)
+                return 2
+            original = merged.decode("utf-8")
+            digest = next(iter({chunk.split_of for chunk in group.values()}))
+        else:
+            path = os.path.join(project.root, *logical.split("/"))
+            if not os.path.isfile(path):
+                print(f"no such file: {logical}", file=sys.stderr)
+                return 2
+            with open(path, "r", encoding="utf-8", newline="") as fh:
+                original = fh.read()
+            digest = split_mod.split_of_bytes(original.encode("utf-8"))
+
+        types = {
+            item.type
+            for item in project.local_items
+            if item.source_file
+            and split_mod.logical_file_of(project, item.source_file) == logical
+        }
+        triggers = project.split.triggers_for(logical, types)
+        if overrides:
+            triggers = replace(triggers, **overrides)
+        if args.at_markers:
+            triggers = replace(triggers, markers=True)
+        if not triggers.active():
+            print(
+                f"no split triggers configured for {logical}: pass --by "
+                "entries=N (also lines=N, id-range=N, date-span=TOK) or "
+                "--at-markers, or set split: in refdes-project.yaml",
+                file=sys.stderr,
+            )
+            return 2
+
+        staged, staged_dir = split_mod.staged_project(project, {logical: original})
+        yaml_items = None
+        if logical.endswith((".yaml", ".yml")):
+            yaml_items = [
+                item for item in staged.local_items if item.source_file == logical
+            ]
+        plan = split_mod.plan_split(
+            staged,
+            logical,
+            original,
+            triggers,
+            triggers.markers,
+            yaml_items=yaml_items,
+        )
+        if plan is None:
+            print(f"{logical} has no entries to split")
+            return 0
+        if not plan.cuts:
+            print(f"{logical} is under every configured split limit; nothing to do")
+            return 0
+        blobs = split_mod.build_chunks(logical, original, plan, digest)
+
+        # The §3 discipline: prove every file before writing any.
+        recon = b"".join(split_mod.strip_blob(blob) for blob in blobs)
+        if recon != original.encode("utf-8"):
+            print(
+                "internal error: the chunk arithmetic did not reproduce the "
+                "original bytes -- nothing was written",
+                file=sys.stderr,
+            )
+            return 2
+        staged_chunks, staged2_dir = split_mod.staged_project(
+            project, {blob.rel: blob.text for blob in blobs}
+        )
+        for message in _split_verify(staged, staged_chunks, logical, {logical}):
+            print(f"{message} -- nothing was written", file=sys.stderr)
+            return 2
+
+        count = len(blobs)
+        title = f"{logical}: {count} chunks (split_of {digest[:12]}...)"
+        print(f"planned split of {title}" if args.dry_run else f"split of {title}")
+        for blob in blobs:
+            ids = f"{blob.first_id}..{blob.last_id}" if blob.first_id else "(no ids)"
+            print(
+                f"  {blob.rel}  part {blob.part}/{count}  {ids}  {blob.lines} lines"
+            )
+        if args.dry_run:
+            print("no files written (--dry-run)")
+            return 0
+        for blob in blobs[1:]:
+            textio.atomic_write_text(
+                os.path.join(project.root, *blob.rel.split("/")), blob.text
+            )
+        textio.atomic_write_text(
+            os.path.join(project.root, *blobs[0].rel.split("/")), blobs[0].text
+        )
+        keep = {blob.rel for blob in blobs}
+        for rel in group:
+            if rel not in keep:
+                os.remove(os.path.join(project.root, *rel.split("/")))
+        return 0
+    finally:
+        for tmp in (staged_dir, staged2_dir):
+            if tmp is not None:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+
+def cmd_merge(args) -> int:
+    """`refdes merge <file>`: the alias of `refdes split <file> --undo` (§3)."""
+    args.undo = True
+    args.by = None
+    args.at_markers = False
+    args.replan = False
+    args.dry_run = False
+    return cmd_split(args)
+
+
 def _version_line() -> str:
     """The `--version` output: the installed package's own version, or an
     honest admission when running from a raw checkout with nothing installed.
@@ -4063,6 +4374,49 @@ def main(argv: list[str] | None = None) -> int:
         "the same item edited since the baseline was stamped",
     )
     p_keys_restore.set_defaults(func=cmd_keys_restore)
+
+    p_split = sub.add_parser(
+        "split",
+        help="split a large item file into manifest-carrying chunks "
+        "(--undo merges them back byte for byte)",
+    )
+    p_split.add_argument("file", help="the file, a chunk, or a logical split path")
+    p_split.add_argument(
+        "--by",
+        action="append",
+        metavar="KEY=VALUE",
+        help="cut trigger for this run, repeating: entries=N, lines=N, "
+        "id-range=N, date-span=TOK (aliases: numbers=N, dates=TOK); "
+        "overrides the split: config",
+    )
+    p_split.add_argument(
+        "--at-markers",
+        action="store_true",
+        help="cut where manual 'split: true' marker blocks sit",
+    )
+    p_split.add_argument(
+        "--undo",
+        action="store_true",
+        help="merge all chunks back into the original file, byte for byte",
+    )
+    p_split.add_argument(
+        "--replan",
+        action="store_true",
+        help="re-cut an existing split to the current triggers",
+    )
+    p_split.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="show the complete plan without writing",
+    )
+    p_split.set_defaults(func=cmd_split)
+
+    p_merge = sub.add_parser(
+        "merge",
+        help="merge a split file's chunks back (alias of 'split --undo')",
+    )
+    p_merge.add_argument("file", help="the logical file, or any of its chunks")
+    p_merge.set_defaults(func=cmd_merge)
 
     p_review = sub.add_parser(
         "review",

@@ -1,0 +1,79 @@
+file-splitting engine — phases 1-2
+====================================
+
+Phase 1 — parse + config (read-only)
+------------------------------------
+
+Done:
+- Copied docs/design/file-splitting.md from the docs branch into this
+  worktree (first commit).
+- model.py: SplitTriggers/SplitSettings dataclasses (split: config
+  resolution, precedence files.<path> > by_default.<type>), SplitChunk
+  record, Item.logical_file/split_part, Project.split/split_chunks.
+- dates.py: parse_span() for the date_span trigger tokens (30d/8w/3mo/1y).
+- parse.py: recognizes the `split:` single-key marker block in .md
+  (manifest form = mapping value; manual-marker form = `split: true`
+  value, honored only where split.files.<path>.markers is on, per §2)
+  and the `# refdes-split: {...}` tool-comment manifest in .yaml list
+  files. A recognized manifest block counts as block 0 for the
+  defaults:-must-be-first rule (§1). Manifest facts register on
+  Project.split_chunks (cleared at the start of each load_items pass);
+  every item built under a manifest is stamped with logical_file /
+  split_part.
+- schema.py: "split" joins _KNOWN_SETTINGS; load_project wires
+  Project.split from the validated block.
+- configcheck.py: BlockChecker.split() nested validation
+  (by_default/files shape, positive whole numbers, span tokens,
+  markers bool, unknown keys a hard error naming the block path).
+- split.py (read half, phase 1): check_project() — over-limit warnings
+  per the §2 triggers (max_lines/max_entries/date_span/number_range)
+  for every configured logical file's chunks, and the §6 manifest
+  cross-check: missing/duplicate part and missing split_of digest are
+  errors, `of:` mismatch and cross-chunk split_of disagreement are
+  reported per §1/§3 posture (of: warn-only; digest mismatch is what
+  the phase-2 merge refuses to write, so check calls it an error).
+- cli.py: cmd_check calls split_mod.check_project after build.
+
+Notes / decisions:
+- The doc's §3 CLI sketch lists --by numbers=/dates= + --replan; the
+  task's binding CLI surface is --by entries=,lines=,id-range=,date-span=
+  + --at-markers + --undo + --dry-run. Phase 2 ships that; the doc
+  spellings are accepted as aliases.
+- md chunks 2..N need the file's head (defaults:/section blocks before
+  the first entry) copied verbatim to keep reparse equality; the
+  manifest records the copied span's byte length (same mechanism as the
+  yaml preamble copy, §5) — recorded in the manifest `preamble:` field
+  for both serializations.
+
+Phase 2 — split/merge writer + CLI
+----------------------------------
+DONE. split.py grew the engine (entry spans, plan_cuts, build_chunks,
+merge_chunks, item_fingerprint, staged_project) and cli.py got
+cmd_split/cmd_merge. Safety model per §3: verify everything in memory
+(arithmetic reproduces the original bytes; chunks reparse to the same
+item fingerprints and the same diagnostics) before writing; chunk files
+land before chunk 1; digest disagreement makes the merge refuse and
+touch nothing. tests/test_split_cli.py (14 tests) green; full suite
+green (6606 passed).
+
+Incident worth recording: the phase-1 commit silently deleted `or
+self.rewritten_targets` from LoadWrites.__bool__ (model.py) while
+inserting the split dataclasses — a whole-suite regression
+(test_load_time_writes) caught it in phase 2; restored, and phase-1's
+diff was audited line-by-line for other `-` lines (the rest were
+intentional). Lesson: after a big insertion via script, diff the commit
+for deletions before committing.
+
+Phase 1 status: DONE. tests/test_split_parse.py (35 tests) green;
+test_parse/markdown/equivalence, test_config_split, test_yaml_loaders,
+test_crossplatform_lint (97) and the two config-key suites (76) green.
+Fixtures use write_bytes/read_bytes so line endings are the fixture's
+(test_crossplatform_lint R1). Notable fix during test-out:
+split_logical now initializes to rel, not "" — marker opt-in must work
+on an UNSPLIT file (that's where the first split is made from).
+
+Deviations from the task prompt:
+- Prompt cites check.py:1012-1024; no check.py exists in the repo
+  (check logic is cli.py cmd_check). Verified by running.
+- split.py created in phase 1 (the read/check half), since §6 puts the
+  manifest cross-check in phase 1.

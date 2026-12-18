@@ -132,12 +132,16 @@ class Entry:
     ``path`` is project-root-relative with forward slashes. ``original`` is
     the file's bytes before the save, or ``None`` when the file did not
     exist. ``replacement`` is what the save writes -- recorded only as a
-    hash, because the live file becomes the replacement.
+    hash, because the live file becomes the replacement -- or ``None``
+    when the save REMOVES the file (a split file's editor save that
+    empties a chunk, docs/design/file-splitting.md §4). A removal entry
+    must name a file that existed; ``recover`` treats the live file's
+    absence as "the removal landed" and puts the original back.
     """
 
     path: str
     original: bytes | None
-    replacement: bytes
+    replacement: bytes | None
 
 
 # ---------------------------------------------------------------------------
@@ -538,7 +542,16 @@ def _manifest_entries(manifest: object, project_root: str) -> tuple[str, list[di
         if key in seen:
             raise JournalCorrupt(f"journal manifest lists the path {path!r} twice")
         seen.add(key)
-        if not _is_sha256(replacement_sha):
+        removed = raw.get("removed", False)
+        if not isinstance(removed, bool):
+            raise JournalCorrupt(f"journal entry for {path!r} has a malformed removed flag")
+        if removed:
+            if replacement_sha is not None or not existed:
+                raise JournalCorrupt(
+                    f"journal entry for {path!r} records a removal with a "
+                    "replacement hash or of a file that did not exist"
+                )
+        elif not _is_sha256(replacement_sha):
             raise JournalCorrupt(
                 f"journal entry for {path!r} has a malformed replacement hash"
             )
@@ -558,6 +571,7 @@ def _manifest_entries(manifest: object, project_root: str) -> tuple[str, list[di
                 "existed": existed,
                 "original_sha256": original_sha,
                 "replacement_sha256": replacement_sha,
+                "removed": removed,
             }
         )
     problems = _namespace_problems(project_root, [entry["path"] for entry in normalized])
@@ -586,6 +600,11 @@ def begin(project_root: str, entries: Sequence[Entry]) -> str:
     a failed begin leaves nothing behind.
     """
     _validate_entries(project_root, entries)
+    for entry in entries:
+        if entry.replacement is None and entry.original is None:
+            raise ValueError(
+                f"{entry.path!r}: a removal entry must name a file that existed"
+            )
     journal = _journal_path(project_root)
     if os.path.islink(journal):
         # A symlink AT the journal path: begin never follows it. When
@@ -618,14 +637,19 @@ def begin(project_root: str, entries: Sequence[Entry]) -> str:
             existed = entry.original is not None
             if existed:
                 _atomic_write_bytes(os.path.join(orig_dir, f"{index}.bin"), entry.original)
-            manifest_entries.append(
-                {
-                    "path": entry.path,
-                    "existed": existed,
-                    "original_sha256": _sha256(entry.original) if existed else None,
-                    "replacement_sha256": _sha256(entry.replacement),
-                }
-            )
+            record = {
+                "path": entry.path,
+                "existed": existed,
+                "original_sha256": _sha256(entry.original) if existed else None,
+                "replacement_sha256": (
+                    None if entry.replacement is None else _sha256(entry.replacement)
+                ),
+            }
+            if entry.replacement is None:
+                # Only removal entries carry the key, so every journal a
+                # non-removing save writes stays byte-identical to before.
+                record["removed"] = True
+            manifest_entries.append(record)
         manifest = json.dumps(
             {"transaction": transaction_id, "entries": manifest_entries},
             indent=2,
@@ -901,6 +925,8 @@ def recover(project_root: str) -> list[str]:
         live = _live_path(project_root, entry["path"])
         kind = _classify(live)
         if kind == "missing":
+            if entry["removed"]:
+                continue  # the removal landed: the restore below puts it back
             if entry["existed"]:
                 raise JournalCorrupt(
                     f"the live file {entry['path']!r} is missing: the journal "

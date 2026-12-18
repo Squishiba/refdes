@@ -8,6 +8,7 @@
 
 import { api } from './api.js';
 import { createEditor } from './editor.js';
+import { createLogicalFileView } from './logical-file.js';
 import { getDraft } from './drafts.js';
 import { isOverrideOpen, keepOverrideOpen } from './overrides.js';
 import { homeNavisToggle } from './navis-panel.js';
@@ -444,6 +445,10 @@ export async function renderItem(container, handle) {
     if (editor.sourcePicker) body.appendChild(editor.sourcePicker);
   }
   container.appendChild(body);
+  // A split file's one textarea over the whole logical file (file-splitting
+  // §7.3): only present when the server sent `edit.split`.
+  const logical = createLogicalFileView(item, handle, rerender);
+  if (logical) container.appendChild(logical.node);
   container.appendChild(editor.node);
 
   // D8/D9: everything that used to sit below the body moves into the side

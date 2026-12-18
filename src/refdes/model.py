@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import errno
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, NamedTuple
 
 from .calc import Equation
 
@@ -595,6 +595,13 @@ class Item:
     backlinks: dict[str, list[str]] = field(default_factory=dict)
     source_file: str = ""
     source_line: int = 1
+    # docs/design/file-splitting.md §1: for an item carried in a split chunk,
+    # the project-relative path of the chunk-1 file (the logical file
+    # identity) and the `part:` of this chunk's manifest; ""/0 for an item
+    # in a not-split file. Entry order is manifest `part:` order, then file
+    # order within a chunk (§4).
+    logical_file: str = ""
+    split_part: int = 0
     # Absolute 1-indexed line of body's own first line in source_file -- distinct
     # from source_line (the front-matter's), since calc diagnostics and the
     # editor extension need to point *inside* the body. None when body did not
@@ -968,6 +975,107 @@ class LoadWrites:
         )
 
 
+# The trigger keys a split: entry (per-type default or per-file override)
+# takes -- the one list shared by configcheck's validation and
+# SplitTriggers.merge, so the two can never disagree about what a limit is.
+SPLIT_TRIGGER_KEYS = ("max_entries", "max_lines", "date_span", "number_range")
+
+
+@dataclass
+class SplitTriggers:
+    """One split-trigger set: a `split.by_default.<type>` or `split.files.<path>`
+    entry of refdes-project.yaml (docs/design/file-splitting.md §2).
+
+    Absent (None) means the trigger is off; `markers` is a bool because
+    §7.4 makes the manual marker a per-file opt-in with a real default
+    (off, so prose `---` rules stay literal).
+    """
+
+    max_entries: int | None = None
+    max_lines: int | None = None
+    date_span: str | None = None  # span token, e.g. "3mo" (dates.parse_span)
+    number_range: int | None = None
+    markers: bool = False
+
+    def merge(self, over: SplitTriggers) -> SplitTriggers:
+        """`self` with every key `over` sets replacing it -- the per-file
+        override over the per-type default (§2's precedence), key by key."""
+        kwargs = {}
+        for key in SPLIT_TRIGGER_KEYS:
+            value = getattr(over, key)
+            kwargs[key] = value if value is not None else getattr(self, key)
+        kwargs["markers"] = over.markers or self.markers
+        return SplitTriggers(**kwargs)
+
+    def active(self) -> bool:
+        """Whether this set plans any cuts at all (markers alone counts)."""
+        return any(
+            getattr(self, key) is not None for key in SPLIT_TRIGGER_KEYS
+        ) or self.markers
+
+
+@dataclass
+class SplitSettings:
+    """The resolved `split:` block of refdes-project.yaml (§2).
+
+    Default-empty: the default posture is "no splitting" -- adopting the
+    feature never reorganizes a project that did not ask (§2).
+    """
+
+    by_default: dict[str, SplitTriggers] = field(default_factory=dict)
+    files: dict[str, SplitTriggers] = field(default_factory=dict)
+
+    def triggers_for(self, logical_rel: str, item_types: set[str]) -> SplitTriggers:
+        """The effective triggers for one logical file: per-type defaults of
+        the types present (most restrictive per key, so a mixed-type file
+        honors its tightest declared limit), overridden per key by the
+        `files.<path>` entry. `logical_rel` is the chunk-1 path, slash-form.
+        """
+        merged = SplitTriggers()
+        for type_name in sorted(item_types):
+            base = self.by_default.get(type_name)
+            if base is not None:
+                merged = merged.merge(base)
+        over = self.files.get(logical_rel)
+        if over is not None:
+            merged = merged.merge(over)
+        return merged
+
+    def markers_enabled(self, logical_rel: str) -> bool:
+        """§2: manual `split: true` markers are honored only where
+        `files.<path>.markers` is on (off by default, everywhere)."""
+        over = self.files.get(logical_rel)
+        return bool(over and over.markers)
+
+
+class SplitChunk(NamedTuple):
+    """One chunk's `split:` manifest, as recognized by the parser
+    (docs/design/file-splitting.md §1): md front-matter block, yaml
+    tool-comment line. Registered on `Project.split_chunks`, keyed by the
+    chunk's project-relative path, for the check cross-check and the
+    split engine.
+
+    `file` is the chunk-1 basename (the logical identity, §1); `part` is
+    authoritative order, `of` the warn-only cross-check. `split_of` is the
+    sha256 of the pre-split bytes every chunk of one split carries (§5).
+    `manifest`/`preamble` record the byte lengths of every region the tool
+    inserted at the chunk head -- the manifest region itself, and (md
+    chunks 2..N: the copied defaults head; yaml chunks 2..N: the copied
+    preamble) -- which is what makes the merge pure byte arithmetic (§5).
+    """
+
+    file: str
+    part: int
+    of: int
+    split_of: str
+    manifest: int = 0
+    preamble: int = 0
+
+    @property
+    def logical_name(self) -> str:
+        return self.file
+
+
 @dataclass
 class Project:
     title: str
@@ -1161,6 +1269,15 @@ class Project:
     # matches today's behaviour except `publish_datasheets` (see its own field)
     # and `sigfigs`/`baseline_identity`, which had no prior behaviour to match.
     sigfigs: int = 4
+    # The resolved `split:` block of refdes-project.yaml (schema.py wires
+    # it from configcheck's validation) -- docs/design/file-splitting.md §2.
+    # Default-empty: adopting the feature never reorganizes a project that
+    # did not ask.
+    split: SplitSettings = field(default_factory=SplitSettings)
+    # Every chunk's recognized manifest, keyed by the chunk's project-relative
+    # path (`SplitChunk`). Filled by parse during `load_items`, cleared at the
+    # start of every parse pass; empty for a project with no split files.
+    split_chunks: dict[str, SplitChunk] = field(default_factory=dict)
     item_layout: str = "flat"  # "flat" | "workspace" -- see model.ITEM_LAYOUTS
     baseline_identity: str = "os_user"  # "os_user" | "git_identity"
     require_rejection_rationale: bool = True  # decision.rationale required_when toggle

@@ -207,3 +207,9 @@ ul.diagnostics, ul.checks { list-style: none; margin: 0; padding: 0; }
 .navis-archive:disabled, .navis-restore:disabled, .navis-mint:disabled { opacity: .55; cursor: not-allowed; }
 .navis-mint { margin-left: 0; margin-top: 8px; }
 .navis-error { margin: 6px 0 0; color: var(--warn); font-size: 11px; font-weight: 600; }
+/* The logical-file view of a split file (logical-file.js, file-splitting §7.3). */
+.logical-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.logical-tab.current { border-color: var(--accent); font-weight: 600; }
+.logical-text { width: 100%; box-sizing: border-box; font: 12px/1.45 monospace; }
+.logical-bar { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.logical-bar .logical-status { flex: 1; }

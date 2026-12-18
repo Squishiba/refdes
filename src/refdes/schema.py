@@ -25,6 +25,8 @@ from .model import (
     ON_CHANGE_LOG_OLD,
     ON_CHANGE_MODES,
     RELEASE_GATE_DEFAULTS,
+    SplitSettings,
+    SplitTriggers,
     accepts_old_on_change_log,
     on_change_log_renamed_message,
     SEALING_BUILD,
@@ -85,6 +87,10 @@ _KNOWN_SETTINGS = {
     "lint_own_tags",
     "release_gate",
     "cross_workspace_severity",
+    # docs/design/file-splitting.md §2: the split triggers. Enforcement is
+    # report + command forever (§7.2) -- this block configures the warning
+    # and `refdes split`, and gates nothing.
+    "split",
 } | _PROJECT_SETTING_KEYS
 
 LEGACY_CONFIG_ERROR = (
@@ -743,6 +749,22 @@ def _parse_check_severity(
     return resolved
 
 
+def _split_settings(cfg: dict[str, Any]) -> SplitSettings:
+    """The resolved `split:` block (configcheck validated it) as the
+    `model.SplitSettings` the check warning and the split engine read
+    (docs/design/file-splitting.md §2)."""
+    return SplitSettings(
+        by_default={
+            str(tname): SplitTriggers(**triggers)
+            for tname, triggers in (cfg.get("by_default") or {}).items()
+        },
+        files={
+            str(fpath): SplitTriggers(**triggers)
+            for fpath, triggers in (cfg.get("files") or {}).items()
+        },
+    )
+
+
 def load_project(config_path: str | None = None, start: str = ".") -> Project:
     path = config_path or find_config(start)
     if os.path.basename(os.path.abspath(path)) == LEGACY_CONFIG_NAME:
@@ -1116,6 +1138,7 @@ def load_project(config_path: str | None = None, start: str = ".") -> Project:
         lint_own_tags=settings["lint_own_tags"],
         release_gate=settings["release_gate"],
         cross_workspace_severity=settings["cross_workspace_severity"],
+        split=_split_settings(blocks["split"]),
         preset_provided_types=preset_provided_types,
         preset_provided_links=preset_provided_links,
         standard_base=standard_base,
