@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 
@@ -417,3 +418,33 @@ def test_the_review_panel_copies_validates_and_imports_without_losing_the_users_
     assert results["panelBelowCreate"] is True
     assert results["formTypeSelectIntact"] is True
     assert results["createStillPostsOnce"] is True
+
+
+def test_every_class_the_panel_builds_has_a_layout_rule():
+    """The mishy-mashy regression: review.js builds the panel from .review-*
+    classes, and there was no stylesheet for any of them, so the panel
+    opened in browser-default styling (fixed-width textareas, inline
+    selects, stacked jumble). Every class review.js builds must have a rule
+    in review.css, and the editor page must load it.
+    """
+    css = open(os.path.join(STATIC, "review.css"), encoding="utf-8").read()
+    js = open(os.path.join(STATIC, "review.js"), encoding="utf-8").read()
+    built = set()
+    for class_string in re.findall(r"el\('[a-z]+', '([^']+)'", js):
+        tokens = class_string.split()
+        # buttons are styled by .btn (style.css) plus the icon sizing rule
+        # for .review-btn (icons.css); their per-action modifier names carry
+        # no layout of their own and are exempt.
+        if "btn" in tokens:
+            continue
+        built.update(t for t in tokens if t.startswith("review-"))
+    assert built, "the scan must find the classes review.js builds"
+    missing = sorted(c for c in built if ("." + c) not in css)
+    assert not missing, f"classes review.js builds with no layout rule: {missing}"
+    index = open(os.path.join(STATIC, "index.html"), encoding="utf-8").read()
+    assert 'href="/edit/static/review.css"' in index, "the editor page must load review.css"
+    # the layout promises that fix the jumble: full-width boxes and a
+    # label-aligned scope grid (the defaults give a 180px textarea and
+    # inline selects).
+    assert "width: 100%" in css, "the text boxes must be full-width"
+    assert "grid-template-columns: max-content" in css, "scope rows must align label to control"

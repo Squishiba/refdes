@@ -1,0 +1,32 @@
+Task: fix the LLM review GUI "mishy mashy" layout.
+
+Root cause: review.js builds the whole panel from .review-* classes
+(review-panel, review-summary, review-scope, review-row, review-prompt,
+review-input, review-destination, review-actions, review-messages,
+review-status kinds, review-problem, review-item-link) and NO stylesheet
+defined any of them — the panel opened in browser-default styling (180px
+textareas, inline selects, unaligned stack). Confirmed by a headless-Chromium
+probe against a live serve (screenshot + geometry in .scratch/, and the
+probe's pre-fix run: no panel CSS in any stylesheet — grep of style.css /
+layout.css for '.review' finds only icons.css sizing rules for .review-btn /
+.review-summary).
+
+Fix: new src/refdes/serve/static/review.css with one rule per class (project
+CSS convention), linked from index.html. Full-width text boxes and destination
+input, auto-fit grid for the board/workspace scope rows (label aligned to
+control, max-content + 1fr), flex action row, status colors from the
+--ok/--bad/--muted vocabulary, problem lines as monospace red callouts.
+
+Test: tests/test_editor_review_ui.py gains
+test_every_class_the_panel_builds_has_a_layout_rule — scans every class
+string review.js builds (buttons exempt: .btn + icons.css own them), asserts
+each has a rule in review.css, that index.html links it, and that the layout
+promises (width: 100%, max-content grid) are present. Red before the css
+file existed, green after.
+
+Verified in browser: probe geometry after the fix — panel inner x=322 w=751;
+review-prompt/input/destination all x=337 w=721 (full content width, left
+edges aligned); action buttons share x=337. Scope rows not rendered in the
+probe project (no boards declared) — row grid is exercised structurally.
+
+Finished: yes. Branch fix/review-gui-layout, PR to main.
