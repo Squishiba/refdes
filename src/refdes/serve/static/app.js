@@ -11,6 +11,7 @@ import { createForm } from './create.js';
 import { mountNavisPanel, homeNavisToggle } from './navis-panel.js';
 import { homeSidePanel } from './sidepanel.js';
 import { initRail } from './layout.js';
+import { createTourControl, createTourInvite, startTour } from './tour.js';
 
 const banner = document.getElementById('banner');
 const sidebar = document.getElementById('sidebar');
@@ -22,6 +23,16 @@ const railToggle = document.getElementById('rail-toggle');
 // The filters and the item list share one left column (design D1); ☰ collapses
 // it to a rail and the browser remembers the choice.
 initRail(leftColumn, railToggle);
+
+// The tutorial (tour.js) is an overlay, not a route: it owns no pane, so no
+// pane-clear teardown applies to it. The Tour button lives in the top bar;
+// the invite bar mounts under it and re-checks (seen? list route?) on every
+// navigation.
+const tourInvite = createTourInvite({ launch: () => startTour() });
+const topbar = document.querySelector('.topbar');
+if (topbar && topbar.parentNode) topbar.parentNode.insertBefore(tourInvite.node, topbar.nextSibling);
+window.addEventListener('hashchange', tourInvite.refresh);
+createTourControl({ launch: () => startTour() });
 
 function parseRoute() {
   const hash = location.hash || '#/items';
