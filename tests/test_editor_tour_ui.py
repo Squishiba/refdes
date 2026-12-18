@@ -219,6 +219,21 @@ results.stepsRegistryOk =
   );
 results.stepIdsUnique = new Set(TOUR_STEPS.map((s) => s.id)).size === TOUR_STEPS.length;
 
+// The follow-along step is practice-driven; the item-pane steps open (and
+// keep) an item instead of navigating to the list, which would hide the
+// pane they spotlight.
+results.practiceStepOk = (() => {
+  const s = TOUR_STEPS.find((x) => x.id === 'open-an-item');
+  return !!s && s.practice === true && typeof s.done === 'function';
+})();
+results.itemPaneNavsOk =
+  ['field-grid', 'format-bar', 'live-calc', 'save-bar', 'side-panel'].every(
+    (id) => TOUR_STEPS.find((x) => x.id === id).nav === 'first-item'
+  ) &&
+  ['welcome', 'sidebar-search', 'list-rows', 'open-an-item'].every(
+    (id) => TOUR_STEPS.find((x) => x.id === id).nav === '#/items'
+  );
+
 // -- the top-bar control: glyph injected, click launches
 {
   let launches = 0;
@@ -235,16 +250,22 @@ results.stepIdsUnique = new Set(TOUR_STEPS.map((s) => s.id)).size === TOUR_STEPS
 {
   const store = storageStub();
   locationStub.hash = '#/items';
-  const invite = createTourInvite({ storage: store });
+  const invite = createTourInvite({ storage: store, doc: documentStub });
   results.inviteShown = invite.node.hidden === false;
+  results.inviteOpensBodyClass =
+    (body.className || '').split(/\s+/).includes('tour-invite-open');
   locationStub.hash = '#/items/REQ-001';
   invite.refresh();
   results.inviteHiddenOnItem = invite.node.hidden === true;
+  results.inviteClassGoneOnItem =
+    !(body.className || '').split(/\s+/).includes('tour-invite-open');
   locationStub.hash = '#/items';
   invite.refresh();
   results.inviteBackOnList = invite.node.hidden === false;
   findByClass(invite.node, 'tour-invite-dismiss').click();
   results.dismissHides = invite.node.hidden === true;
+  results.dismissClassGone =
+    !(body.className || '').split(/\s+/).includes('tour-invite-open');
   results.dismissSeen = JSON.parse(store.getItem(TOUR_STORAGE_KEY)).seen === true;
   const seenStore = storageStub();
   seenStore.setItem(TOUR_STORAGE_KEY, JSON.stringify({ seen: true, step: 3 }));
@@ -295,6 +316,50 @@ results.stepIdsUnique = new Set(TOUR_STEPS.map((s) => s.id)).size === TOUR_STEPS
   results.navApplied = locationStub.hash === '#/new';
   results.navCounter = counterText();
   tour.destroy();
+}
+
+// -- a practice step: the blocker yields clicks; meeting the goal advances
+{
+  locationStub.hash = '#/items';
+  const steps = [
+    {
+      id: 'drill', sel: '#list', title: 'Do it', text: 'click a row',
+      practice: true, done: () => locationStub.hash.startsWith('#/items/'),
+    },
+    { id: 'after', sel: '.detail', title: 'After', text: 'next step' },
+  ];
+  const tour = startTour({ doc: documentStub, win: windowStub, loc: locationStub, storage: storageStub(), steps });
+  await tick(40);
+  const blocker = findByClass(documentStub.body, 'tour-blocker');
+  results.practiceClassOn = (blocker.className || '').split(/\s+/).includes('practice');
+  locationStub.hash = '#/items/REQ-001';
+  await tick(40);
+  results.practiceAdvanced = counterText() === '2 / 2';
+  const blocker2 = findByClass(documentStub.body, 'tour-blocker');
+  results.practiceClassOff = !(blocker2.className || '').split(/\s+/).includes('practice');
+  tour.destroy();
+}
+
+// -- 'first-item' nav: opens the first list row, keeps an item already open
+{
+  locationStub.hash = '#/items';
+  const link = mk('a', 'item-link');
+  link.href = '#/items/REQ-007';
+  const row = mk('li', 'item-row');
+  row.appendChild(link);
+  listPane.appendChild(row);
+  const steps = [{ id: 'fi', nav: 'first-item', sel: '.detail', title: 'FI', text: 'item pane step' }];
+  const tour = startTour({ doc: documentStub, win: windowStub, loc: locationStub, storage: storageStub(), steps });
+  await tick(40);
+  results.firstItemNavOpens = locationStub.hash === '#/items/REQ-007';
+  results.firstItemCounter = counterText();
+  tour.destroy();
+  locationStub.hash = '#/items/REQ-002';
+  const tour2 = startTour({ doc: documentStub, win: windowStub, loc: locationStub, storage: storageStub(), steps });
+  await tick(40);
+  results.firstItemKeepsOpen = locationStub.hash === '#/items/REQ-002';
+  tour2.destroy();
+  listPane.removeChild(row);
 }
 
 // -- Escape: destroys the overlay, keeps the persisted progress
@@ -375,6 +440,10 @@ def test_the_tour_walks_persists_and_destroys_under_node():
     assert r["stepsRegistryOk"] is True
     assert r["stepIdsUnique"] is True
 
+    # the follow-along step is practice-driven; item-pane steps use first-item
+    assert r["practiceStepOk"] is True
+    assert r["itemPaneNavsOk"] is True
+
     # the top-bar control: the Tour button gets its glyph and launches
     assert r["controlWired"] is True
     assert r["controlIcon"] is True
@@ -382,9 +451,12 @@ def test_the_tour_walks_persists_and_destroys_under_node():
 
     # the invite bar: unseen + list route only, No thanks marks seen
     assert r["inviteShown"] is True
+    assert r["inviteOpensBodyClass"] is True
+    assert r["inviteClassGoneOnItem"] is True
     assert r["inviteHiddenOnItem"] is True
     assert r["inviteBackOnList"] is True
     assert r["dismissHides"] is True
+    assert r["dismissClassGone"] is True
     assert r["dismissSeen"] is True
     assert r["seenHidesInvite"] is True
 
@@ -408,6 +480,16 @@ def test_the_tour_walks_persists_and_destroys_under_node():
     # a nav step sets the hash and highlights after the hashchange
     assert r["navApplied"] is True
     assert r["navCounter"] == "1 / 1"
+
+    # a practice step yields its clicks and advances when the goal is met
+    assert r["practiceClassOn"] is True
+    assert r["practiceAdvanced"] is True
+    assert r["practiceClassOff"] is True
+
+    # 'first-item' opens the first row and keeps an item already open
+    assert r["firstItemNavOpens"] is True
+    assert r["firstItemCounter"] == "1 / 1"
+    assert r["firstItemKeepsOpen"] is True
 
     # (d) Escape destroys the overlay and keeps the progress
     assert r["escOverlayBefore"] is True
@@ -454,6 +536,17 @@ def test_every_class_the_tour_builds_has_a_rule():
     assert "animation: none" in css[at:], "every animation is off under reduced motion"
     for cls in (".tour-spotlight", ".tour-popover", ".tour-btn .ico"):
         assert cls in css[at:], f"{cls} is animated but not disabled under reduced motion"
+
+    # a practice step makes the blocker click-through, and the open invite
+    # bar pushes the Navis pill/panel clear of its buttons
+    tour_css = open(os.path.join(STATIC, "tour.css"), encoding="utf-8").read()
+    at = tour_css.index(".tour-blocker.practice")
+    assert "pointer-events: none" in tour_css[at:at + 120]
+    for sel in (
+        "body.tour-invite-open .navis-toggle",
+        "body.tour-invite-open .navis-panel",
+    ):
+        assert sel in tour_css, f"missing rule: {sel}"
 
 
 def test_the_shell_loads_and_wires_the_tour():
