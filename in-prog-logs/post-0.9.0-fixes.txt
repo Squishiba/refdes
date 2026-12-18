@@ -1,0 +1,51 @@
+Post-0.9.0 fixes (2026-12-18, late session)
+
+Three owner-reported issues, each a PR on main.
+
+1. Tour follow-along + Navis (#541). Root causes, confirmed by reading
+   tour.js/tutcontent.js rather than guessing: (a) `.tour-blocker` is a
+   full-screen click blocker by design, so the one step that says "click
+   any item" was unclickable — added practice steps (blocker gets
+   pointer-events: none, tour advances on a hashchange whose step.done()
+   passes); (b) the five item-pane steps declared nav '#/items', which
+   hides the pane they spotlight — in every real build they silently
+   skipped. Added a 'first-item' nav (opens the first list row, keeps an
+   item already open). (c) The invite bar lives in flow under the top
+   bar; the Navis pill is position:fixed top:52px z-index 11 and landed
+   on Start/No-thanks — a body class (tour-invite-open, toggled by
+   createTourInvite.refresh/destroy) shifts pill+panel 34px down in
+   tour.css. The engine uses className strings, not classList, because
+   the node harness implements className.
+   Tests: registry pins (practice flag, nav assignments), harness pins
+   (class toggle, goal advance, first-item open/keep, invite body class
+   on list/off on item/off after dismiss), CSS pins. The tour step-count
+   registry pins needed no change (ids/count unchanged).
+
+2. Nested project markers (#542). The blank-stub incident: `refdes init`
+   inside a project writes a stub WHEREVER it runs (it already refuses
+   to clobber the real file — verified, scaffold.init raises), and every
+   command from that subdirectory builds the stub; the outer project is
+   invisible because config discovery stops at the first marker. Two
+   warnings: marker ABOVE the chosen root (schema.load_project walks the
+   rest of the chain, one isfile per level); marker INSIDE items/ (the
+   walk source_files already does, filename compare, free). Warnings, not
+   blocks — monorepos are legitimate. One test fixture
+   (test_sealing_optin_note) was nesting its control project inside the
+   main fixture project — the new warning is right about that layout, so
+   the fixture now keeps them as siblings.
+
+3. Descriptive preview 404 (#543). _deny was text/plain "not found". The
+   preview surface now answers 404 with an HTML page: names the path;
+   for ID@key.html (the pre-0.9.0 composite-link shape) explains the
+   key pin, links the bare page when it exists (extension-first split —
+   the @key sits BEFORE .html), and names `refdes build`; a stale page
+   gets the same pointer. Traversal (safe_relative_parts refusals) and
+   the unauthenticated 403 stay generic text/plain — the description
+   helps readers following real links, not probes.
+
+Full suite ran twice (once per the -n 4 gate on #542's branch after the
+fixture fix: 6692; once on #543's branch: 6696). main at e7b24c9e:
+#541 + #542 + #543 on top of 0.9.0.
+
+Status: done. These ship in the next release (fragments pending:
+tour-practice-clicks, nested-project-markers, descriptive-preview-404).
