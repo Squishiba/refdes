@@ -37,6 +37,87 @@ and this project uses [Semantic Versioning](https://semver.org/).
   window. The height is remembered per browser, like the column's
   show/hide choice.
 
+# Boards API fragment
+
+`refdes serve` gained `GET/POST /api/boards`: the editor can now read the
+board registry and manage it — add a board, remove one (with a `not_empty`
+409 naming the item count, and a `force` that drops only the config entry),
+reorder the registry, and rename one (name and/or `path:`). A rename rewrites
+every `board:` pin that names the board (block-style item pins, `defaults:`
+pins in flow style, Markdown front matter), renames the board's seal file,
+and — for an explicit repath only — moves the board's folder under `items/`,
+refusing `folder_exists` when the target directory is already there. Config
+edits keep comments and formatting outside the `boards:` block, go through
+the editor's write journal, and honour `--no-write`, the launch token, and
+the Origin check.
+
+### Added
+
+- **Board management in the editor.** A new Boards panel (`#/boards`,
+-
+  reached by the Boards button under the sidebar's scope controls) lists the
+-
+  project's `boards:` registry in config order with each board's label, path
+-
+  and item count, and offers add, rename (name/path), remove -- with a
+-
+  confirm step that relays the server's not-empty refusal and only offers
+-
+  "Remove anyway" when the refusal lists the count -- and up/down
+-
+  reordering, all over `GET/POST /api/boards`. The server's answers are the
+-
+  authority: every successful op re-renders from the returned board list
+-
+  and refreshes the sidebar's board scope through the existing rebuild
+-
+  signal.
+
+- **Continuations get display ids.** A log entry that declares `follows:`
+  with no `id:` is no longer permanently id-less: the next writable command
+  mints it the next number in its type's series, through the same
+  `.refdes/ids.yaml` ledger and never-reuse rule as `refdes id`, and the
+  load-write notice counts it (`minted 1 id(s) while loading`). Numbers
+  follow the thread (oldest entry first), so a continuation of `LOG-001`
+  lands on `LOG-002`. The surrogate key is minted and kept exactly as
+  before — it stays the identity under the label; the id is added, never
+  changed. `refdes id` keeps allocating heads and now previews continuation
+  mints under `--dry-run`; `--no-write` mints nothing and says so.
+  Threads, worklists, capture announcements, the site and the editor's
+  task pane all name entries by the id. `refdes continue` in the editor
+  mints a keyed tip's missing id in the same transaction as the
+  continuation. See `docs/ids.md` and `docs/design/log-entry-ids.md`.
+
+### Added
+- The editor has an interactive tutorial. The new Tour button in the top
+  bar walks the live editor with a spotlight ring, a dimmed backdrop and a
+  step popover (Back / Next / Finish, Enter and Escape; nav steps jump
+  routes and missing targets are skipped). A Help toggle in the popover
+  (or Shift+H) turns on hover help: clicking any documented element pops
+  a pixel card explaining it. First-time visitors on the items list get a
+  one-time "Take the tour?" bar; progress persists per browser and is
+  cleared by Finish. Worked-example steps can mount live demos.
+
+### Changed
+
+- **Id'd continuations' pages move to their id slug — redirected for one
+  release.** An entry that was minted a display id now gets `<slug>.html`
+  (e.g. `log-002.html`) where it used to live at `<key>.html` (e.g.
+  `bk8059gzh97.html`). For this release only, every site build also writes
+  the entry's old key-slug page as a redirect stub to the id page, so old
+  links keep working. The stubs are manifest-tracked, so the next release
+  retires them with no cleanup step — update permanent links (PR
+  descriptions, external docs) to the id slug during this window.
+  The dev server is unaffected: `/items/<key>` always resolves keys.
+
+### Changed
+- Image uploads from the browser editor are filed into an `assets/`
+  subfolder of the item's own directory (created on first upload) instead
+  of landing beside every item's markdown file, so the folder you browse
+  and review stays clean. The inserted reference (`assets/<name>`) is
+  updated automatically. An explicit destination directory behaves as
+  before: it must already exist. Existing uploads are left where they are.
+
 ### Fixed
 
 Fixed: the live calc column's rows are placed level with the lines of a
@@ -44,6 +125,29 @@ fence anywhere in the body, not only in the first screenful. The 0.7.2
 refactor mirrored only the fenced lines for placement, so in any body
 taller than the visible box the whole row stack rendered off-screen
 (the summary counted the results; the rows were invisible).
+
+### Fixed
+- The design-log timeline's "amends"/"addresses" links to key-pinned
+  targets (`ID@key`, the form a writable load writes into link text)
+  addressed `id@key.html`, which is a 404; the address, link text, and
+  `data-ref` now carry the target's display id, like every other link
+  surface (issue #532). A malformed key-pinned `checks: against:` row
+  likewise showed the raw composite; it now shows the display half.
+
+### Fixed
+- The LLM Review panel (New Item page) opens aligned and readable. It was
+  built with CSS classes that had no stylesheet behind them, so it rendered
+  in browser-default styling: fixed-width textareas, inline selects, and an
+  unaligned stack. Scope selects now align label-to-control in a grid, the
+  prompt/YAML/destination boxes fill the panel width, and status and problem
+  lines use the editor's standard colors.
+
+### Fixed
+- The VS Code "Open in editor" CodeLens no longer does nothing when the
+  editor server cannot start. The click now says why (no project root, a
+  server that failed to boot earlier in the background) and offers
+  **Retry** / **Show server log** in the same message, so a sticky failed
+  boot cannot silently swallow every later click.
 
 ## [0.7.2] - 2026-12-15
 
