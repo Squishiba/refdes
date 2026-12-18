@@ -1,0 +1,255 @@
+/* tour-content.css — styles for the tutorial demos built by tutcontent.js.
+   Owned by the tutorial-content task; the engine's index.html must include
+   this file alongside tour.css. Pixel language: square corners, 2px hard
+   borders, 8px square dots, monospace, steps() animations. Every class here
+   is listed in the header comment of tutcontent.js (parity). */
+
+/* --- step 3: the fake item list ----------------------------------------- */
+.tour-fake-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 440px;
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
+}
+.tour-fake-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 2px solid #4a4d4f;
+  padding: 6px 8px;
+  background: #181a1b;
+  color: #e8e6e3;
+  animation: tour-pop 0.4s steps(2) 1;
+}
+.tour-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 0;
+}
+.tour-dot-bad { background: #d94a4a; }
+.tour-dot-warn { background: #e8a33d; }
+.tour-dot-grey { background: #8a8d8f; }
+.tour-fake-id { font-weight: 700; }
+.tour-fake-title { font-size: 0.85em; opacity: 0.8; }
+
+/* --- step 5: the inherited line with a pulsing arrow -------------------- */
+.tour-inherit-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  border: 2px solid #4a4d4f;
+  padding: 8px 10px;
+  background: #181a1b;
+  color: #e8e6e3;
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
+  max-width: 440px;
+}
+.tour-inherit-label { opacity: 0.7; }
+.tour-inherit-name { opacity: 0.9; }
+.tour-inherit-value { font-weight: 700; }
+.tour-arrow {
+  color: #7fd1ff;
+  font-size: 1.1em;
+  animation: tour-bob 0.7s steps(2) infinite;
+}
+.tour-override-btn {
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
+  font-size: 0.9em;
+  background: #232627;
+  color: #7fd1ff;
+  border: 2px solid #7fd1ff;
+  border-radius: 0;
+  padding: 2px 10px;
+}
+
+/* --- step 6: the typewriter body demo ----------------------------------- */
+.tour-type-box {
+  border: 2px solid #4a4d4f;
+  background: #101112;
+  color: #d8e8d8;
+  padding: 8px 10px;
+  min-height: 56px;
+  max-width: 440px;
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
+  white-space: pre-wrap;
+}
+.tour-type-text { white-space: pre-wrap; }
+.tour-type-caret {
+  display: inline-block;
+  width: 8px;
+  height: 1em;
+  margin-left: 2px;
+  background: #d8e8d8;
+  animation: tour-blink 0.8s steps(2) infinite;
+}
+
+/* --- step 7: the fake live-calc column ---------------------------------- */
+.tour-calc-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 380px;
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
+}
+.tour-calc-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 2px solid #2e7d32;
+  background: #122115;
+  color: #d6f5d6;
+  padding: 5px 8px;
+  animation: tour-row-in 0.35s steps(2) 1;
+}
+.tour-calc-check { color: #57d95c; font-weight: 700; }
+.tour-calc-name { font-weight: 700; }
+.tour-calc-eq { opacity: 0.6; }
+.tour-calc-value { color: #9fe49f; }
+.tour-calc-errchip {
+  background: #8f2d2d;
+  color: #ffffff;
+  padding: 0 6px;
+  flex: 0 0 auto;
+}
+.tour-calc-errmsg { color: #f0b4b4; }
+
+/* --- step 8: the fake save bar ------------------------------------------- */
+.tour-savebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 2px solid #55585a;
+  background: #1d1f20;
+  color: #e8e6e3;
+  padding: 8px 10px;
+  max-width: 440px;
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
+}
+.tour-save-status { color: #e8a33d; }
+.tour-dirty-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  background: #e8a33d;
+  animation: tour-dirty-pulse 0.9s steps(2) infinite alternate;
+}
+.tour-save-btn {
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
+  background: #1c3a1e;
+  color: #7de07d;
+  border: 2px solid #57d95c;
+  border-radius: 0;
+  padding: 3px 14px;
+  animation: tour-fade-pulse 1.2s steps(2) infinite alternate;
+  animation-delay: 0.6s;
+}
+.tour-discard-btn {
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
+  background: #232627;
+  color: #c8cacc;
+  border: 2px solid #66696b;
+  border-radius: 0;
+  padding: 3px 14px;
+}
+
+/* --- step 9: the tab strip with the pixel cursor ------------------------- */
+.tour-tabstrip {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  border: 2px solid #4a4d4f;
+  background: #181a1b;
+  color: #e8e6e3;
+  padding: 8px;
+  max-width: 440px;
+  font-family: ui-monospace, "DejaVu Sans Mono", Menlo, monospace;
+}
+.tour-tab {
+  border: 2px solid #55585a;
+  padding: 4px 12px;
+  color: #b8babc;
+}
+.tour-tab-on {
+  border-color: #7fd1ff;
+  color: #7fd1ff;
+}
+.tour-cursor {
+  position: absolute;
+  left: 22px;
+  top: 40px;
+  width: 3px;
+  height: 3px;
+  background: #f4f2ef;
+  box-shadow:
+    3px 0 0 0 #f4f2ef,
+    0 3px 0 0 #f4f2ef,
+    3px 3px 0 0 #181a1b,
+    6px 3px 0 0 #f4f2ef,
+    0 6px 0 0 #f4f2ef,
+    3px 6px 0 0 #181a1b,
+    6px 6px 0 0 #181a1b,
+    9px 6px 0 0 #f4f2ef,
+    0 9px 0 0 #f4f2ef,
+    3px 9px 0 0 #181a1b,
+    6px 9px 0 0 #181a1b,
+    9px 9px 0 0 #181a1b,
+    12px 9px 0 0 #f4f2ef,
+    3px 12px 0 0 #f4f2ef,
+    6px 12px 0 0 #181a1b,
+    12px 12px 0 0 #181a1b,
+    15px 12px 0 0 #f4f2ef,
+    6px 15px 0 0 #f4f2ef,
+    9px 15px 0 0 #181a1b,
+    15px 15px 0 0 #181a1b,
+    18px 15px 0 0 #f4f2ef,
+    9px 18px 0 0 #f4f2ef,
+    12px 18px 0 0 #181a1b,
+    18px 18px 0 0 #181a1b,
+    21px 18px 0 0 #f4f2ef,
+    12px 21px 0 0 #f4f2ef,
+    21px 21px 0 0 #f4f2ef;
+  animation: tour-cursor-move 2.6s steps(4) 1 forwards;
+}
+
+/* --- keyframes ----------------------------------------------------------- */
+@keyframes tour-pop {
+  from { transform: scale(0.5); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes tour-bob {
+  from { transform: translateY(0); }
+  to { transform: translateY(4px); }
+}
+@keyframes tour-blink {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes tour-row-in {
+  from { transform: translateX(-14px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes tour-dirty-pulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.7); }
+}
+@keyframes tour-fade-pulse {
+  from { opacity: 0.55; }
+  to { opacity: 1; }
+}
+@keyframes tour-cursor-move {
+  from { transform: translateX(0); }
+  to { transform: translateX(230px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-fake-row,
+  .tour-arrow,
+  .tour-type-caret,
+  .tour-calc-row,
+  .tour-dirty-dot,
+  .tour-save-btn { animation: none; }
+  .tour-cursor { animation: none; transform: translateX(230px); }
+}

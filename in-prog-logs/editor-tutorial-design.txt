@@ -1,0 +1,36 @@
+Task: write the design doc for the interactive editor tutorial (owner
+request 2026-12: hovered explanations for every on-screen object,
+animations, worked examples, the icons' bulky pixel stylization).
+
+Worktree: /home/jorb/work/refdes/.scratch/tour-design
+Branch:   docs/editor-tutorial (from main @ d5870ebb)
+Deliverable: docs/design/editor-tutorial.md (240 lines, Status: Decided),
+this log. No code, no tests run (per instruction: no pytest tonight).
+
+Progress:
+- Verified every citation against the main checkout /home/jorb/work/refdes
+  before writing it, per AGENTS.md: the surface modules by ls + their
+  export lines; the pane-clear pins (test_serve_static.py:711-747); the
+  icon registry/design/test triangle (icons.js:3-8/:52,
+  docs/design/editor-compact-layout/icons.js,
+  test_editor_pixel_icons.py:442/459-501/486-499); the zero-@keyframes
+  claim by grep (no matches); style.css:1 palette; security.py:71-81
+  EDITOR_CSP; the auto-parametrized inline-handler lint
+  (test_serve_static.py:21/28/82-88); hovercard z-30 (hovercard.css:4);
+  the lazy-preview pins (test_editor_side_panel.py:1169,1180); the
+  role=status / role=dialog / aria-expanded / Escape precedents;
+  #529 = OPEN "Board management in the editor" (gh pr view).
+- Drafted the HELP_TEXTS/TOUR_STEPS contract, overlay-not-route rationale
+  (keeps the pinned clear/destroy accounting untouched), z-order budget
+  (tour 40, hover-help 38, over hovercard 30), pixel-language rules
+  (new tour/help glyphs through the design-first triangle; the first
+  @keyframes in the editor carries a prefers-reduced-motion override),
+  phases, test plan, and 3 open questions (boards/#529 gating,
+  auto-open on empty projects, English-only).
+
+Difficulties: first draft ran 288 lines against the 240 cap; took three
+compression passes. Fixed three citation slips found by re-grepping during
+writing (index.html script/link line numbers, icons.css .ico block range,
+fontsetting aria-haspopup line).
+
+Finished: yes. Not pushed (per instruction).

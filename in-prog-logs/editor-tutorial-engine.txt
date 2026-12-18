@@ -1,0 +1,64 @@
+Task: interactive-tutorial engine (tour.js / tutcontent.js / tour.css),
+branch feat/editor-tutorial, worktree .scratch/tour-engine.
+
+DONE — finished.
+
+What was built
+- src/refdes/serve/static/tutcontent.js: the content-module contract
+  (HELP_TEXTS [{sel,title,text}], TOUR_STEPS [{id,sel,title,text,nav?,demo?}])
+  with 3 real sample entries (selectors exist in index.html) so the engine is
+  testable; the content branch's full file supersedes this at merge.
+- src/refdes/serve/static/tour.js: startTour(ctx-options), createTourControl,
+  createTourInvite, shouldOfferTour, TOUR_STORAGE_KEY. Overlay on body
+  (z-index 40, above hovercard's 30), click-blocker, spotlight ring via
+  getBoundingClientRect + box-shadow 0 0 0 9999px dim, popover with title /
+  text / counter "N / M" / Back / Next / Finish / Skip / Help toggle.
+  Nav steps set location.hash and await hashchange + rAF; missing target
+  skips the step and records the id (controller.skipped). demo(host, ctx)
+  gets ctx = { api, el, icons, storage } (icons = icons.js namespace);
+  the returned cleanup runs on every step change and on destroy.
+  Enter = Next (suppressed when a BUTTON has focus), Escape exits (closes an
+  open help card first), Shift+H toggles hover-help (click a HELP_TEXTS.sel
+  element -> pixel card). Persistence refdes.editor.tour {seen, step};
+  Finish clears the key, Skip/Escape keep it. Full destroy().
+- src/refdes/serve/static/tour.css: every tour-* class the JS builds, the
+  first @keyframes in static/ (spotlight 3-frame opacity steps(3), popover
+  slide-up steps(4), tour-btn .ico 2-frame wiggle), all disabled under
+  @media (prefers-reduced-motion: reduce).
+- index.html: tour.css link as the LAST css link before the script; Tour
+  button (#tour-btn .btn .tour-btn) after the nav, no inline handlers.
+- app.js: imports tour.js, mounts invite bar under the .topbar, wires
+  control + invite.refresh on hashchange. Overlay owns no pane, so no
+  pane-clear wiring (verified the live-calc pane pins stay green).
+- icons: NEW glyphs "help" (question mark) and "tour" (flag) added to
+  src/.../icons.js RAW, the canonical docs/design/editor-compact-layout/
+  icons.js (verbatim), and the pinned set EXPECTED_ICON_NAMES in
+  tests/test_editor_pixel_icons.py.
+- tests/test_editor_tour_ui.py: node FakeNode harness (modelled on
+  test_editor_review_ui.py) covering (a) walk-in-order + skip-missing
+  (counter "3 / 3" after skipping step 2), (b) Finish clears persistence,
+  (c) demo cleanup on advance, (d) Escape destroys (progress kept),
+  (e) registry validation, plus control/invite/nav/Enter/help scenarios;
+  static tests for (f) class parity + keyframes + reduced-motion and
+  (g) css link + shell wiring.
+
+Constraints honored (overnight rule: NO pytest, NO node harness, NO suites)
+- node --check via .mjs copies: tour, tutcontent, icons, app -- all pass.
+- A one-off python probe (.scratch/jscheck-tour/probe.py, not pytest)
+  replicating test_serve_static's strip_js_comments + inline-handler +
+  dynamic-code + balance + dup-decl scans over every served .js, the import
+  graph, index.html asset/handler checks, the icon grid verbatim/shape/name
+  checks against the design file and the pinned test set, the class-parity
+  scan, and the app.js live-calc count pin: PROBE_CLEAN.
+
+Difficulties
+- The CSP lint regex is case-INSENSITIVE (\son[a-z]+[:=] IGNORECASE): the
+  natural callback names onStart/onDismiss/onHash are violations. Renamed
+  to launch/dismiss/hashDone (probe caught this before commit -- this is
+  the confident-but-wrong class AGENTS.md warns about; grep of the final
+  tree shows zero remaining matches in served JS).
+- tour.css hidden + flex: .tour-invite[hidden]{display:none} needed since
+  display:flex beats the hidden attribute (hovercard.css precedent).
+
+Not verified by running: tests/test_editor_tour_ui.py itself (written to be
+run; per the task rule it was NOT executed).

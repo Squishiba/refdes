@@ -1,0 +1,243 @@
+/* The interactive tutorial overlay (tour.js): a full-screen click blocker
+   above the hovercard layer (z-index 30 in hovercard.css), a spotlight ring
+   whose 9999px box-shadow dims everything else, and the step popover in the
+   editor's pixel language (2px solid var(--line), 4px radius, palette vars
+   only). The animations here are the first @keyframes in static/; all of
+   them are switched off under prefers-reduced-motion at the bottom. */
+
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+}
+
+/* Blocks every click under the tour; the dimming is the spotlight's shadow. */
+.tour-blocker {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+}
+
+.tour-spotlight {
+  position: fixed;
+  z-index: 41;
+  box-sizing: border-box;
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 32, 0.55);
+  pointer-events: none;
+  animation: tour-spotlight-in 0.18s steps(3, jump-none) both;
+}
+
+.tour-popover {
+  position: fixed;
+  z-index: 42;
+  width: 340px;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: 12px 14px;
+  background: #fff;
+  border: 2px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(15, 23, 32, 0.25);
+  animation: tour-popover-in 0.16s steps(4, jump-none) both;
+}
+
+.tour-title {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.tour-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.tour-counter {
+  display: block;
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* The demo host: the detached div a step's demo() fills with a worked
+   example. Unstyled children keep the panel look. */
+.tour-demo {
+  margin-top: 8px;
+  padding: 6px;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  font-size: 12.5px;
+}
+
+.tour-demo-note {
+  margin: 0;
+  color: var(--muted);
+}
+
+.tour-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tour-counter-spacer {
+  flex: 1;
+}
+
+.tour-back,
+.tour-next,
+.tour-finish {
+  padding: 3px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.tour-next,
+.tour-finish {
+  background: var(--accent);
+  color: #fff;
+}
+
+.tour-skip {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.tour-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.tour-help .ico {
+  --accent: var(--warn);
+  width: 16px;
+  height: 16px;
+}
+
+/* Hover-help card: the same fixed-card trick as hovercard.js, one z-level
+   above the popover so it stays readable over it. */
+.tour-help-card {
+  position: fixed;
+  z-index: 43;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  box-sizing: border-box;
+  padding: 10px 12px;
+  background: #fff;
+  border: 2px solid var(--line);
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(15, 23, 32, 0.25);
+  font-size: 13px;
+}
+
+.tour-help-title {
+  display: block;
+  margin-bottom: 4px;
+  font-weight: 700;
+}
+
+.tour-help-text {
+  margin: 0;
+  line-height: 1.45;
+  color: var(--fg);
+}
+
+/* The one-time invite bar under the top bar (app.js mounts it). */
+.tour-invite {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--line);
+  background: #eef4fb;
+  font-size: 13px;
+}
+
+.tour-invite[hidden] {
+  display: none;
+}
+
+.tour-invite-text {
+  flex: 1;
+}
+
+.tour-invite-start,
+.tour-invite-dismiss {
+  padding: 3px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+/* The top-bar Tour button (markup in index.html): a plain .btn with the
+   flag glyph, a gentle 2-frame idle wiggle (see the keyframes below). */
+.tour-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.tour-btn .ico {
+  width: 16px;
+  height: 16px;
+  animation: tour-btn-wiggle 2s steps(1, jump-none) infinite;
+}
+
+/* 8-bit entrances: a 3-frame opacity blink for the ring, a 4-step
+   slide-up for the card. */
+@keyframes tour-spotlight-in {
+  0% { opacity: 0; }
+  50% { opacity: 0.4; }
+  100% { opacity: 1; }
+}
+
+@keyframes tour-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tour-btn-wiggle {
+  0%, 50% { transform: translateY(0); }
+  55%, 65% { transform: translateY(-2px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-spotlight,
+  .tour-popover,
+  .tour-btn .ico {
+    animation: none;
+  }
+}
