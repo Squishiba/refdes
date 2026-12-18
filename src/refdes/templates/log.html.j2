@@ -24,18 +24,18 @@
       {% if via %}<span class="muted">shared, via {{ via }}</span>{% endif %}
     </div>
     <div class="tl-summary">{{ entry.fields.get('summary', '') }}</div>
-    {% if entry.links.get('amends') %}
+    {% if entry.resolved_links.get('amends') %}
     <div class="tl-amends">
       amends
-      {% for ref in entry.links['amends'] %}
+      {% for ref in entry.resolved_links['amends'] %}
       <a class="ref" href="{{ ref | lower }}.html" data-ref="{{ ref }}">{{ ref }}</a>{% if not loop.last %}, {% endif %}
       {% endfor %}
     </div>
     {% endif %}
-    {% if entry.links.get('addresses') %}
+    {% if entry.resolved_links.get('addresses') %}
     <div class="tl-addresses">
       <span class="rel">addresses</span>
-      {% for ref in entry.links['addresses'] %}
+      {% for ref in entry.resolved_links['addresses'] %}
       <a class="ref" href="{{ ref | lower }}.html" data-ref="{{ ref }}">{{ ref }}</a>{% if not loop.last %}, {% endif %}
       {% endfor %}
     </div>

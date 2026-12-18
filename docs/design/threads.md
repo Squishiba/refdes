@@ -380,6 +380,15 @@ to give it."
 
 ### The rule that decides "pending" vs. "permanently id-less"
 
+> **Superseded (2026-12) by [log-entry-ids.md](log-entry-ids.md).** The
+> pending half of this rule stands and is implemented: an item with no
+> `id:` and no `follows:` is pending, unchanged. The "permanently id-less"
+> half is retired: the writable load mints every `follows:`-declaring
+> continuation a sequential display id (§1 of that doc), so
+> `follows: present, id: absent` is a mint, not a permanent state. The
+> surrogate key keeps every identity job this section gave it — the id is
+> added on top, never in place of it. The design doc's §2 records why.
+
 One precise addition to `parse._resolve_id_value`/`load_items`
 (`parse.py:238-287`, `701-731`): an item with no `id:` **and** a non-empty
 `follows:` is not pending. It skips `project.pending` and the
@@ -424,6 +433,13 @@ entry an author chooses not to name, so there is no "an item lost its id,
 now what resolves the old citation" case for this design to solve.
 
 ### Rendering: the slug
+
+> **Superseded (2026-12) by [log-entry-ids.md](log-entry-ids.md):** the
+> writable load mints continuations display ids, so the minted entry's
+> slug is its id (`log-002.html`), the blank-ID column wrinkle below does
+> not survive a writable load, and the disclosed key-slug URL gets a
+> one-release redirect (that doc, §4). The `Item.slug` key fallback stays
+> for what has no id to slug by: `--no-write` loads and pre-mint history.
 
 `Item.slug` (`model.py:427-429`) is `self.id.lower()` — the page filename.
 For an id-less entry, this needs a fallback: `self.id.lower() if self.id

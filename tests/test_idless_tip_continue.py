@@ -1,11 +1,9 @@
-"""Finding F16-2 of the run-16 user-sim: an id-less thread tip is not savable.
+"""Finding F16-2 of the run-16 user-sim: an id-less thread tip, and its answer.
 
 A thread tip that carries an artifact `key:` and NO `id:` is exactly the tip
-`links.composite_for` writes no composite for (src/refdes/links.py:319: a
+`links.composite_for` writes no composite for (src/refdes/links.py: a
 composite is `DISPLAY-ID@key` -- it needs both halves), so
-`POST /api/item/<ref>/continue` refuses it (`serve/edit.py`'s `_continue_locked`
-at the `composite_for` call: "…carries no artifact key, so no DISPLAY-ID@key
-composite can be written for it…"). Two halves of the same lie:
+`POST /api/item/<ref>/continue` used to refuse it. Two halves of the same lie:
 
 * the PANE handed the browser a save context for that tip anyway --
   `_pane_save_context` gated on the key alone, so the panel carried
@@ -14,15 +12,22 @@ composite can be written for it…"). Two halves of the same lie:
   can be written for -- key AND id -- and an id-less tip's ticks stay
   preview-only through the path W5b.4c's markup already has (a panel with no
   key/revision is preview-only and says so, tick-pane.js `panelFromRows`);
-* the REFUSAL's subject was the tip's display id, which an id-less tip does
-  not have, so the message rendered with an empty subject ("refused:  carries
-  no artifact key" -- the double space IS the empty id). The fix: an id-less
-  tip is named by the only identity it carries, its key.
+* the refusal's subject was the tip's display id, which an id-less tip does
+  not have, so the message rendered with an empty subject. The fix (kept):
+  an id-less tip is named by the only identity it carries, its key.
 
-The controls that keep both fixes honest: a tip WITH an id in the same cold
+docs/design/log-entry-ids.md §2 then retired the refusal itself: a keyed,
+id-less tip is minted its display id INSIDE the continue transaction (run-16
+F16-2's answer), so the save applies -- the test below pins the mint, the
+composite, and the ledger burn. The pane gate stays (docs/design/
+log-entry-ids.md §5): a cold-served id-less tip is real, and a panel naming
+a save the endpoint has not yet made writable for it would be the UI lying;
+one writable command (this save included) makes the gate satisfiable.
+
+The controls that keep the fixes honest: a tip WITH an id in the same cold
 project keeps its save context and its 200 -- the absence in the first test
-is the missing id, not a pane that names nothing, and the key in the second
-is the label, not a refusal that grew teeth.
+is the missing id, not a pane that names nothing -- and a keyless tip keeps
+the composite refusal (the mint mints ids, not keys).
 
 The keys are `keys.mint()`-real (the corruption lint refuses an authored
 malformed one the moment a save writes it), and the project is served COLD
@@ -170,15 +175,16 @@ def test_an_id_less_tip_panel_carries_no_save_context(served):
     assert control[REVISION_ATTR] == _sha(root / "items" / "log-b.yaml")
 
 
-def test_the_endpoints_refusal_for_the_id_less_tip_names_the_key(served):
-    """The endpoint half of the finding, at the HTTP face: the save the pane
-    used to offer is a 422 refusal, and its text names the tip by the key
-    -- the only identity an id-less tip carries -- instead of rendering an
-    empty subject (the old message opened on "refused:  ", the double space
-    being the missing display id). The refusal leaves the bytes untouched."""
+def test_the_endpoint_mints_the_id_less_tip_and_applies(served):
+    """docs/design/log-entry-ids.md §2 closes the endpoint half of the
+    finding: the save for a keyed, id-less tip is no longer a refusal --
+    `_continue_locked` mints the tip's display id inside its own ledger
+    window, writes the `id:` line in the same payload as the appended
+    entry, and the continuation's `follows:` names the tip by the full
+    composite. The ledger burns both numbers. The bytes change exactly
+    where the mint and the append say they do."""
     app, client, root, idless_key, _keyed_key = served
     thread_file = root / "items" / "log-a.yaml"
-    before = thread_file.read_bytes()
     status, payload = client.api_post(
         f"/api/item/{idless_key}/continue",
         {
@@ -186,13 +192,15 @@ def test_the_endpoints_refusal_for_the_id_less_tip_names_the_key(served):
             "expected_revision": _sha(thread_file),
         },
     )
-    assert status == 422 and payload["kind"] == "refused", payload
-    message = payload["message"]
-    assert idless_key in message, message
-    assert "carries no artifact key" in message, message
-    assert not message.startswith("refused:  "), message
-    assert payload["reason"] == message.removeprefix("refused: ")
-    assert thread_file.read_bytes() == before
+    assert status == 200 and payload["kind"] == "applied", payload
+    written = thread_file.read_bytes().decode("utf-8")
+    # The thread numbering (LOG-001 head, LOG-101/LOG-102 in log-b.yaml)
+    # puts the tip's mint at LOG-103 and the continuation above it.
+    assert f"- id: LOG-103\n    key: {idless_key}" in written
+    assert f"follows: [LOG-103@{idless_key}]" in written
+    assert "- id: LOG-104" in written
+    ledger = (root / ".refdes" / "ids.yaml").read_text(encoding="utf-8")
+    assert "LOG-103" in ledger and "LOG-104" in ledger
 
 
 def test_an_id_bearing_tip_keeps_its_context_and_its_200(served):

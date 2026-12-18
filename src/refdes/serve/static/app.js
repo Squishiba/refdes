@@ -8,6 +8,7 @@ import { parseFilters, filterQuery, treeQuery, renderSidebar, updateScope } from
 import { renderList, loadRecent, rememberRecent } from './list.js';
 import { renderItem, destroyLiveCalc } from './item.js';
 import { createForm } from './create.js';
+import { createBoardsPanel } from './boards.js';
 import { mountNavisPanel, homeNavisToggle } from './navis-panel.js';
 import { homeSidePanel } from './sidepanel.js';
 import { initRail } from './layout.js';
@@ -43,6 +44,9 @@ function parseRoute() {
     // #/new?type=log&amends=LOG-001 — the amend affordance links here so the
     // form opens pre-filled; the form itself fetches the schema it needs.
     return { name: 'create', handle: null, filters, params: new URLSearchParams(q === -1 ? '' : hash.slice(q + 1)) };
+  }
+  if (path === '#/boards') {
+    return { name: 'boards', handle: null, filters };
   }
   const m = path.match(/^#\/items(?:\/(.+))?$/);
   if (!m) return { name: 'items', handle: null, filters };
@@ -126,6 +130,12 @@ async function renderRoute() {
       board: route.params.get('board'),
       workspace: route.params.get('workspace'),
     }));
+  } else if (route.name === 'boards') {
+    destroyLiveCalc(detailPane); // the pane may still hold the item view's live panel (§3.8)
+    homeNavisToggle(); // no item header here: the toggle falls back to its fixed spot
+    homeSidePanel(detailPane); // no item panel: give the pane back its width
+    detailPane.textContent = '';
+    detailPane.appendChild(createBoardsPanel());
   } else if (route.handle) {
     renderItem(detailPane, route.handle);
   } else if (payload.items.length === 1) {
