@@ -1,0 +1,85 @@
+split phase 3 -- editor logical-file view (docs/design/file-splitting.md §4, §6, §7.3)
+Status: FINISHED (server save + HTTP route + UI view + tests). Pushed on
+feat/file-splitting. Full suite not run here (integrator runs it).
+
+Starting point
+- Phases 1-2 committed and green. A crashed session left a "wip:" commit
+  with serve/logical.py (read side: split_group, chunk_revisions,
+  logical_revision = sha256 over sorted (path, revision) pairs,
+  read_chunk_texts, logical_text_of), split.recut_preserving_membership +
+  entry_region_texts, edit.SetLogicalText, EditRequest.expected_revisions,
+  Applied.chunk_revisions, edit._apply_locked_logical (patch ops and whole
+  text ops on a split item; delta gate on the overlaid candidate; per-entry
+  sealed guard; reparse-equality fingerprints; journal arm; lock), and
+  api.edit_state's `split` block.
+
+Gaps found in the WIP and fixed
+1. Chunk-set changes crashed or were not handled: a re-cut with MORE
+   chunks than on disk raised KeyError (raws[rel]); a re-cut with FEWER
+   left stale chunk files behind. Now: new chunk files are created with
+   _atomic_create (refused if the path already exists), emptied chunks are
+   removed. editor_journal gained removal entries (Entry.replacement=None,
+   manifest "removed": true, only written for removals so existing
+   journals are byte-identical; recover treats absence as "removal landed"
+   and restores the original).
+2. Revision check covered only the planned chunks. Now it covers every
+   chunk on disk plus every path the client's map names; a missing key or
+   a vanished chunk is that chunk's Conflict.
+3. A mid-write failure kept the journal and asked for `refdes recover`
+   without rolling back the chunks that had landed. Now every landed chunk
+   is rolled back (created unlinked, removed recreated, replaced
+   restored) and the journal cleared; only an undo that itself fails
+   keeps the journal.
+4. A typed `split: true` marker folded the rest of its old chunk into the
+   next chunk (parts were max-clamped, not shifted). Now a marker shifts
+   every following entry down one part.
+5. Phase-2 engine bug found on the way: a marker whose closing `---` is
+   also the next entry's opener (the natural spelling) was refused by both
+   `refdes split --at-markers` and the editor save ("reparses with
+   different content"). entry_spans_md now cuts at the marker's opening
+   fence; EntrySpan.entry_line keeps the entry's own region so a marker
+   typed above a sealed entry is not an edit of it.
+6. HTTP route: POST /api/item/<ref>/edit had no set_logical_text op and
+   no expected_revisions parsing; added (400 on a non-map). Applied
+   responses of split saves add chunk_revisions (plain shape unchanged).
+7. edit_state popped file_revision for split items, which would KeyError
+   the body-preview route (api.py `state["file_revision"]`) and break
+   editor.js. Kept file_revision (= logical_revision) alongside
+   logical_revision; added per-chunk start_line.
+
+UI
+- new static/logical-file.js: one textarea over logical_text, a tab per
+  chunk that jumps the caret/scroll to that chunk's start and marks the
+  current one, Save file / Revert, 409 shows the named chunk + diff and
+  says nothing was merged. Mounted by item.js below the Body section only
+  when edit.split is present. editor.js threads expected_revisions on
+  per-item saves of split items and advances it from chunk_revisions;
+  "Keep mine" on a split conflict re-reads the whole chunk map first.
+- CSS appended to style.css.
+
+Tests (scoped only, all green)
+- tests/test_serve_edit_split.py (18): logical_revision formula,
+  edit_state view, all-chunk save + merge reversibility, membership +
+  new-entry inheritance, patch op lands in its chunk, marker creates a
+  chunk file, emptied chunk removed, stale chunk Conflict, partial map
+  Conflict, missing map refused, mid-write failure rolls back all chunks,
+  sealed span refused, marker above sealed entry allowed, non-split
+  refuses the op, yaml byte-reversible, CRLF md, CLI double-duty marker,
+  HTTP round trip (400/200/409).
+- tests/test_editor_logical_file.py (1, node harness).
+- Re-ran neighbours: test_split_cli, test_split_parse, test_editor_journal,
+  test_serve_edit, test_serve_edit_http, test_editor_journal_wiring,
+  test_serve_edit_links, test_serve_static, test_text_node_escaping,
+  test_editor_link_undo, test_editor_draft_mirror,
+  test_editor_draft_revision, test_crossplatform_lint.
+
+Notes / not done
+- Every logical save rewrites every chunk (each manifest records the new
+  split_of), so all chunk revisions move on any save; a stale client's
+  Conflict names the first chunk checked, not necessarily the one the
+  other writer touched. Correct per contract, but noisy.
+- The doc's §3 spells `--by markers`; the CLI's flag is `--at-markers`
+  (phase 2, untouched here). Phase 4 docs should use the real flag.
+- The logical view does not offer the source picker; a split save with
+  pins is refused (WIP's decision, kept).
+- Not verified in a real browser; the UI is covered by the node harness.

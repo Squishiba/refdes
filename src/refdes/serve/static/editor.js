@@ -42,6 +42,14 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
   // external writer meets a 409, not a last-write-wins save. A clean form
   // has no stamp and adopts the newest file revision.
   let revision = draft.revision || edit.file_revision || item.revision;
+  // A split file (file-splitting §4): every save carries the revision of
+  // EVERY chunk, threaded forward from each response's `chunk_revisions`.
+  // null for an ordinary file, whose requests stay byte-identical.
+  let chunkRevisions = null;
+  if (edit.split) {
+    chunkRevisions = {};
+    for (const chunk of edit.split.chunks || []) chunkRevisions[chunk.path] = chunk.revision;
+  }
   const specs = {};
 
   // One Save bar (design D7): the item view mounts it as the item pane's last
@@ -345,9 +353,13 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
     for (const one of ops) {
       const payload = await api(`/api/item/${encodeURIComponent(handle)}/edit`, {
         method: 'POST',
-        body: Object.assign({}, one, { expected_revision: rev }),
+        body: Object.assign(
+          {}, one, { expected_revision: rev },
+          chunkRevisions ? { expected_revisions: chunkRevisions } : {},
+        ),
       });
       rev = payload.revision;
+      if (chunkRevisions && payload.chunk_revisions) chunkRevisions = payload.chunk_revisions;
       revision = rev;
       // The drop and the mirror refresh are one step in drafts.js: memory
       // and sessionStorage must never disagree about which ops are pending.
@@ -419,8 +431,25 @@ export function createEditor(item, handle, onSaved, onDiscarded) {
     const keepMine = el('button', 'btn', 'Keep mine');
     const keepTheirs = el('button', 'btn', 'Keep theirs');
     const copyOut = el('button', 'btn', 'Copy my draft');
-    keepMine.addEventListener('click', () => {
+    keepMine.addEventListener('click', async () => {
       conflictBox.hidden = true;
+      if (chunkRevisions) {
+        // A split file's conflict names ONE chunk; "keep mine" re-reads the
+        // whole chunk map so the retry is checked against every chunk.
+        try {
+          const fresh = await api(`/api/item/${encodeURIComponent(handle)}`);
+          const split = fresh.edit && fresh.edit.split;
+          if (split) {
+            chunkRevisions = {};
+            for (const chunk of split.chunks || []) chunkRevisions[chunk.path] = chunk.revision;
+            saveAll(ops, fresh.edit.logical_revision);
+            return;
+          }
+        } catch (err) {
+          note(`Could not re-read the split file: ${err.message}`, 'bad');
+          return;
+        }
+      }
       saveAll(ops, payload.current_revision);
     });
     keepTheirs.addEventListener('click', () => {
