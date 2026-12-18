@@ -6,7 +6,10 @@ to you and a verdict being reached.
 
 A log entry can be a narrative note or a verdict. A verdict declares `status:`,
 while a note can leave it blank. A thread links successive entries with
-`follows:`; its current conclusion comes from its tip.
+`follows:`; its current conclusion comes from its tip. A continuation entry —
+one declaring `follows:` — may omit `id:`: the next writable command mints it
+a display id, from the same ledger `refdes id` uses. See
+[IDs](ids.md#continuations-are-allocated-by-the-load).
 
 ## Writing entries
 
@@ -47,6 +50,13 @@ items:
 | `follows` | the earlier log entry this one continues |
 | `amends` | an earlier log entry this corrects |
 | `satisfies` | a requirement or bound addressed by an accepted verdict |
+
+A continuation entry — one declaring `follows:` — may omit `id:`: the next
+writable command mints it the next number in the thread's series, through
+the same ledger and never-reuse rule as `refdes id`
+([IDs](ids.md#continuations-are-allocated-by-the-load)). The surrogate key
+is minted on the same load and stays the entry's identity underneath; the
+id is the label every listing — `ls`, `thread`, `work`, the site — shows.
 
 ### `board` is a plain field here, not the reserved override
 

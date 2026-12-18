@@ -16,6 +16,7 @@ the "any project whose schema declares it" case §7 describes.
 
 from __future__ import annotations
 
+import json
 import os
 
 import pytest
@@ -101,6 +102,99 @@ def _render(tmp_path, items_yaml, refs=REFS):
 def _page(out, name):
     with open(os.path.join(out, f"{name}.html"), encoding="utf-8") as fh:
         return fh.read()
+
+
+def _writable_render(tmp_path, items_yaml, refs=REFS):
+    """The same pipeline through the WRITABLE load: keys and (phase 1)
+    continuation ids mint, the site builds and renders."""
+    from refdes import loader
+
+    write_project_config(tmp_path, THREAD_SCHEMA)
+    items = tmp_path / "items"
+    items.mkdir(exist_ok=True)
+    (items / "log.yaml").write_text(items_yaml, encoding="utf-8")
+    (items / "reqs.yaml").write_text(refs, encoding="utf-8")
+    project, _stale = loader.load_tree(
+        str(tmp_path / "refdes-project.yaml"), require_ids=True, write=True
+    )
+    build_mod.build(project)
+    out = render.render_site(project)
+    return project, out
+
+
+MIGRATED_LOG = (
+    "defaults: { type: log }\n"
+    "items:\n"
+    "  - id: LOG-001\n    summary: Head.\n"
+    "  - summary: Continuation.\n    follows: [LOG-001]\n"
+)
+
+
+def test_a_migrated_continuation_gets_its_former_slug_as_a_redirect_stub(tmp_path):
+    """docs/design/log-entry-ids.md §4 (owner decision §7.2, one release):
+    the mint moves the entry's slug from its key to its id, so the old
+    `<key>.html` page is rewritten as a stub redirecting to `log-002.html`
+    -- through the manifest-tracking page seam, so the build that stops
+    writing stubs prunes them with the same mechanism that retires a
+    deleted item's page (tests/test_render_assets.py:532's seam)."""
+    project, out = _writable_render(tmp_path, MIGRATED_LOG)
+    continuation = project.item_by_id("LOG-002")
+    key = continuation.key
+
+    stub = _page(out, key)
+    assert "url=log-002.html" in stub
+    assert 'href="log-002.html"' in stub
+    with open(os.path.join(out, render.MANIFEST_NAME), encoding="utf-8") as fh:
+        manifest = json.load(fh)
+    assert f"{key}.html" in manifest and "log-002.html" in manifest
+
+    # The window closes the same way the design says it does: a build that
+    # no longer writes the stub deletes it through the manifest prune. The
+    # cheapest such build here drops the entry's `follows:` (the predicate
+    # the stub writer shares with the mint).
+    (tmp_path / "items" / "log.yaml").write_text(
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n"
+        f"  - id: LOG-002\n    key: {key}\n    summary: Continuation.\n",
+        encoding="utf-8",
+    )
+    project2, _stale = _writable_render(
+        tmp_path,
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n"
+        f"  - id: LOG-002\n    key: {key}\n    summary: Continuation.\n",
+    )
+    assert not os.path.isfile(os.path.join(out, f"{key}.html"))
+    assert os.path.isfile(os.path.join(out, "log-002.html"))
+
+
+def test_a_malformed_key_gets_no_redirect_stub(tmp_path):
+    """A declared key is author text, and the stub name embeds it -- so only
+    a WELL-FORMED key (keys.malformed_key_message, whose alphabet is
+    path-safe by construction) decides a stub filename. A hostile key is
+    corruption the lint reports; render must survive it, keep the id page,
+    and write no file named after the key (found by the full-suite run: the
+    raw name ENOENTs on this filesystem, and `key: ../../x` would be worse
+    than a crash)."""
+    hostile = 'evil"><script>alert(1)</script>'
+    project, out = _writable_render(
+        tmp_path,
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n"
+        f"  - id: LOG-002\n    key: '{hostile}'\n    summary: Continuation.\n"
+        "    follows: [LOG-001]\n",
+    )
+    assert os.path.isfile(os.path.join(out, "log-002.html"))
+    written_pages = [
+        name
+        for name in os.listdir(out)
+        if name.endswith(".html")
+    ]
+    assert not [name for name in written_pages if "script" in name], written_pages
+    assert not any(".." in name for name in written_pages)
 
 
 def panel(html: str) -> str:

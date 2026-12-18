@@ -1050,8 +1050,34 @@ async function commandOpenInEditor(target) {
     );
     return;
   }
-  const client = await ensureServe();
-  if (!client || !client.ready) return; // startServe already said why, loudly
+  let client = await ensureServe();
+  if (!client || !client.ready) {
+    // The silent-return bug: a boot that failed in the background (a
+    // save-check or a hover, on a machine where `refdes` is not on the GUI
+    // PATH) leaves `serveFailed` sticky, and every lens click after that
+    // "did nothing" -- the loud message had already fired in a context the
+    // author never looked at. A click on this command must always say
+    // where it died and offer the way out.
+    if (!currentRoot()) {
+      vscode.window.showErrorMessage(
+        "Refdes: no refdes-project.yaml found in this workspace -- open the project folder, then try again."
+      );
+      return;
+    }
+    const choice = await vscode.window.showErrorMessage(
+      "Refdes: the editor server is not running. Retry, attach a running server (Refdes: Attach server), or read the server log.",
+      "Retry",
+      "Show server log"
+    );
+    if (choice === "Show server log") {
+      output.show(true);
+      return;
+    }
+    if (choice !== "Retry") return;
+    serveFailed = false;
+    client = await startServe();
+    if (!client) return; // this attempt reported its own failure, loudly
+  }
 
   let key = target.key;
   if (!key) {

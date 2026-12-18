@@ -12,6 +12,8 @@ import subprocess
 from dataclasses import dataclass
 from typing import Any
 
+import yaml
+
 from . import build as build_mod
 from . import parse as parse_mod
 from . import standards, textio
@@ -1177,3 +1179,505 @@ def remove_preset(project_root: str, preset_name: str) -> list:
         ) from exc
 
     return diagnostics
+
+
+# --------------------------------------------------------------- boards: registry
+#
+# The board-management twin of `standard.presets` above: hand-authored,
+# hand-commented text edited as a span, never re-serialized. Unlike
+# `_edit_presets_list` -- which is a flow-style list and refuses the block
+# spelling -- the boards editor *is* the block spelling: a `boards:` mapping
+# of board key to a mapping of `label:`/`token:`/`path:`/`conforms_to:`/
+# `includes:` sub-keys (docs/multi-board.md "Naming the boards"). Sub-keys
+# this tool does not render (token/conforms_to/includes, and multi-line
+# list spellings) are carried through as raw lines, untouched.
+
+
+_BoardsBlockRe = re.compile(r"^boards:[ \t]*(?:#.*)?$")
+_BOARD_ENTRY_KEY_RE = re.compile(r"^([ \t]+)(\S[^:]*):[ \t]*(#.*)?$")
+_BOARD_PATH_SUBKEY_RE = re.compile(r"^([ \t]+path:[ \t]*)(\S+)(.*)$")
+
+
+def yaml_scalar(value: str) -> str:
+    """Render a scalar the way the hand-authored config writes one: minimal
+    quoting (PyYAML adds quotes only where YAML needs them -- `Board A` stays
+    bare, `yes` becomes `'yes'`). The document-end marker a top-level scalar
+    dump appends (`...`) is not part of the value; `width` keeps every
+    rendered value on one line, so the first line is the whole scalar."""
+    return yaml.safe_dump(value, allow_unicode=True, width=10**9).splitlines()[0]
+
+
+@dataclass
+class _BoardEntry:
+    """One board's span in the raw text: parsed `name`, and the half-open
+    [start, end) line range from its key line to the next entry's key line
+    (comments written under an entry travel with it)."""
+
+    name: str
+    start: int
+    end: int
+
+
+@dataclass
+class _BoardsBlock:
+    header: int  # the top-level `boards:` line
+    start: int  # first line of the block body
+    end: int  # first line after the block (next top-level key, or EOF)
+    entries: list[_BoardEntry]
+
+
+def _unquote_key(raw: str) -> str:
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in "'\"":
+        inner = raw[1:-1]
+        if raw[0] == '"':
+            return inner.replace('\\"', '"').replace("\\\\", "\\")
+        return inner.replace("''", "'")
+    return raw
+
+
+def _parse_boards_block(lines: list[str]) -> _BoardsBlock | None:
+    """Locate and parse the top-level `boards:` mapping. Raises on the
+    spellings this span editor cannot honour: a flow-style value on the
+    `boards:` line itself, an inline `{...}` entry, a repeated board key
+    (the loader refuses those -- `configcheck.check_duplicate_keys` -- and
+    a span edit that picked one of two identical keys would be a guess)."""
+    header = -1
+    for i, line in enumerate(lines):
+        if line.startswith("boards:"):
+            if not _BoardsBlockRe.match(line):
+                raise SchemaError(
+                    "the boards: block is written in flow style on the "
+                    "boards: line -- this editor only edits the block style "
+                    "it and `refdes init` write; edit a flow-style boards: "
+                    "by hand"
+                )
+            header = i
+            break
+    if header < 0:
+        return None
+    start = header + 1
+    end = len(lines)
+    for i in range(start, len(lines)):
+        line = lines[i]
+        if line.strip() and not line.lstrip().startswith("#") and not line[0].isspace():
+            end = i
+            break
+    entries: list[_BoardEntry] = []
+    indent: str | None = None
+    for i in range(start, end):
+        line = lines[i]
+        match = _BOARD_ENTRY_KEY_RE.match(line)
+        if match is None:
+            stripped = line.strip()
+            if stripped and not stripped.startswith("#") and line[0].isspace() \
+                    and indent is not None and len(line) - len(line.lstrip()) < len(indent):
+                raise SchemaError(
+                    f"boards: block has a line at an indent that matches no "
+                    f"board key ({line!r}) -- refusing to guess the layout"
+                )
+            continue
+        if indent is None:
+            indent = match.group(1)
+        elif len(match.group(1)) != len(indent):
+            continue  # a deeper sub-key line, not a board key
+        name = _unquote_key(match.group(2))
+        if any(entry.name == name for entry in entries):
+            raise SchemaError(
+                f"boards: declares {name!r} twice -- refusing to edit a "
+                "config the loader calls ambiguous"
+            )
+        entries.append(_BoardEntry(name=name, start=i, end=end))
+        if len(entries) > 1:
+            entries[-2].end = i
+    return _BoardsBlock(header=header, start=start, end=end, entries=entries)
+
+
+def _edit_boards_block(raw_text: str, mutate) -> str:
+    """Comment-preserving span edit of the top-level `boards:` mapping.
+    `mutate(lines, block) -> new_lines` splices line lists; the render runs
+    through `textio.SourceText`, so every line ending outside the edited
+    span survives byte for byte. Refuses when there is no block at all --
+    creating one is `add_board`'s job (it appends the block)."""
+    source = textio.SourceText(raw_text)
+    lines = source.lines
+    block = _parse_boards_block(lines)
+    if block is None:
+        raise SchemaError(
+            "this project has no boards: block to edit -- add the first "
+            "board with the add operation"
+        )
+    return source.render(mutate(lines, block))
+
+
+def _append_boards_block(raw_text: str, entry_lines: list[str]) -> str:
+    """The first `boards:` block of a project that has none: appended at the
+    end of the file, wearing the file's own line endings."""
+    source = textio.SourceText(raw_text)
+    lines = source.lines
+    if lines and lines[-1].strip():
+        lines.append("")
+    lines.append("boards:")
+    lines.extend(entry_lines)
+    return source.render(lines)
+
+
+def board_segment_refusal(name: str, what: str = "board name") -> str | None:
+    """Why `name` cannot be a board key / items/ path segment, or None.
+
+    The rule is the editor's own single-safe-segment rule for author-named
+    files (`serve.security.safe_relative_parts`, applied the same way by the
+    upload route's `_validate_name`, serve/upload.py): a board name becomes
+    an `items/<segment>/` directory, a component of generated per-board
+    report filenames (`coverage-<board>.html`, docs/multi-board.md), and a
+    component of `.refdes/log-seal-<board>.yaml`, so it must be exactly one
+    segment that names a plain file on every platform the tool ships on.
+    (The loader itself never validated board keys -- a hand-written config
+    predates this rule and keeps loading; the API refuses to mint new names
+    that break it.)"""
+    from .serve import security
+
+    if not name:
+        return f"a {what} is required: one path segment, not a path"
+    if "/" in name:
+        return f"{what} {name!r} must be a single path segment: no separators"
+    parts = security.safe_relative_parts(name)
+    if parts is None or len(parts) != 1:
+        return f"{what} {name!r} is not a safe path segment"
+    return None
+
+
+def _raw_boards(raw: dict[str, Any]) -> dict[str, Any]:
+    boards = raw.get("boards")
+    if boards is None:
+        return {}
+    if not isinstance(boards, dict):
+        raise SchemaError(
+            "boards: must be a mapping of board name to board settings"
+        )
+    return boards
+
+
+def _raw_workspaces(raw: dict[str, Any]) -> dict[str, Any]:
+    workspaces = raw.get("workspaces")
+    if workspaces is None:
+        return {}
+    if not isinstance(workspaces, dict):
+        raise SchemaError(
+            "workspaces: must be a mapping of workspace name to workspace settings"
+        )
+    return workspaces
+
+
+def _spec_path(spec: Any) -> str:
+    if not isinstance(spec, dict):
+        raise SchemaError("each boards: entry must be a mapping of board settings")
+    path = spec.get("path")
+    return path if isinstance(path, str) else ""
+
+
+def _segment_owner(boards: dict[str, Any]) -> dict[str, str]:
+    """path segment -> board key, mirroring `schema.py`'s uniqueness check
+    (`boards.X and boards.Y both map to items/<seg>/`)."""
+    owners: dict[str, str] = {}
+    for name, spec in boards.items():
+        owners[_spec_path(spec) or str(name)] = str(name)
+    return owners
+
+
+def _write_config_text(config_path: str, new_text: str, consequence: str) -> None:
+    """The one atomic write every board operation ends with -- resolved
+    target (a symlinked config keeps being a symlink, WRITE-ATOMIC-003) and
+    the add-preset refusal shape on failure (the config is byte-identical,
+    because `atomic_write_text` renames a same-directory temp)."""
+    try:
+        textio.atomic_write_text(_config_write_target(config_path), new_text)
+    except OSError as exc:
+        raise Refused(
+            destination_refusal(
+                "refdes-project.yaml",
+                f"{consequence} Nothing changed outside the boards: block. "
+                "Make the tree writable and run it again.",
+                cause=exc,
+            )
+        ) from exc
+
+
+def add_board(
+    config_path: str, name: str, label: str | None = None, path: str | None = None
+) -> None:
+    """Append one board to the `boards:` mapping, validating first exactly
+    the way the loader will (`schema.py`'s path-segment uniqueness and the
+    board/workspace name-collision rule). The new entry renders the minimal
+    keys: the name; a `label:` (defaults to the name, the convention every
+    template in docs/multi-board.md writes); and a `path:` only when it
+    differs from the name (the `path:` key exists to spell a folder
+    differently -- writing `path: <name>` restates the default)."""
+    refusal = board_segment_refusal(name)
+    if refusal:
+        raise SchemaError(refusal)
+    if path:
+        refusal = board_segment_refusal(path, "board path")
+        if refusal:
+            raise SchemaError(refusal)
+    raw, raw_text = _read_settings(config_path)
+    boards = _raw_boards(raw)
+    if name in boards:
+        raise SchemaError(f"board {name!r} is already declared in boards:")
+    if name in _raw_workspaces(raw):
+        raise SchemaError(
+            f"{name!r} is declared as both a board and a workspace -- boards "
+            f"and workspaces share one namespace for generated report names "
+            f"(e.g. coverage-{name}.html); use a different name"
+        )
+    new_segment = path or name
+    owner = _segment_owner(boards).get(new_segment)
+    if owner is not None:
+        raise SchemaError(
+            f"boards.{name} and boards.{owner} both map to items/{new_segment}/ "
+            "-- path segments must be unique"
+        )
+
+    entry_lines = [f"  {yaml_scalar(name)}:"]
+    entry_indent = "    "
+    rendered_label = label if label is not None else name
+    entry_lines.append(f"{entry_indent}label: {yaml_scalar(rendered_label)}")
+    if path:
+        entry_lines.append(f"{entry_indent}path: {yaml_scalar(path)}")
+
+    block = _parse_boards_block(textio.SourceText(raw_text).lines)
+    if block is None:
+        new_text = _append_boards_block(raw_text, entry_lines)
+    else:
+
+        def _append_entry(lines: list[str], block: _BoardsBlock) -> list[str]:
+            return lines[: block.end] + entry_lines + lines[block.end :]
+
+        new_text = _edit_boards_block(raw_text, _append_entry)
+    _write_config_text(
+        config_path,
+        new_text,
+        f"so board {name!r} was not added and refdes-project.yaml is exactly "
+        "as it was.",
+    )
+
+
+def remove_board(config_path: str, name: str) -> None:
+    """Cut one board's entry out of the `boards:` mapping. Config only: the
+    board's `items/<segment>/` folder, its `.refdes/log-seal-<board>.yaml`
+    and its `.refdes/boards.yaml` memberships all survive on purpose --
+    sealed history outlives the board (seal.py reads a seal file for a board
+    that is no longer declared)."""
+    raw, raw_text = _read_settings(config_path)
+    boards = _raw_boards(raw)
+    if name not in boards:
+        raise SchemaError(
+            f"board {name!r} is not declared in the boards: registry"
+        )
+
+    def _cut(lines: list[str], block: _BoardsBlock) -> list[str]:
+        entry = next((e for e in block.entries if e.name == name), None)
+        if entry is None:
+            raise SchemaError(
+                f"boards: entry for {name!r} is not in the block spelling "
+                "this editor edits -- edit the config by hand"
+            )
+        return lines[: entry.start] + lines[entry.end :]
+
+    new_text = _edit_boards_block(raw_text, _cut)
+    _write_config_text(
+        config_path,
+        new_text,
+        f"so board {name!r} is still declared and refdes-project.yaml is "
+        "exactly as it was.",
+    )
+
+
+def reorder_boards(config_path: str, order: list[str]) -> None:
+    """Rewrite the `boards:` mapping in `order` (a permutation of the
+    declared keys). Every entry's full span -- keys, sub-keys, trailing
+    comments -- moves with it; the block's leading comments (written
+    between `boards:` and the first key) stay under the header. The
+    `workspaces:` block is a separate block and is never touched: a
+    `shared: true` workspace is not a board and does not participate in
+    board order."""
+    raw, raw_text = _read_settings(config_path)
+    names = [str(n) for n in _raw_boards(raw)]
+    if len(order) != len(set(order)) or sorted(order) != sorted(names):
+        raise SchemaError(
+            "reorder needs the complete current board names, each exactly "
+            f"once: this project declares {names}"
+        )
+    if not names:
+        return
+
+    def _reorder(lines: list[str], block: _BoardsBlock) -> list[str]:
+        by_name = {entry.name: (entry.start, entry.end) for entry in block.entries}
+        first = block.entries[0].start
+        head = lines[block.start : first]
+        body: list[str] = []
+        for name in order:
+            start, end = by_name[name]
+            body.extend(lines[start:end])
+        return lines[: block.start] + head + body + lines[block.end :]
+
+    new_text = _edit_boards_block(raw_text, _reorder)
+    _write_config_text(
+        config_path,
+        new_text,
+        "so the boards: order is exactly as it was.",
+    )
+
+
+@dataclass(frozen=True)
+class BoardRenamePlan:
+    """The validated, write-free plan `plan_board_rename` produces and
+    `boards_renamed_text` applies. `new_path` is the `path:` key to write
+    (None: no `path:` key is needed -- the segment equals the name), so the
+    caller can sequence the config write, the `board:` pin rewrites, the
+    seal rename and the folder move as one operation."""
+
+    name: str
+    new_name: str
+    new_path: str | None
+    old_segment: str
+    new_segment: str
+    repath: bool = False  # an explicit `path:` change -- the ONLY trigger
+    # for moving `items/<segment>/`. A NAME rename never moves a folder:
+    # a board's folder keeps its spelling, and re-homing it is the
+    # separate, explicit repath.
+
+    @property
+    def name_changed(self) -> bool:
+        return self.new_name != self.name
+
+    @property
+    def segment_changed(self) -> bool:
+        return self.new_segment != self.old_segment
+
+
+def plan_board_rename(
+    config_path: str,
+    name: str,
+    new_name: str | None = None,
+    path: str | None = None,
+) -> BoardRenamePlan:
+    """Validate a board rename (name and/or path) against the config on
+    disk, without writing. A name rename keeps the declared `path:` (the
+    folder keeps its spelling; a board NAME never moves folders); a path
+    rename restates the segment. Raises `SchemaError` for everything the
+    loader would refuse: unknown board, invalid name, duplicate name,
+    path-segment collision (`schema.py:1025-1043`), board/workspace name
+    collision (`schema.py:1070-1077`)."""
+    raw, _raw_text = _read_settings(config_path)
+    boards = _raw_boards(raw)
+    if name not in boards:
+        raise SchemaError(
+            f"board {name!r} is not declared in the boards: registry"
+        )
+    target = new_name if new_name is not None else name
+    refusal = board_segment_refusal(target)
+    if refusal:
+        raise SchemaError(refusal)
+    if target != name:
+        if target in boards:
+            raise SchemaError(
+                f"board {target!r} is already declared in boards:"
+            )
+        if target in _raw_workspaces(raw):
+            raise SchemaError(
+                f"{target!r} is declared as both a board and a workspace -- "
+                f"boards and workspaces share one namespace for generated "
+                f"report names (e.g. coverage-{target}.html); choose another "
+                "name"
+            )
+    spec = boards[name]
+    old_path = _spec_path(spec)
+    new_path = path if path is not None else (old_path or None)
+    if new_path:
+        refusal = board_segment_refusal(new_path, "board path")
+        if refusal:
+            raise SchemaError(refusal)
+    old_segment = old_path or name
+    new_segment = new_path or target
+    # The `path:` key is written only when the segment is spelled
+    # differently from the name -- dropping it when they agree restates no
+    # default the name does not already carry.
+    rendered_path = new_path if new_path and new_path != target else None
+    owners = _segment_owner(boards)
+    owner = owners.get(new_segment)
+    if owner is not None and owner != name:
+        raise SchemaError(
+            f"boards.{target} and boards.{owner} both map to items/"
+            f"{new_segment}/ -- path segments must be unique"
+        )
+    return BoardRenamePlan(
+        name=name,
+        new_name=target,
+        new_path=rendered_path,
+        old_segment=old_segment,
+        new_segment=new_segment,
+        repath=path is not None and new_segment != old_segment,
+    )
+
+
+def boards_renamed_text(config_path: str, plan: BoardRenamePlan) -> str:
+    """The post-rename config text (no write -- the editor's board route
+    journals this edit together with the `board:` pin rewrites; the CLI-side
+    callers write it through `_write_config_text`)."""
+
+    def _rename(lines: list[str], block: _BoardsBlock) -> list[str]:
+        entry = next((e for e in block.entries if e.name == plan.name), None)
+        if entry is None:
+            raise SchemaError(
+                f"boards: entry for {plan.name!r} is not in the block "
+                "spelling this editor edits -- edit the config by hand"
+            )
+        entry_indent = len(lines[entry.start]) - len(lines[entry.start].lstrip())
+
+        def _path_lines() -> list[int]:
+            return [
+                i
+                for i in range(entry.start + 1, entry.end)
+                if _BOARD_PATH_SUBKEY_RE.match(lines[i])
+                and len(lines[i]) - len(lines[i].lstrip()) > entry_indent
+            ]
+
+        if plan.name_changed:
+            match = _BOARD_ENTRY_KEY_RE.match(lines[entry.start])
+            indent, _key, comment = match.groups()
+            rest = ":" + (f" {comment}" if comment else "")
+            lines[entry.start] = f"{indent}{yaml_scalar(plan.new_name)}{rest}"
+        found = _path_lines()
+        if plan.new_path is not None:
+            if found:
+                lead, _old, rest = _BOARD_PATH_SUBKEY_RE.match(lines[found[0]]).groups()
+                lines[found[0]] = f"{lead}{yaml_scalar(plan.new_path)}{rest}"
+            else:
+                lines.insert(entry.start + 1, f"    path: {yaml_scalar(plan.new_path)}")
+        elif found:
+            del lines[found[0]]
+        return lines
+
+    _raw, raw_text = _read_settings(config_path)
+    return _edit_boards_block(raw_text, _rename)
+
+
+def rename_board(
+    config_path: str,
+    name: str,
+    new_name: str | None = None,
+    path: str | None = None,
+) -> BoardRenamePlan:
+    """Validate and write a board rename (config side). Returns the plan
+    (segment names) so a caller that also owns the filesystem -- the editor
+    route, `serve.edit.apply_board_op` -- can move the folder and rename the
+    seal file."""
+    plan = plan_board_rename(config_path, name, new_name=new_name, path=path)
+    new_text = boards_renamed_text(config_path, plan)
+    _write_config_text(
+        config_path,
+        new_text,
+        f"so board {name!r} is unchanged and refdes-project.yaml is exactly "
+        "as it was.",
+    )
+    return plan
