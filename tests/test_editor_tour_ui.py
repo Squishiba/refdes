@@ -432,7 +432,9 @@ def test_every_class_the_tour_builds_has_a_rule():
     and every animation is disabled under prefers-reduced-motion."""
     tour = open(os.path.join(STATIC, "tour.js"), encoding="utf-8").read()
     content = open(os.path.join(STATIC, "tutcontent.js"), encoding="utf-8").read()
-    css = open(os.path.join(STATIC, "tour.css"), encoding="utf-8").read()
+    css = open(os.path.join(STATIC, "tour.css"), encoding="utf-8").read() + open(
+        os.path.join(STATIC, "tour-content.css"), encoding="utf-8"
+    ).read()
     built = set()
     for source in (tour, content):
         for class_string in re.findall(r"el\('[a-z]+', '([^']+)'", source):
@@ -463,8 +465,13 @@ def test_the_shell_loads_and_wires_the_tour():
     tour_at = index.index('href="/edit/static/tour.css"')
     script_at = index.index("<script")
     assert tour_at < script_at, "the tour.css link precedes the module script"
-    assert "/edit/static/" not in index[tour_at + len('href="/edit/static/tour.css"') : script_at], (
-        "tour.css is the last css link: no stylesheet loads after it"
+    assert 'href="/edit/static/tour-content.css"' in index, (
+        "the demos' stylesheet must load beside tour.css"
+    )
+    content_at = index.index('href="/edit/static/tour-content.css"')
+    assert content_at > tour_at, "tour-content.css loads after tour.css"
+    assert "/edit/static/" not in index[content_at + len('href="/edit/static/tour-content.css"') : script_at], (
+        "tour-content.css is the last css link: no stylesheet loads after it"
     )
     assert re.search(r'<button id="tour-btn" class="btn tour-btn"', index), (
         "index.html must carry the Tour button"
