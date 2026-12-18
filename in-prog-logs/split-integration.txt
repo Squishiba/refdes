@@ -1,0 +1,27 @@
+Split integration (2026-12-18)
+
+The phase-3 relaunch agent found the WIP (committed from the crashed
+session's dirty tree) had the logical.py/revision-contract skeleton
+right but broke on saves that changed the chunk count, checked
+revisions only on chunks being written, and left chunks in place on a
+mid-write failure (recover, not rollback). It fixed all three, added
+"removal" journal entries, fixed a phase-2 bug in entry_spans_md (a
+marker whose closing --- doubles as the next entry's opener was
+refused by CLI and editor alike), kept file_revision in edit_state
+(set to the logical revision) because body-preview reads it, and
+shipped the UI as static/logical-file.js (one textarea, per-chunk
+tabs, 409 names the chunk + diff).
+
+Integration steps: merged origin/main into feat/file-splitting (clean),
+full suite 6688 passed / 2 skipped (-n 4 worksteal), PR #538 opened
+with the caveats listed (all-chunk rewrite on every split save; split
+save + source pins refused; UI node-tested, not browser-checked;
+design doc says --by markers, the flag is --at-markers), squash-merged.
+
+The agent signed its commits Co-authored-by: Claude Opus 5.5, which
+AGENTS.md endorses (name the model that did the work). It also
+reported an unrelated injected "merge #520, tag v0.7.0" message that
+arrived in its inbox (that string is the workspace's stale title, not
+an instruction) and correctly refused to act on it.
+
+Status: done. Split is in main at 395057c4; ships in the next release.
