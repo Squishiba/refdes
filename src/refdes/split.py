@@ -320,6 +320,11 @@ class EntrySpan:
     item_id: str = ""
     date: object = None
     force: bool = False
+    # The entry's own opening fence when `line` was moved up to a manual
+    # marker sharing that fence (entry_spans_md); -1 means `line` itself.
+    # The entry's own region (`entry_region_texts`) starts here, so a
+    # marker typed above an entry never counts as an edit OF that entry.
+    entry_line: int = -1
 
 
 @dataclass
@@ -380,21 +385,33 @@ def entry_spans_md(
     n = len(lines)
     entries: list[EntrySpan] = []
     force = False
-    for index, (open_i, _close_i, parsed) in enumerate(blocks):
+    marker_open = marker_close = -1
+    for index, (open_i, close_i, parsed) in enumerate(blocks):
         if index == 0 and split_manifest_block(parsed) is not None:
             continue
         if split_marker_block(parsed):
             if markers_on:
                 force = True
+                marker_open, marker_close = open_i, close_i
             continue
         if _md_head_block(parsed):
             force = False
             continue
         end = blocks[index + 1][0] if index + 1 < len(blocks) else n
         raw_id = parsed.get("id")
+        start = open_i
+        if force and marker_close == open_i:
+            # The marker's closing fence doubles as this entry's opener
+            # (`---` / `split: true` / `---` / `id: ...`): the cut must
+            # land at the marker's OPENING fence, or the chunk above ends
+            # on an unterminated `---` / `split: true` and the entry below
+            # loses its opener. The marker then travels with the chunk it
+            # opens -- still a pure redistribution of lines (§5).
+            start = marker_open
         entries.append(
             EntrySpan(
-                line=open_i,
+                line=start,
+                entry_line=open_i if start != open_i else -1,
                 end=end,
                 item_id=str(raw_id) if raw_id is not None else "",
                 date=_entry_date(project, parsed.get("date")),
@@ -683,11 +700,16 @@ def recut_preserving_membership(
         return []
     parts: list[int] = []
     cur = 1
+    shift = 0  # chunks the author's typed markers opened above this entry
     for span in spans:
         if span.force and parts:
+            # A manual marker opens a chunk (§4) -- and every entry below
+            # it moves down one part with it, so the marker never folds
+            # the rest of its old chunk into the next one.
+            shift += 1
             cur += 1
-        elif span.item_id and span.item_id in part_by_id:
-            cur = max(cur, part_by_id[span.item_id])
+        if span.item_id and span.item_id in part_by_id:
+            cur = max(cur, part_by_id[span.item_id] + shift)
         parts.append(cur)
     cuts = [i for i in range(1, len(spans)) if parts[i] != parts[i - 1]]
     plan = SplitPlan(
@@ -708,7 +730,9 @@ def entry_region_texts(st: textio.SourceText, spans: list[EntrySpan]) -> dict[st
     in `entry_spans_md`."""
     lines = st.lines
     return {
-        span.item_id: "".join(lines[span.line : span.end])
+        span.item_id: "".join(
+            lines[(span.entry_line if span.entry_line >= 0 else span.line) : span.end]
+        )
         for span in spans
         if span.item_id
     }

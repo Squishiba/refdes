@@ -90,6 +90,7 @@ import difflib
 import hashlib
 import os
 import re
+import shutil
 import tempfile
 import threading
 from collections import Counter
@@ -1081,40 +1082,113 @@ def _apply_locked_logical(
 
         payloads = {blob.rel: blob.text.encode("utf-8") for blob in blobs}
         order = [blob.rel for blob in blobs]
-        originals = {rel: raws[rel] for rel in order}
+        group_rels = [rel for rel, _chunk in group]
+        # The chunk set may change shape: a manual marker the author typed
+        # opens a chunk file that does not exist yet, and a save that
+        # empties the tail chunks leaves chunk files no entry lives in any
+        # more. Those are removed -- a chunk with a manifest and no entries
+        # is not a state the split engine produces (§1).
+        created = [rel for rel in order if rel not in raws]
+        removed = [rel for rel in group_rels if rel not in payloads]
+        originals: dict[str, bytes | None] = {rel: raws.get(rel) for rel in order}
+        for rel in removed:
+            originals[rel] = raws[rel]
+        # §4: the revision contract covers EVERY chunk the client saw and
+        # every chunk on disk -- a chunk the client never saw (another
+        # writer split further) or one it saw that is gone is that chunk's
+        # Conflict, never a merge. A planned NEW chunk must not exist yet.
+        checked = list(dict.fromkeys(group_rels + [r for r in expected_map if r not in group_rels]))
         # The landing order is phase 2's: chunks 2..N first, chunk 1 (the
         # truncation of the original) last, so a mid-run crash never
-        # leaves a truncated chunk 1 pointing at chunks that never landed.
+        # leaves a truncated chunk 1 pointing at chunks that never landed;
+        # removals go after every write, so a crash before them leaves
+        # only stale extra chunks (a manifest `of:` warning), never a hole.
         land_order = order[1:] + order[:1]
         journal_warning = None
         try:
             with _disk_write_lock(before.root):
-                for rel in order:
-                    current = file_revision(chunk_path(rel))
+                for rel in checked:
+                    if rel in raws:
+                        current = file_revision(chunk_path(rel))
+                        on_disk = _read_existing(chunk_path(rel))
+                    else:
+                        # A path the client named that is not a chunk of
+                        # this logical file now: never read it (the key is
+                        # client text), it simply is not the chunk it saw.
+                        current, on_disk = "", None
                     expected = expected_map.get(rel, "")
                     if current != expected:
                         return _logical_conflict(
                             who,
                             ref,
                             rel,
-                            chunk_path(rel),
+                            chunk_path(rel) if rel in raws else logical_path,
                             expected,
                             current,
-                            raws[rel],
+                            on_disk if on_disk is not None else b"",
                             payloads.get(rel, b"").decode("utf-8", "replace"),
                         )
-                reason = _journal_arm_many(
-                    before.root,
-                    [(rel, originals[rel], payloads[rel]) for rel in order],
-                )
+                for rel in created:
+                    if os.path.lexists(chunk_path(rel)):
+                        return refused(
+                            f"the save would open chunk {rel}, but a file already "
+                            "exists at that path -- nothing was written"
+                        )
+                entries = [(rel, originals[rel], payloads[rel]) for rel in order]
+                entries += [(rel, originals[rel], None) for rel in removed]
+                reason = _journal_arm_many(before.root, entries)
                 if reason is not None:
                     return refused(reason)
                 landed: list[str] = []
+
+                def undo_landed() -> list[str]:
+                    # Every chunk this save touched goes back to its
+                    # original (a created chunk is unlinked, a removed one
+                    # rewritten): the journal spans all chunks, so a
+                    # failure on chunk k rolls back chunks 1..k-1 too.
+                    stuck = []
+                    for done in reversed(landed):
+                        if done in removed:
+                            # `_restore` never recreates a deleted file
+                            # (its docstring); put the chunk back as a
+                            # fresh create of its original bytes.
+                            ok = _atomic_create(chunk_path(done), originals[done]) is None
+                        else:
+                            ok = _rollback(chunk_path(done), originals[done])
+                        if not ok:
+                            stuck.append(done)
+                    return stuck
+
+                def fail(message: str):
+                    stuck = undo_landed()
+                    if stuck:
+                        return Refused(
+                            who,
+                            ref,
+                            f"{message}; the rollback of {', '.join(stuck)} did "
+                            "not land and the editor transaction journal is "
+                            "kept: run 'refdes recover'",
+                            path=logical_path,
+                        )
+                    warning = _journal_clear_after_failure_many(
+                        before.root,
+                        [(rel, originals[rel]) for rel in order + removed],
+                    )
+                    return Refused(
+                        who,
+                        ref,
+                        message if warning is None else f"{message}; {warning}",
+                        path=logical_path,
+                    )
+
                 for rel in land_order:
                     try:
-                        failure = _atomic_replace(
-                            chunk_path(rel), payloads[rel], expected_map.get(rel, "")
-                        )
+                        if rel in created:
+                            failure = _atomic_create(chunk_path(rel), payloads[rel])
+                        else:
+                            failure = _atomic_replace(
+                                chunk_path(rel), payloads[rel], expected_map.get(rel, "")
+                            )
                     except _Moved as moved:
                         # A writer outside the lock moved this chunk
                         # between the check above and the replace's own
@@ -1122,9 +1196,14 @@ def _apply_locked_logical(
                         # clear the journal that describes a save landing
                         # nowhere, and name the chunk the replace saw
                         # move -- the single-file save's `_Moved` shape.
-                        for done in landed:
-                            _rollback(chunk_path(done), originals[done])
-                        warning = _journal_clear(before.root)
+                        stuck = undo_landed()
+                        warning = (
+                            _journal_clear(before.root)
+                            if not stuck
+                            else "the rollback of "
+                            + ", ".join(stuck)
+                            + " did not land: run 'refdes recover'"
+                        )
                         moved_bytes = _read_existing(chunk_path(rel)) or b""
                         return Conflict(
                             who=who,
@@ -1137,15 +1216,13 @@ def _apply_locked_logical(
                             journal_warning=warning,
                         )
                     if failure is not None:
-                        warning = _journal_clear_after_failure_many(
-                            before.root, [(rel, originals[rel]) for rel in order]
-                        )
-                        return Refused(
-                            who,
-                            ref,
-                            failure if warning is None else f"{failure}; {warning}",
-                            path=logical_path,
-                        )
+                        return fail(failure)
+                    landed.append(rel)
+                for rel in removed:
+                    try:
+                        os.remove(chunk_path(rel))
+                    except OSError as exc:
+                        return fail(f"could not remove the emptied chunk {rel}: {exc}")
                     landed.append(rel)
                 journal_warning = _journal_clear(before.root)
         except OSError as exc:
@@ -1167,8 +1244,6 @@ def _apply_locked_logical(
     finally:
         for tmp in (staged_dir, staged_old_dir):
             if tmp is not None:
-                import shutil
-
                 shutil.rmtree(tmp, ignore_errors=True)
 
 

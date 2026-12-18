@@ -16,7 +16,6 @@ import urllib.parse
 from .. import build as build_mod
 from .. import citations as citations_mod
 from .. import review as review_mod
-from .. import split as split_mod
 from ..model import (
     CHECK_VIOLATION,
     NON_SCALAR_FIELD_TYPES,
@@ -910,8 +909,8 @@ def edit_state(app, project: Project, item: Item) -> dict:
     revision per item rather than one for the whole project.
 
     For an item in a SPLIT file (docs/design/file-splitting.md §4, §7.3) the
-    answer is about the logical file, not the chunk: `file_revision` is
-    replaced by `logical_revision` (sha256 over the sorted (path, revision)
+    answer is about the logical file, not the chunk: `file_revision` holds
+    `logical_revision` too (sha256 over the sorted (path, revision)
     pairs of every chunk), and `split` carries the logical path, the chunk
     map the save must thread as `expected_revisions`, and `logical_text` --
     the concatenated entry regions (manifest regions invisible, §1) that the
@@ -942,10 +941,21 @@ def edit_state(app, project: Project, item: Item) -> dict:
                         os.path.join(project.root, *chunk_rel.split("/"))
                     )
                 revisions[chunk_rel] = rev
+            starts, line = {}, 0
+            for chunk_rel, _chunk in group:
+                starts[chunk_rel] = line
+                line += texts[chunk_rel].count("\n")
             split_view = {
                 "file": logical_mod.logical_rel_of(project, rel),
                 "chunks": [
-                    {"path": chunk_rel, "part": chunk.part, "revision": revisions[chunk_rel]}
+                    {
+                        "path": chunk_rel,
+                        "part": chunk.part,
+                        "revision": revisions[chunk_rel],
+                        # Where the chunk starts in logical_text (0-based
+                        # line), so a chunk tab can jump the one textarea.
+                        "start_line": starts[chunk_rel],
+                    }
                     for chunk_rel, chunk in group
                 ],
                 "logical_text": logical_mod.logical_text_of(texts, group),
@@ -1014,7 +1024,9 @@ def edit_state(app, project: Project, item: Item) -> dict:
     if split_view is not None:
         # The logical-file contract (§4): the single revision replaces the
         # per-file one, and the chunk map + logical text ride with it.
-        payload.pop("file_revision")
+        # `file_revision` stays, holding the same logical value, so every
+        # consumer that threads it as `expected_revision` (the body
+        # preview's stale guard, editor.js) keeps comparing like with like.
         payload["logical_revision"] = revision
         payload["split"] = split_view
     return payload
@@ -1301,6 +1313,11 @@ def _apply_outcome(app, result, *, continuation: bool = False) -> tuple[int, dic
             "pinned": [dict(entry) for entry in result.pinned],
             "diagnostics": [diag_dict(d) for d in result.diagnostics if d.level != CHECK_VIOLATION],
         }
+        if result.chunk_revisions:
+            # A split file's save (file-splitting §4): every landed chunk's
+            # new revision, the map the client threads into its next save.
+            # Only present for split saves -- the plain shape is unchanged.
+            body["chunk_revisions"] = dict(result.chunk_revisions)
         if continuation:
             # What the save captured (W5b.5): the `followed` capture lines,
             # the same strings `Applied.announcements` carries; empty when
@@ -1372,6 +1389,13 @@ def _apply_edit(app, ref: str, body) -> tuple[int, dict]:
         if not isinstance(text, str):
             return 400, {"error": "set_body needs a text string"}
         op = SetBody(text)
+    elif op_name == "set_logical_text":
+        # The split-file save (docs/design/file-splitting.md §4, §7.3): the
+        # whole logical text, re-cut at entry boundaries by the service.
+        text = body.get("text")
+        if not isinstance(text, str):
+            return 400, {"error": "set_logical_text needs a text string"}
+        op = edit_mod.SetLogicalText(text)
     elif op_name in ("add_link", "remove_link"):
         verb = body.get("verb")
         target = body.get("target")
@@ -1381,7 +1405,22 @@ def _apply_edit(app, ref: str, body) -> tuple[int, dict]:
             return 400, {"error": f"{op_name} needs a target: an item handle, display id or key"}
         op = AddLink(verb, target) if op_name == "add_link" else RemoveLink(verb, target)
     else:
-        return 400, {"error": "op must be 'set_field', 'set_body', 'add_link' or 'remove_link'"}
+        return 400, {
+            "error": "op must be 'set_field', 'set_body', 'set_logical_text', "
+            "'add_link' or 'remove_link'"
+        }
+    expected_revisions = body.get("expected_revisions")
+    if expected_revisions is not None and not (
+        isinstance(expected_revisions, dict)
+        and all(
+            isinstance(k, str) and k and isinstance(v, str)
+            for k, v in expected_revisions.items()
+        )
+    ):
+        return 400, {
+            "error": "expected_revisions must map every chunk path to its "
+            "revision: the edit.split.chunks of GET /api/item/<ref>"
+        }
     if pins and op_name != "set_body":
         # Not a refusal, and not a silent drop either: a pin has nowhere to live
         # without a body naming it, and saving the body separately would be the
@@ -1392,7 +1431,12 @@ def _apply_edit(app, ref: str, body) -> tuple[int, dict]:
     result = edit_mod.apply_edit(
         project.root,
         edit_mod.EditRequest(
-            who="local", ref=ref, op=op, expected_revision=expected, pins=pins
+            who="local",
+            ref=ref,
+            op=op,
+            expected_revision=expected,
+            expected_revisions=expected_revisions,
+            pins=pins,
         ),
         # The launch's own settings file, so an edit against a project served
         # from `-c custom-project.yaml` loads the file the model was built
