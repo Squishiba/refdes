@@ -1,0 +1,55 @@
+task: author interactive-tutorial content (tutcontent.js + tour-content.css)
+branch: feat/tutorial-content (based on main d5870ebb)
+date: 2026-12-18
+
+## What landed
+
+- src/refdes/serve/static/tutcontent.js — content-only module, no imports:
+  - export const HELP_TEXTS = 107 entries {sel,title,text}
+  - export const TOUR_STEPS = 10 entries {id,sel,title,text,nav?,demo?}
+  - 5 JS demos (steps 3,5,6,7,8) + 1 CSS-animated demo (step 9 cursor);
+    each demo(host) appends createElement/textContent DOM and returns a
+    cleanup (node.remove + clearInterval/clearTimeout).
+- src/refdes/serve/static/tour-content.css — new file, owned by this task.
+  Engine's index.html MUST include it next to tour.css (also noted in the
+  tutcontent.js header). 30 classes, 7 keyframes, all steps(2)/steps(4),
+  square dots/borders (pixel language), prefers-reduced-motion disables
+  every animation (JS demos chunk-reveal instead of animating).
+
+## Verification (no runners per task rules — no pytest, no node execution)
+
+- Every selector read from module sources in the main checkout; the full
+  file:line citation list lives in the tutcontent.js header comment
+  (index.html, filters.js, list.js, item.js, editor.js, formatbar.js,
+  live-calc.js, sidepanel.js, links.js, create.js, review.js, images.js,
+  navis-panel.js, fontsetting.js, sourcepicker.js; boards.js via
+  `git show origin/feat/boards-ui:...` — boards entries included per spec,
+  engine skips missing targets).
+- Mechanical pass (python text checks, not tests): 96/107 sel tokens found
+  verbatim in the sources; the 11 flagged are the two template-built
+  families verified by reading the generation code: fmt-btn fmt-${op}
+  (formatbar.js:838 + BUTTONS 800-813 + REFDES_BUTTONS 748-756, 19 buttons)
+  and "Scope by ${level}" (filters.js:241, levels from SCOPE_PARAMS:30).
+- Class parity: set of tour-* classNames in the JS == set of .tour-* rules
+  in the CSS (comm on sorted extractions, both directions empty); header
+  comment lists every CSS class.
+- node --check on a .mjs copy (syntax only): pass. Copy parked in
+  .scratch/tutcontent-check.mjs (gitignored).
+- Grep-clean for innerHTML, .style, inline handlers, addEventListener,
+  imports (hits were prose only).
+
+## Notes / decisions
+
+- Demo contract documented in the header: demo(host) -> cleanup; the
+  engine's player must pass an element and call cleanup on step change.
+- Scope-by-workspace select only renders in multi-workspace projects
+  (filters.js scopeLevels:127); entry included, engine's missing-target
+  skip covers single-workspace projects.
+- boards entries target the feat/boards-ui classes verbatim (the #/boards
+  route is app.js:37/122 on that branch; no boards nav link exists there,
+  so none was authored).
+- Step text for Shift+H is prose only (engine's help mode), no selector.
+
+## Status
+
+Finished. Not opened as a PR per task rules; pushed to feat/tutorial-content.
