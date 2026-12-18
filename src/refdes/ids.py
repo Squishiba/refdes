@@ -17,6 +17,7 @@ from collections import defaultdict
 import yaml
 
 from . import textio
+from .docs_url import IDS_DOCS
 from .model import (
     Item,
     Project,
@@ -542,15 +543,30 @@ def insert_into_list(
     return lines[:index] + replacement + lines[index + 1 :]
 
 
-def allocate(project: Project, dry_run: bool = False) -> list[tuple[Item, str]]:
-    """Allocate pending IDs; a dry run never acquires a write lock."""
+def allocate(
+    project: Project,
+    dry_run: bool = False,
+    marks: dict[str, int] | None = None,
+) -> list[tuple[Item, str]]:
+    """Allocate pending IDs; a dry run never acquires a write lock.
+
+    `marks`, when given, is the high-water dict to number from -- shared
+    with a preceding `plan_continuation_ids()` dry run so the preview of
+    "mint, then allocate" matches the numbers a writable load would
+    actually write (the load's reparse makes minted ids visible to
+    allocation for real; a dry run has to hand the marks over itself).
+    """
     if dry_run:
-        return _allocate_locked(project, dry_run=True)
+        return _allocate_locked(project, dry_run=True, marks=marks)
     with project_write_lock(project.root):
-        return _allocate_locked(project)
+        return _allocate_locked(project, marks=marks)
 
 
-def _allocate_locked(project: Project, dry_run: bool = False) -> list[tuple[Item, str]]:
+def _allocate_locked(
+    project: Project,
+    dry_run: bool = False,
+    marks: dict[str, int] | None = None,
+) -> list[tuple[Item, str]]:
     """Allocate IDs for every pending item and write them into the source files.
 
     Two passes, in this order, both against the same `marks` high-water dict:
@@ -571,7 +587,8 @@ def _allocate_locked(project: Project, dry_run: bool = False) -> list[tuple[Item
         return []
 
     ledger = load_ledger(project)
-    marks = high_water(project, ledger)
+    if marks is None:
+        marks = high_water(project, ledger)
 
     assignments: list[tuple[Item, str]] = []
     for item in project.pending:
@@ -745,3 +762,204 @@ def _allocate_locked(project: Project, dry_run: bool = False) -> list[tuple[Item
     project.pending = [item for item in project.pending if id(item) in failed]
 
     return written
+
+
+# ------------------------------------------------- continuation id minting
+
+
+def continuation_candidates(project: Project) -> list[Item]:
+    """Local entries with no display id that declare a non-empty `follows:`.
+
+    The predicate is the one `parse.load_items()` uses to decide "not
+    pending" (docs/design/threads.md §2 as superseded by
+    docs/design/log-entry-ids.md §1): a chain entry that names its
+    predecessor is a project member minted a key for, and from this change
+    it is a member minted an id for too. Deliberately type-agnostic: it
+    fires on whatever schema declares `follows:`, and `id_rejected` items
+    never enter `project.items` at all, so they cannot be candidates.
+    Imported items are read-only and never minted anything.
+    """
+    return [
+        item
+        for item in project.local_items
+        if not item.id and item.links.get("follows")
+    ]
+
+
+def plan_continuation_ids(
+    project: Project, marks: dict[str, int] | None = None
+) -> list[tuple[Item, str]]:
+    """Plan every continuation's display id -- purely: no ledger write, no
+    file touched, the `plan_new_id` posture for a batch.
+
+    Numbering is the project's series, not a thread-local counter: the same
+    `high_water()` dict `refdes id` numbers from, so a continuation of
+    `LOG-001` is `LOG-002` and a continuation minted after a head allocated
+    under the same prefix numbers above it. Mint order is thread order,
+    oldest-first (`links._follows_date_order`), so numbers follow the
+    narrative rather than the scan. `marks` lets the caller share the
+    high-water between this plan and a following `allocate()` dry run, the
+    way a writable load's reparse makes the minted ids visible to
+    allocation for real.
+    """
+    candidates = continuation_candidates(project)
+    if not candidates:
+        return []
+    from .links import _follows_date_order  # lazy: links imports keys imports ids
+
+    if marks is None:
+        marks = high_water(project, load_ledger(project))
+    plan: list[tuple[Item, str]] = []
+    for item in sorted(candidates, key=lambda item: _follows_date_order(project, item)):
+        prefix = prefix_for(project, item)
+        marks[prefix] = marks.get(prefix, 0) + 1
+        plan.append((item, format_id(project, prefix, marks[prefix])))
+    return plan
+
+
+def _report_missing_continuations(project: Project, count: int) -> None:
+    """One project-level info line for a read-only load, in the shape
+    `keys._report_missing()` established: `info`, not `warning` -- under
+    `--no-write` this is the expected, correct state."""
+    noun = "entry has" if count == 1 else "entries have"
+    project.info(
+        f"{count} {noun} a follows: continuation with no id; the next "
+        "writable command will mint them. Run without --no-write, or see "
+        f"{IDS_DOCS}."
+    )
+
+
+def mint_continuations(
+    project: Project, write: bool = True
+) -> list[tuple[Item, str]]:
+    """Mint a sequential display id for every id-less `follows:` continuation.
+
+    docs/design/log-entry-ids.md §2: one step of the writable load, between
+    key minting and link expansion, so a minted tip can be named by a full
+    `DISPLAY-ID@key` composite. It burns the ledger like `refdes id` does
+    (§7.1: continuation ids mint through the normal ledger, never-reuse
+    stands) -- the load's one `project_write_lock` (taken by the CLI before
+    this runs) is the lock; `reserve_id()` re-enters it, so this needs no
+    lock of its own.
+
+    Idempotence: the candidates are "no `id:`", so a minted entry leaves the
+    set on the next load. Writes ride the load's transaction engine
+    (`revise.write_rewrites_verified`), which guards the parse and records
+    filesystem refusals on `load_writes.blocked`; an id whose write-back was
+    refused is not allocated and its number stays free, exactly as
+    `_allocate_locked()` rules.
+
+    Refusals (yell, never rewrite): a build-sealed append-only entry that
+    already carries a seal stays id-less with a warning -- minting would
+    change what its seal hash covers (§2); the bundled `log` is
+    `sealing: history`, where `is_sealed()` is always False, so this fires
+    only on a type a project opted into build sealing.
+    """
+    plan = plan_continuation_ids(project)
+    if not plan:
+        return []
+    if not write:
+        _report_missing_continuations(project, len(plan))
+        return []
+
+    from . import seal as seal_mod
+    from .revise import FileRewrite, write_rewrites_verified
+
+    kept: list[tuple[Item, str]] = []
+    for item, new_id in plan:
+        spec = project.types.get(item.type)
+        if spec is not None and seal_mod.is_sealed(project, item):
+            project.warn(
+                f"id {new_id!r} was not minted: this append-only entry is "
+                "already sealed, and writing an id into it would change "
+                "what its seal covers; leaving it id-less.",
+                file=item.source_file, line=item.source_line,
+            )
+            continue
+        kept.append((item, new_id))
+    if not kept:
+        return []
+
+    by_file: dict[str, list[tuple[Item, str]]] = defaultdict(list)
+    for item, new_id in kept:
+        by_file[item.source_file].append((item, new_id))
+
+    rewrites: list[FileRewrite] = []
+    assignments: list[tuple[Item, str]] = []
+    for rel, entries in by_file.items():
+        path = os.path.join(project.root, rel)
+        source = textio.SourceText.of(path)
+        text = source.text
+        lines = source.lines
+        # Bottom-up so earlier line numbers stay valid as ids are inserted.
+        for item, new_id in sorted(entries, key=lambda e: e[0].source_line, reverse=True):
+            if rel.endswith(".md"):
+                updated = insert_into_markdown(lines, item.source_line, f"id: {new_id}")
+                refusal_hint = (
+                    ": " + "id cannot be added to this flow-style front "
+                    "matter; rewrite it in block style"
+                )
+            else:
+                updated = insert_into_list(lines, item.source_line, "id", new_id)
+                refusal_hint = (
+                    ": id cannot be added to this flow-style list entry; "
+                    "rewrite it in block style (one `- summary:` entry per "
+                    "line)"
+                )
+            if updated is None:
+                project.error(
+                    f"could not write id {new_id} back into the source"
+                    + refusal_hint,
+                    file=rel, line=item.source_line,
+                )
+                continue
+            lines = updated
+            assignments.append((item, new_id))
+        after = source.render(lines)
+        if after != text:
+            rewrites.append(FileRewrite(path=path, rel=rel, before=text, after=after))
+
+    refused = write_rewrites_verified(project, rewrites)
+    landed = [(item, new_id) for item, new_id in assignments if item.source_file not in refused]
+
+    # The ids are on disk: record them in the ledger (same shape as
+    # _allocate_locked's tail -- allocated list plus burned high water), and
+    # register each in the in-memory index under the handle parse.load_items
+    # already filed the item under (a continuation is keyed, never
+    # provisional, at this point in the load). Nothing landed: nothing is
+    # allocated, no ledger file, no number burned.
+    if not landed:
+        return []
+    ledger = load_ledger(project)
+    allocated = ledger.setdefault("allocated", [])
+    for _item, new_id in landed:
+        if new_id not in allocated:
+            allocated.append(new_id)
+    burned = ledger.setdefault("burned", {})
+    for _item, new_id in landed:
+        parsed = split_id(new_id)
+        if parsed:
+            burned[parsed[0]] = max(int(burned.get(parsed[0], 0)), parsed[1])
+    try:
+        save_ledger(project, ledger)
+    except OSError as exc:
+        remedy = (
+            "Make .refdes/ writable"
+            if could_be_read_only(exc)
+            else "Fix the reported failure"
+        )
+        project.error(
+            destination_refusal(
+                project.id_ledger,
+                "the id(s) above are on disk, but the ledger that stops a "
+                "deleted item's number being handed out again was not "
+                f"updated. {remedy} and run a writable command again.",
+                exc,
+            )
+        )
+
+    for item, new_id in landed:
+        item.id = new_id
+        project.items_by_id[new_id] = item.key or provisional_handle(item)
+
+    return landed

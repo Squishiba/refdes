@@ -311,14 +311,14 @@ def _pane_save_context(project, pane, hashes: dict[str, str]) -> None:
     it is a Conflict; the poller's rebuild restores the fresh pair.
 
     A tip with no key (no composite for the save's `follows:`), one with no
-    display id (F16-2: `links.composite_for` needs BOTH halves, so a keyed
-    id-less tip is the same unwritable composite -- the pane labels it by
-    key, and a save context naming it would offer a save the endpoint can
-    only refuse), one whose file escapes the root, one whose file is
-    unreadable, or one the snapshot never hashed, names no context: a panel
-    naming a save the endpoint refuses is the UI lying. The template renders
-    the attributes only for a tab carrying `tip_key`, and the build's model
-    never sets one -- the built page stays byte-identical (R3/Q9)."""
+    display id (F16-2's half: the snapshot's tip carries no id, so the pane
+    labels it by key; docs/design/log-entry-ids.md §2 minted that id inside
+    the continue transaction, so the gate is satisfiable from the snapshot
+    that carries the mint), one whose file escapes the root, one whose file
+    is unreadable, or one the snapshot never hashed, names no context: a
+    panel naming a save the endpoint refuses is the UI lying. The template
+    renders the attributes only for a tab carrying `tip_key`, and the build's
+    model never sets one -- the built page stays byte-identical (R3/Q9)."""
     by_label = {}
     for candidate in project.items.values():
         by_label.setdefault(task_pane.label(candidate), candidate)

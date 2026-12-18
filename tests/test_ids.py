@@ -783,3 +783,253 @@ def test_reserve_id_burns_so_the_next_plan_moves_on(plan_project):
     assert "REQ-002" in ledger.read_text(encoding="utf-8")
     new_id, _ = ids.plan_new_id(project, "requirement")
     assert new_id == "REQ-003"
+
+
+# -------------------------------------------- continuation id minting
+# docs/design/log-entry-ids.md §2/§6 phase 1: every local entry declaring a
+# non-empty `follows:` with no `id:` gets a sequential display id from its
+# type's prefix series, minted by the writable load through the normal
+# ledger (never-reuse stands).
+
+MINT_SCHEMA = (
+    "site: { title: T, out: _site }\n"
+    "link_types:\n"
+    "  follows: { inverse: followed_by, label: Follows }\n"
+    "types:\n"
+    "  log:\n"
+    "    prefix: LOG\n"
+    "    label: Log entry\n"
+    "    plural: Log entries\n"
+    "    append_only: true\n"
+    "    fields:\n"
+    "      summary: { type: text, required: true }\n"
+    "      date: { type: date }\n"
+    "    links: { follows: [log] }\n"
+)
+
+THREAD_ITEMS = (
+    "defaults: { type: log }\n"
+    "items:\n"
+    "  - id: LOG-001\n    summary: Head.\n    date: 2026-08-30\n"
+    "  - summary: Written second, dated later.\n    date: 2026-09-02\n"
+    "    follows: LOG-001\n"
+    "  - summary: Written third, dated first.\n    date: 2026-09-01\n"
+    "    follows: LOG-001\n"
+)
+
+
+def _mint_project(tmp_path, items_yaml=THREAD_ITEMS, schema=MINT_SCHEMA):
+    write_project_config(tmp_path, schema)
+    items = tmp_path / "items"
+    items.mkdir()
+    (items / "log.yaml").write_text(items_yaml, encoding="utf-8", newline="")
+    return tmp_path
+
+
+def _load_minted(root):
+    from refdes import loader
+
+    project, _stale = loader.load_tree(
+        str(root / "refdes-project.yaml"), require_ids=False, write=True
+    )
+    return project
+
+
+def _id_of(project, summary):
+    item = next(i for i in project.items.values() if i.fields.get("summary") == summary)
+    return item.id
+
+
+def test_writable_load_mints_continuation_ids(tmp_path):
+    """The §1 rule, end to end: minted on disk, in the ledger, in the index.
+
+    Numbers follow the narrative, not the scan (§4): the entry written
+    third but dated first is LOG-002, the later-dated one LOG-003.
+    """
+    root = _mint_project(tmp_path)
+    project = _load_minted(root)
+
+    text = (root / "items" / "log.yaml").read_text(encoding="utf-8")
+    assert "id: LOG-002" in text and "id: LOG-003" in text
+    assert _id_of(project, "Written third, dated first.") == "LOG-002"
+    assert _id_of(project, "Written second, dated later.") == "LOG-003"
+    assert project.load_writes.minted_ids == 2
+    assert project.items_by_id["LOG-002"]
+    assert project.items_by_id["LOG-003"]
+
+    ledger = ids.load_ledger(project)
+    assert sorted(ledger["allocated"]) == ["LOG-002", "LOG-003"]
+    assert ledger["burned"]["LOG"] == 3
+
+
+def test_continuation_mint_is_idempotent(tmp_path):
+    """Candidates are "no id", so a minted entry leaves the set: the second
+    load writes nothing and counts nothing."""
+    root = _mint_project(tmp_path)
+    _load_minted(root)
+    project = _load_minted(root)
+    assert project.load_writes.minted_ids == 0
+    assert not project.load_writes
+
+
+def test_continuation_mint_numbers_are_burned_and_never_reused(tmp_path):
+    """§7.1: the mint burns the ledger like `refdes id` does. Delete both
+    continuations, append a fresh one: it takes LOG-004, not LOG-002."""
+    root = _mint_project(tmp_path)
+    _load_minted(root)
+    (root / "items" / "log.yaml").write_text(
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n    date: 2026-08-30\n"
+        "  - summary: Fresh chapter.\n    date: 2026-09-05\n    follows: LOG-001\n",
+        encoding="utf-8",
+        newline="",
+    )
+    project = _load_minted(root)
+    assert _id_of(project, "Fresh chapter.") == "LOG-004"
+
+
+def test_continuation_mint_refuses_a_flow_entry_it_cannot_insert_into(tmp_path):
+    """§2 refusals: the flow-mapping shape the writer cannot touch is refused
+    with an error (the keys-mint posture), and an id that is not on disk is
+    not allocated -- no ledger entry, the number stays free."""
+    root = _mint_project(
+        tmp_path,
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n    date: 2026-08-30\n"
+        "  - {\n      summary: Multi-line flow.,\n      date: 2026-09-01,\n"
+        "      follows: LOG-001,\n    }\n",
+    )
+    project = _load_minted(root)
+    assert any(
+        "id cannot be added to this flow-style list entry" in d.message
+        for d in project.errors
+    )
+    assert _id_of(project, "Multi-line flow.") == ""
+    assert not (root / ".refdes" / "ids.yaml").exists()
+    # The number stays free: the same entry, rewritten in block style, mints
+    # as LOG-002 on the next load.
+    (root / "items" / "log.yaml").write_text(
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n    date: 2026-08-30\n"
+        "  - summary: Rewritten in block style.\n    date: 2026-09-01\n"
+        "    follows: LOG-001\n",
+        encoding="utf-8",
+        newline="",
+    )
+    project = _load_minted(root)
+    assert _id_of(project, "Rewritten in block style.") == "LOG-002"
+
+
+def test_continuation_mint_refuses_and_warns_on_a_sealed_build_entry(tmp_path):
+    """§2/§7.3: a build-sealed append-only entry that already carries a seal
+    stays id-less; writing an id into it would change what its seal covers.
+    (The bundled `log` is `sealing: history`, where `is_sealed()` is always
+    False -- this shape needs the hand-rolled build-sealing type.)"""
+    root = _mint_project(
+        tmp_path,
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n    date: 2026-08-30\n"
+        "  - summary: Sealed chapter.\n    date: 2026-09-01\n    follows: LOG-001\n",
+    )
+    project = _load_minted(root)
+    sealed = next(i for i in project.items.values() if i.fields.get("summary") == "Sealed chapter.")
+    cont_key = sealed.key
+    # A key-keyed seal record for the entry (seal.py's grammar), plus the
+    # entry hand-stripped of its minted id: the sealed-and-id-less shape.
+    (root / ".refdes" / "log-seal.yaml").write_text(
+        "sealed:\n"
+        f"  {cont_key}:\n"
+        "    id: LOG-002\n"
+        "    hash: 0123456789abcdef\n"
+        "    hash_format: 1\n",
+        encoding="utf-8",
+        newline="",
+    )
+    (root / "items" / "log.yaml").write_text(
+        "defaults: { type: log }\n"
+        "items:\n"
+        f"  - id: LOG-001\n    key: cont-key-unused\n    summary: Head.\n    date: 2026-08-30\n"
+        f"  - key: {cont_key}\n    summary: Sealed chapter.\n"
+        "    date: 2026-09-01\n    follows: LOG-001@cont-key-unused\n",
+        encoding="utf-8",
+        newline="",
+    )
+    project = _load_minted(root)
+    assert any(
+        "already sealed" in d.message and "leaving it id-less" in d.message
+        for d in project.warnings
+    )
+    assert _id_of(project, "Sealed chapter.") == ""
+
+
+def test_continuation_mint_is_inert_under_no_write(tmp_path, capsys):
+    """--no-write runs (like key minting): one info line in
+    keys._report_missing()'s shape, nothing written."""
+    root = _mint_project(tmp_path)
+    config = str(root / "refdes-project.yaml")
+    assert cli_mod.main(["-c", config, "--no-write", "index"]) == 0
+    import json as _json
+
+    payload = _json.loads(capsys.readouterr().out)
+    assert any(
+        d["message"].startswith("2 entries have a follows: continuation with no id")
+        for d in payload["diagnostics"]
+    )
+    assert not (root / ".refdes" / "ids.yaml").exists()
+    assert "id: LOG-002" not in (root / "items" / "log.yaml").read_text(encoding="utf-8")
+
+
+def test_id_dry_run_previews_continuation_mints(tmp_path, capsys):
+    """§2: `refdes id --dry-run` must preview continuation mints (a writable
+    load mints them at load time, where the mint notice speaks); numbers
+    precede the pending allocation, sharing the high-water."""
+    root = _mint_project(
+        tmp_path,
+        THREAD_ITEMS
+        + "  - summary: A head with no id at all.\n    date: 2026-09-04\n",
+    )
+    config = str(root / "refdes-project.yaml")
+    assert cli_mod.main(["-c", config, "id", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "would mint LOG-002  (items/log.yaml:" in out
+    assert "would mint LOG-003  (items/log.yaml:" in out
+    assert "would allocate LOG-004" in out
+    assert "would mint 2 continuation id(s)" in out
+    assert "would allocate 1 id(s)" in out
+    assert "id: LOG-002" not in (root / "items" / "log.yaml").read_text(encoding="utf-8")
+
+
+def test_id_dry_run_previews_when_nothing_is_pending(tmp_path, capsys):
+    """The state today says "no items are missing an id" beside a key-only
+    continuation on disk (§2, verified) -- the preview replaces that
+    reassurance when a dry run has continuations to mint."""
+    root = _mint_project(tmp_path)
+    config = str(root / "refdes-project.yaml")
+    assert cli_mod.main(["-c", config, "id", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert "would mint 2 continuation id(s)" in out
+    assert "no items are missing an id" not in out
+
+
+def test_continuation_mint_lands_in_markdown_front_matter(tmp_path):
+    """The write-back seam is the same one key minting uses: front matter
+    gains an `id:` line, comments and neighbours untouched."""
+    root = _mint_project(tmp_path)
+    (root / "items" / "log.yaml").unlink()
+    (root / "items" / "log.md").write_text(
+        "---\nid: LOG-001\ntype: log\nsummary: Head.\ndate: 2026-08-30\n---\n\n"
+        "# Chapter one\n"
+        "---\ntype: log\nsummary: Continuation.\nfollows: LOG-001\ndate: 2026-09-01\n---\n\n"
+        "# Chapter two\n",
+        encoding="utf-8",
+        newline="",
+    )
+    project = _load_minted(root)
+    text = (root / "items" / "log.md").read_text(encoding="utf-8")
+    assert "id: LOG-002" in text
+    assert "# Chapter two" in text
+    assert _id_of(project, "Continuation.") == "LOG-002"

@@ -9,7 +9,7 @@ usage: refdes [-h] [-V] [-c CONFIG] [--no-write]
 |---|---|
 | `-V`, `--version` | Print one line, `refdes <version>`, naming the `refdes` you are actually holding, and exit `0`. Needs no project, no config, and no subcommand. The number is read from the installed package's own metadata, so it cannot disagree with what `pip show refdes` reports; run from a raw checkout with nothing installed, it prints `refdes (version unknown -- not installed as a package)` rather than raising. |
 | `-c`, `--config PATH` | Use this `refdes-project.yaml`. Default: search upward from the current directory. |
-| `--no-write` | Never modify anything under `items/` or `.refdes/`. Suppresses: key minting, link/check expansion to composite form, `.refdes/schema.json` regeneration, seal recording, board/workspace membership manifest, baseline stamping, and the ID ledger. Explicit write commands behave differently: commands with `--dry-run` (`id`, `rename`, `calc-rewrite`, `stub-tests`, `standard upgrade`) report what would change and write nothing; `revision`/`release` report "would stamp" and write nothing; `keys adopt` and `keys restore` report the full plan and write nothing; commands that fundamentally write (`fetch`, `init`, `standard add-preset`, `standard remove-preset`, `former-ids propose --confirm`, `history capture`, `history redact`, `history migrate-seals`, `navis archive`, `navis restore`, and `recover` while an editor transaction journal is pending) **refuse to run** under `--no-write` and exit 2 (`recover` on a project with no journal reports "nothing to recover" and exits 0). `refdes build --no-write` still writes the site — that is the command's own output, not a side effect. |
+| `--no-write` | Never modify anything under `items/` or `.refdes/`. Suppresses: key minting, continuation id minting (entries declaring `follows:` with no `id:`; see [IDs](ids.md#continuations-are-allocated-by-the-load)), link/check expansion to composite form, `.refdes/schema.json` regeneration, seal recording, board/workspace membership manifest, baseline stamping, and the ID ledger. Explicit write commands behave differently: commands with `--dry-run` (`id`, `rename`, `calc-rewrite`, `stub-tests`, `standard upgrade`) report what would change and write nothing; `revision`/`release` report "would stamp" and write nothing; `keys adopt` and `keys restore` report the full plan and write nothing; commands that fundamentally write (`fetch`, `init`, `standard add-preset`, `standard remove-preset`, `former-ids propose --confirm`, `history capture`, `history redact`, `history migrate-seals`, `navis archive`, `navis restore`, and `recover` while an editor transaction journal is pending) **refuse to run** under `--no-write` and exit 2 (`recover` on a project with no journal reports "nothing to recover" and exits 0). `refdes build --no-write` still writes the site — that is the command's own output, not a side effect. |
 
 Exit codes: `0` success, `1` errors found, `2` configuration error (including `--no-write` refusal).
 
@@ -565,8 +565,10 @@ age, and the self-closing derived block. The answer is
 `refdes.threads.threads_projection` — the same projection the index payload
 carries under `threads` — rendered for one thread; the command computes no
 fold of its own, so it cannot disagree with `refdes index`. Any entry on the
-thread names it: `LOG-001`, `LOG-002`, an id-less continuation's surrogate
-key — they all resolve to the same thread.
+thread names it: `LOG-001`, `LOG-002`, a continuation's surrogate key (the
+writable load mints continuations their display ids, so the id spelling is
+the normal one; the key keeps resolving — see [IDs](ids.md#continuations-are-allocated-by-the-load))
+— they all resolve to the same thread.
 
 ```console
 $ refdes thread LOG-003
@@ -774,7 +776,10 @@ data is the exact answer the index payload carries and `refdes thread` renders;
 the derived block is `refdes.threads.project_derived`, the same per-item rows
 the per-thread derived block reads, computed once over the whole project. The
 command computes no fold, coverage stage, or check of its own, and it never
-touches the network.
+touches the network. Labels are the entries' display ids — a continuation
+carries one (the writable load mints it; see
+[IDs](ids.md#continuations-are-allocated-by-the-load)), so a row names every
+entry by id.
 
 ```console
 $ refdes work
@@ -928,6 +933,14 @@ other pending item in the same run still allocates normally.
 An item in a file that failed to parse is not pending either, so when there
 are load errors `id` prints them and exits 1 instead of reporting "no items
 are missing an id" about files it never read.
+
+Continuations — entries declaring `follows:` with no `id:` — are not pending
+and `refdes id` does not allocate them by name: the next writable command's
+load mints them (see [IDs](ids.md#continuations-are-allocated-by-the-load)).
+A `refdes id --dry-run` on a project that has them prints the mint first —
+one `would mint LOG-002  (items/log.yaml:5) …` line per entry, closed by
+`would mint 2 continuation id(s)` — and the allocation lines number above
+those ids, the way a writable run numbers them.
 
 Updates `.refdes/ids.yaml`. See [IDs](ids.md).
 

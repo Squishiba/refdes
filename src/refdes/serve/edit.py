@@ -2405,8 +2405,10 @@ def _tip_subject(tip) -> str:
     or -- for a tip carrying a key and no `id:` -- the words "the tip" and
     its key. A bare `{tip.id}` interpolation renders an EMPTY subject for
     such a tip (the message opens on a space and names nobody), and the key
-    is the only identity it carries; `links.composite_for` needs both
-    halves, which is why this tip is the one a continuation refuses."""
+    is the only identity it carries; docs/design/log-entry-ids.md §2 mints
+    that tip an id inside this transaction, so the spelling survives for
+    tips with no key at all (no composite, and no id to mint onto a
+    keyless identity)."""
     return tip.id if tip.id else f"the tip {tip.key}"
 
 
@@ -2540,29 +2542,66 @@ def _continue_locked(config: str, request: ContinueRequest):
             "thread's own file",
             path=path,
         )
+    key = _fresh_key(before)
+    # docs/design/log-entry-ids.md §2 (run-16 F16-2's answer): a tip with a
+    # key and no display id is minted one inside this same transaction --
+    # the number comes off the shared high-water so the continuation's id
+    # plans above it, and the id line rides into the SAME file payload as
+    # the appended block: entry + tip id, or neither. A tip with no key
+    # keeps the refusal below (a composite needs both halves); a sealed tip
+    # was refused above, so a seal is never widened by a mint.
+    marks = ids.high_water(before, ids.load_ledger(before))
+    tip_mint: str | None = None
+    if not tip.id and tip.key:
+        tip_prefix = ids.prefix_for(before, tip)
+        marks[tip_prefix] = marks.get(tip_prefix, 0) + 1
+        tip_mint = ids.format_id(before, tip_prefix, marks[tip_prefix])
     new_id, reason = ids.plan_new_id(
         before,
         tip.type,
+        marks=marks,
         prefix_hint=str((dest.get("defaults") or {}).get("prefix") or ""),
     )
     if reason is not None:
         return Refused(who, "", reason, path=path)
-    key = _fresh_key(before)
+    tip_source = text
+    if tip_mint is not None:
+        src = textio.SourceText(text)
+        if tip.source_file.endswith(".md"):
+            lines = ids.insert_into_markdown(
+                src.lines, tip.source_line, f"id: {tip_mint}"
+            )
+            style_hint = "flow-style front matter; rewrite it in block style"
+        else:
+            lines = ids.insert_into_list(src.lines, tip.source_line, "id", tip_mint)
+            style_hint = "flow-style list entry; rewrite it in block style"
+        if lines is None:
+            return Refused(
+                who,
+                ref,
+                f"{_tip_subject(tip)} carries no display id and the minted one "
+                f"({tip_mint}) cannot be written into this {style_hint}: nothing "
+                "was written and no id was reserved",
+                path=path,
+            )
+        tip_source = src.render(lines)
     composite = links.composite_for(tip)
     if composite is None:
-        return Refused(
-            who,
-            ref,
-            f"{_tip_subject(tip)} carries no artifact key, so no DISPLAY-ID@key composite "
-            "can be written for it; naming the tip with a bare id would drop the identity "
-            "the link is for",
-            path=path,
-        )
+        if tip_mint is None:
+            return Refused(
+                who,
+                ref,
+                f"{_tip_subject(tip)} carries no artifact key, so no DISPLAY-ID@key composite "
+                "can be written for it; naming the tip with a bare id would drop the identity "
+                "the link is for",
+                path=path,
+            )
+        composite = f"{tip_mint}@{tip.key}"
     body, reason = _continuation_lines(before, tip, rows)
     if reason is not None:
         return Refused(who, ref, reason, path=path)
     body.append(f"follows: [{composite}]")
-    eol = textio.append_ending(text)
+    eol = textio.append_ending(tip_source)
     if dest["kind"] == "append-md":
         block = ["---", f"id: {new_id}", f"key: {key}", f"type: {tip.type}", *body, "---", ""]
     else:
@@ -2571,13 +2610,13 @@ def _continue_locked(config: str, request: ContinueRequest):
         if dest.get("type") != tip.type:
             block.append(f"{ind}  type: {tip.type}")
         block.extend(f"{ind}  {ln}" for ln in body)
-    head = "" if text.endswith("\n") else eol
-    new_text = text + head + eol.join(block) + eol
+    head = "" if tip_source.endswith("\n") else eol
+    new_text = tip_source + head + eol.join(block) + eol
     current_revision = hashlib.sha256(raw).hexdigest()
     if current_revision != request.expected_revision:
         diff = "\n".join(
             difflib.unified_diff(
-                text.splitlines(),
+                tip_source.splitlines(),
                 new_text.splitlines(),
                 fromfile=f"{rel} (on disk)",
                 tofile=f"{rel} (your continuation)",
@@ -2634,18 +2673,27 @@ def _continue_locked(config: str, request: ContinueRequest):
     # W5b.5 (plan Q2 ratified (a)): the capture rides in this same locked
     # operation, after the entry is on disk and the id is reserved. The ledger
     # bytes are snapshotted first so a capture failure can un-reserve as part
-    # of rolling the entry back -- entry + event, or neither.
+    # of rolling the entry back -- entry + event, or neither. A minted tip id
+    # reserves in the same window (docs/design/log-entry-ids.md §2): the
+    # snapshot below restores it too, so tip id + entry + event are one unit.
     ledger_file = ids.ledger_path(before)
     ledger_before = _read_existing(ledger_file)
     try:
+        if tip_mint is not None:
+            ids.reserve_id(before, tip_mint)
         ids.reserve_id(before, new_id)
     except OSError as exc:
+        ledger_restored = (
+            _rollback(ledger_file, ledger_before) if tip_mint is not None else True
+        )
         if _rollback(path, raw):
             warning = _journal_clear(before.root)
             reason = (
                 f"the id ledger could not be written ({exc}); {rel} was rolled back "
                 f"and {new_id} was not reserved"
             )
+            if not ledger_restored:
+                reason += f"; the id ledger at {ledger_file} could not be restored"
             return Refused(
                 who, new_id, reason if warning is None else f"{reason}; {warning}", path=path
             )
@@ -2657,7 +2705,8 @@ def _continue_locked(config: str, request: ContinueRequest):
             path=path,
         )
     try:
-        capture = history.capture_followed(before.root, tip, after.item_by_id(new_id))
+        tip_after = after.item_by_id(tip_mint) if tip_mint is not None else tip
+        capture = history.capture_followed(before.root, tip_after, after.item_by_id(new_id))
     except (history.HistoryError, OSError) as exc:
         ledger_restored = _rollback(ledger_file, ledger_before)
         if _rollback(path, raw):
