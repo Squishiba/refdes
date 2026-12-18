@@ -1,0 +1,24 @@
+/* The LLM Review panel (review.js, mounted below the New Item form by
+   create.js). Every .review-* class review.js builds is laid out here;
+   without this file the panel renders in browser-default styling: fixed
+   180 px textareas, inline selects, and a stacked column that opens as a
+   jumble. Rules are one-per-line like style.css. */
+.review-panel { margin: 18px 0 0; padding: 0 14px 14px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.review-summary { margin: 0 -14px; padding: 8px 14px; background: #fafbfc; border-radius: 6px; cursor: pointer; font: 600 13px system-ui, sans-serif; color: #1c2630; list-style-position: inside; }
+.review-panel[open] > .review-summary { border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
+.review-panel h3 { margin: 14px 0 6px; font-size: 13px; color: var(--fg); }
+.review-scope { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 14px; margin: 12px 0 0; }
+.review-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px; align-items: center; min-width: 0; }
+.review-row label { font-size: 12px; color: var(--muted); }
+.review-row select, .review-board, .review-workspace { width: 100%; min-width: 0; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: #fff; font: 12.5px system-ui, sans-serif; }
+.review-prompt, .review-input, .review-destination { display: block; box-sizing: border-box; width: 100%; margin: 6px 0; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font: 12px/1.45 var(--refdes-editor-font, monospace); color: var(--fg); background: #fff; }
+.review-prompt[readonly] { background: #f7f8fa; color: #3a4652; }
+.review-destination { font: 12.5px system-ui, sans-serif; }
+.review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.review-messages { margin-top: 8px; }
+.review-status { margin: 4px 0; font-size: 12.5px; }
+.review-status.good { color: var(--ok); }
+.review-status.bad { color: var(--bad); }
+.review-status.muted { color: var(--muted); }
+.review-problem { margin: 3px 0; padding: 6px 8px; border-left: 3px solid var(--bad); background: #fdecea; color: #5f2a24; font: 12px/1.45 var(--refdes-editor-font, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-item-link { font-weight: 600; }

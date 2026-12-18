@@ -205,12 +205,17 @@ def _validate_name(name: str) -> tuple[str, str] | Refused:
     return (name, ext)
 
 
-def _validate_dest(root: str, dest: str) -> tuple[str, tuple[str, ...]] | Refused:
+def _validate_dest(
+    root: str, dest: str, allow_missing: bool = False
+) -> tuple[str, tuple[str, ...]] | Refused:
     """The destination directory, validated independently of the name (§5:
     both halves are checked on their own, never a joined client path).
-    Must be an existing directory inside the project under real-path
-    containment -- the endpoint creates no directories -- and never anything
-    under `.refdes/`, which is refdes's own state (§4, §13)."""
+    Must be a directory inside the project under real-path containment,
+    and never anything under `.refdes/`, which is refdes's own state (§4,
+    §13). It must already exist -- the endpoint creates no directories for
+    client-supplied destinations -- except for the one server-computed
+    default (`allow_missing`: the item's own `assets/` subfolder, §4's
+    amendment), which is created at write time under the lock."""
     parts = security.safe_relative_parts(dest) if dest else []
     if parts is None:
         return Refused(
@@ -225,7 +230,7 @@ def _validate_dest(root: str, dest: str) -> tuple[str, tuple[str, ...]] | Refuse
             400,
         )
     dest_dir = os.path.join(root, *parts)
-    if not os.path.isdir(dest_dir):
+    if not os.path.isdir(dest_dir) and not allow_missing:
         return Refused(
             f"destination directory {dest or '.'} does not exist; the upload creates no directories",
             400,
@@ -637,6 +642,7 @@ def store_asset(
     data: bytes,
     expected_hash: str = "",
     item: Item | None = None,
+    create_missing_dir: bool = False,
 ):
     """Store one uploaded image in the project. Returns `Uploaded`, `Conflict`,
     or `Refused`; on any non-`Uploaded` nothing is written.
@@ -656,8 +662,12 @@ def store_asset(
 
     `item` is the item the upload is *for* -- the one whose draft will carry the
     reference -- when the request named one. It is not only how the default
-    destination is chosen (§4): a sealed target is refused outright (§10), and
-    that is the one thing a client-side check cannot be trusted to have done.
+    destination is chosen (§4: the item directory's `assets/` subfolder): a
+    sealed target is refused outright (§10), and that is the one thing a
+    client-side check cannot be trusted to have done. `create_missing_dir` is
+    the endpoint's answer for that server-computed default only: it lets THIS
+    call create the (validated) destination directory; a client-supplied `dest`
+    still has to exist.
 
     The whole decide-then-write sequence runs under the project's write lock:
     the §5 collision table, the §9 checks and the §10 seal checks are all
@@ -682,7 +692,7 @@ def store_asset(
             413,
         )
 
-    checked_dest = _validate_dest(root, dest)
+    checked_dest = _validate_dest(root, dest, allow_missing=create_missing_dir)
     if isinstance(checked_dest, Refused):
         return checked_dest
     dest_dir, dest_parts = checked_dest
@@ -712,6 +722,16 @@ def store_asset(
         refusal = _sealed_target_refusal(project, item)
         if refusal is not None:
             return refusal
+
+        # The one directory this endpoint creates (§4's amendment): the item's
+        # own assets/ subfolder, server-computed and validated above. Under
+        # the write lock, after the seal refusal, so no byte-writing outcome
+        # runs against a sealed item.
+        if create_missing_dir:
+            try:
+                os.makedirs(dest_dir, exist_ok=True)
+            except OSError as exc:
+                return Refused(f"could not create {dest}: {exc}", 500)
 
         # Case-only collision first: on a case-insensitive filesystem the
         # exact-spelling check below would read the *other* file's bytes and

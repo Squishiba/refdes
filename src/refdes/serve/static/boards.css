@@ -1,0 +1,166 @@
+/* The Boards panel (static/boards.js) and the sidebar's Boards entry
+   (static/filters.js). Every class those modules build has a rule here; the
+   parity test (tests/test_editor_boards_ui.py) fails a class that loses it.
+   Shared text helpers (.muted, .detail-block) stay in style.css. */
+
+.boards-nav { margin: 6px 0 0; }
+.boards-open {
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  color: var(--accent);
+  cursor: pointer;
+}
+.boards-open:hover { border-color: var(--accent); }
+
+.boards-panel { max-width: 720px; }
+
+.boards-meta { font-size: 12px; margin: 0 0 8px; overflow-wrap: anywhere; }
+.boards-meta.bad { color: var(--bad); }
+
+.boards-status { font-size: 13px; margin: 0 0 8px; min-height: 18px; overflow-wrap: anywhere; }
+.boards-status.muted { color: var(--muted); }
+.boards-status.good { color: var(--ok); }
+.boards-status.bad { color: var(--bad); }
+
+.boards-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin-bottom: 12px;
+}
+.boards-add h3 { width: 100%; font-size: 12px; text-transform: uppercase; color: var(--muted); margin: 0 0 2px; }
+.boards-add-name, .boards-add-label, .boards-add-path {
+  flex: 1 1 140px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+}
+.boards-add-btn {
+  padding: 4px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: #e3efff;
+  font: inherit;
+  cursor: pointer;
+}
+.boards-add-btn:disabled { color: var(--muted); cursor: default; background: #f2f3f5; }
+
+.boards-list { display: flex; flex-direction: column; gap: 6px; }
+.boards-empty { font-size: 13px; }
+
+.boards-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.boards-name { font-weight: 600; overflow-wrap: anywhere; }
+.boards-path {
+  font-family: monospace;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.boards-count { font-size: 12px; color: var(--muted); flex: none; }
+
+.boards-controls { display: flex; gap: 4px; margin-left: auto; flex: none; }
+.boards-up, .boards-down, .boards-rename, .boards-remove {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.boards-up:disabled, .boards-down:disabled, .boards-rename:disabled, .boards-remove:disabled {
+  color: var(--muted);
+  cursor: default;
+  background: #f2f3f5;
+}
+.boards-remove { color: var(--bad); }
+
+.boards-rename-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  flex: 1 1 100%;
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+}
+.boards-rename-form label { font-size: 12px; color: var(--muted); }
+.boards-rename-name, .boards-rename-path {
+  flex: 1 1 120px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+}
+.boards-save {
+  padding: 3px 10px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: #e3efff;
+  font: inherit;
+  cursor: pointer;
+}
+.boards-cancel {
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+.boards-confirm {
+  flex: 1 1 100%;
+  padding-top: 6px;
+  border-top: 1px dashed var(--bad);
+}
+.boards-confirm-text { margin: 0 0 6px; font-size: 13px; }
+.boards-confirm-count { margin: 0 0 6px; font-size: 13px; color: var(--bad); overflow-wrap: anywhere; }
+.boards-confirm-remove {
+  padding: 3px 10px;
+  border: 1px solid var(--bad);
+  border-radius: 4px;
+  background: #fdecea;
+  color: var(--bad);
+  font: inherit;
+  cursor: pointer;
+}
+.boards-force {
+  padding: 3px 10px;
+  margin-left: 6px;
+  border: 1px solid var(--warn);
+  border-radius: 4px;
+  background: #fff7e6;
+  color: var(--warn);
+  font: inherit;
+  cursor: pointer;
+}
+.boards-confirm-cancel {
+  padding: 3px 10px;
+  margin-left: 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}

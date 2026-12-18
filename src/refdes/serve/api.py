@@ -49,6 +49,12 @@ def handle(app, method: str, path: str, query: dict[str, list[str]], body) -> tu
         return 200, app.state.revision_info()
     if path == "/api/items" and method in ("GET", "HEAD"):
         return _items(app, query)
+    if path == "/api/boards":
+        if method in ("GET", "HEAD"):
+            return _boards(app)
+        if method == "POST":
+            return _write_outcome(app, _boards_write(app, body))
+        return 405, {"error": "method not allowed"}
     if path == "/api/navis" and method in ("GET", "HEAD"):
         return navis_read_mod.navis_payload(app)
     if path.startswith("/api/item/") and path.endswith("/edit"):
@@ -124,6 +130,128 @@ def _items(app, query: dict[str, list[str]]) -> tuple[int, dict]:
     except FilterError as exc:
         return exc.status, {"error": str(exc)}
     return 200, filters_mod.items_payload(project, filters, limit)
+
+
+# -------------------------------------------------------------- board management
+
+# `GET /api/boards` answers from the built snapshot (the one place that knows
+# each item's board, and the registry's config order); `POST /api/boards`
+# renders `serve.edit.apply_board_op`'s outcomes into statuses, the same
+# posture as `_apply_edit` is to `edit.apply_edit`. The token/Origin/
+# content-type gate lives in `server._api` -- these routes inherit it.
+
+
+def _boards(app) -> tuple[int, dict]:
+    """The board registry as the editor sees it: config order, each board's
+    display label, its `items/` path segment (`path:` alias spelled through),
+    and the item count the built model resolves onto it. `workspaces` is the
+    parallel registry's names (a `shared: true` workspace is not a board)."""
+    project = app.state.snapshot.project
+    counts: dict[str, int] = {}
+    for item in project.local_items:
+        if item.board:
+            counts[item.board] = counts.get(item.board, 0) + 1
+    return 200, {
+        "project_file": (
+            os.path.basename(app.state.config_path)
+            if app.state.config_path
+            else "refdes-project.yaml"
+        ),
+        "item_layout": project.item_layout,
+        "boards": [
+            {
+                "name": name,
+                "label": spec.label,
+                "path": spec.path_segment,
+                "item_count": counts.get(name, 0),
+            }
+            for name, spec in project.boards.items()
+        ],
+        "workspaces": list(project.workspaces),
+    }
+
+
+def _boards_write(app, body) -> tuple[int, dict]:
+    """`POST /api/boards` -- the gate-first posture of the sibling write
+    routes: `--no-write` answers 403 before any body validation (navis_write
+    cites the rule); a malformed request is 400, an authoring refusal is the
+    status `apply_board_op` decided (409 `not_empty`/`folder_exists`, 422
+    for what the loader itself would refuse). A success answers the fresh
+    GET body, so the client's board list is current in the same response;
+    the config write is a watched input, so a plain `refresh()` rebuilds."""
+    if getattr(app, "read_only", False):
+        return 403, {
+            "kind": "refused",
+            "error": "this server was started with --no-write: board management is disabled",
+        }
+    if not isinstance(body, dict):
+        return 400, {"error": "expected a JSON object"}
+    op = body.get("op")
+    if op not in ("add", "remove", "rename", "reorder"):
+        return 400, {"error": "op must be 'add', 'remove', 'rename' or 'reorder'"}
+    payload, error = _board_op_payload(op, body)
+    if error:
+        return 400, {"error": error}
+    result = edit_mod.apply_board_op(app.state, op, payload)
+    if result.ok:
+        app.state.refresh()
+        _status, refreshed = _boards(app)
+        return 200, refreshed
+    out = {"error": result.reason, "kind": result.kind}
+    if result.item_count is not None:
+        out["item_count"] = result.item_count
+    return result.status, out
+
+
+def _board_op_payload(op: str, body: dict) -> tuple[dict, str | None]:
+    """The request's fields as the service's payload, validated as REQUEST
+    SHAPE only (types, presence) -- a 400. Name legality and every registry
+    collision are authoring refusals, decided by the service as 422, so the
+    UI gets the loader's own rule from one place."""
+
+    def text(key: str, required: bool) -> tuple[str | None, str | None]:
+        value = body.get(key)
+        if value is None:
+            if required:
+                return None, f"{key} is required"
+            return None, None
+        if not isinstance(value, str):
+            return None, f"{key} must be a string"
+        return value, None
+
+    payload: dict = {"name": ""}
+    if op in ("add", "remove", "rename"):
+        name, error = text("name", required=True)
+        if error:
+            return {}, error
+        payload["name"] = name
+    if op == "add":
+        for key in ("label", "path"):
+            value, error = text(key, required=False)
+            if error:
+                return {}, error
+            if value is not None:
+                payload[key] = value
+    elif op == "remove":
+        force = body.get("force", False)
+        if not isinstance(force, bool):
+            return {}, "force must be a boolean"
+        payload["force"] = force
+    elif op == "rename":
+        for key in ("new_name", "path"):
+            value, error = text(key, required=False)
+            if error:
+                return {}, error
+            if value is not None:
+                payload[key] = value
+    else:  # reorder
+        order = body.get("order")
+        if not isinstance(order, list) or not all(
+            isinstance(entry, str) for entry in order
+        ):
+            return {}, "order is required: a list of board names"
+        payload["order"] = order
+    return payload, None
 
 
 def _review_template(app, query: dict[str, list[str]]) -> tuple[int, dict]:
@@ -1789,6 +1917,7 @@ def _upload_asset(app, query: dict[str, list[str]], body) -> tuple[int, dict]:
     project = app.state.snapshot.project
 
     item = None
+    defaulted_dest = False
     if item_ref:
         item, _handle = _find_item(project, item_ref)
         if item is None:
@@ -1802,7 +1931,15 @@ def _upload_asset(app, query: dict[str, list[str]], body) -> tuple[int, dict]:
             return 400, {
                 "error": "this item has no source file, so there is no directory beside it to write to"
             }
-        dest = posixpath.dirname(item.source_file.replace("\\", "/"))
+        # Filed, not scattered: the default lands in an `assets/` subfolder
+        # of the item's own directory, so uploads do not clutter the folder
+        # the author browses and reviews. This is the ONE destination the
+        # endpoint creates (the first upload makes the folder); a client-
+        # supplied `dest` still has to name an existing directory.
+        dest = posixpath.join(
+            posixpath.dirname(item.source_file.replace("\\", "/")), "assets"
+        )
+        defaulted_dest = True
 
     result = upload_mod.store_asset(
         project,
@@ -1814,6 +1951,7 @@ def _upload_asset(app, query: dict[str, list[str]], body) -> tuple[int, dict]:
         # sealed target is refused inside `store_asset`, under the write lock,
         # before any byte is written.
         item=item,
+        create_missing_dir=defaulted_dest,
     )
 
     if isinstance(result, upload_mod.Uploaded):

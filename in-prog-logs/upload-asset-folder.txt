@@ -1,0 +1,34 @@
+Task: file uploaded editor assets into an assets/ subfolder of the item's
+directory (owner: beside-item uploads clutter the workspace).
+
+Decisions (owner, 2026-12): `assets/` in the item's own folder, shared per
+folder (not per item). No migration of existing uploads (stated in the
+design amendment; authors move old files by hand).
+
+Changes:
+- serve/api.py _upload_asset: the item-scoped default destination becomes
+  <item dir>/assets (server-computed); passes create_missing_dir=True for
+  that default only. from_source derives from dest_parts, so the inserted
+  reference "assets/<name>" comes out right with no client change.
+- serve/upload.py: _validate_dest gains allow_missing (skips only the
+  "directory must exist" rule; safety, .refdes, containment checks all
+  stand); store_asset gains create_missing_dir and os.makedirs
+  (exist_ok=True) under the write lock, after the §10 seal refusal, so no
+  byte-writing outcome runs against a sealed item. A client-supplied dest
+  still must exist (test pins it).
+- tests/test_serve_upload.py: landing test rewritten (items/assets/... ,
+  created dir), new: only-the-default-may-be-created (explicit dest
+  refuses, tree unchanged), assets folder created once and reused (two
+  items share it), conflict test paths moved under assets/. The §9.2/§10
+  capture/seal tests use explicit dest="items" and are unaffected; the
+  six item-upload path expectations in the signature/type/idempotence/
+  body-edit/no-op tests updated to the new landing.
+- docs: markdown.md upload paragraph (default filed into assets/),
+  editor-image-upload.md gains §19 amendment (safety arguments carried
+  over: relative lookup still wins; assets/ subfolder is not a declared
+  site.assets dir; creation right is exactly one server-computed path).
+
+Verified: tests/test_serve_upload.py + test_serve_images.py 136 passed,
+1 skipped; full suite once (see below).
+
+Finished: yes. Branch feat/assets-subfolder, PR to main.
