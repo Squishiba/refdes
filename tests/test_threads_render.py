@@ -166,6 +166,33 @@ def test_a_migrated_continuation_gets_its_former_slug_as_a_redirect_stub(tmp_pat
     assert os.path.isfile(os.path.join(out, "log-002.html"))
 
 
+def test_a_malformed_key_gets_no_redirect_stub(tmp_path):
+    """A declared key is author text, and the stub name embeds it -- so only
+    a WELL-FORMED key (keys.malformed_key_message, whose alphabet is
+    path-safe by construction) decides a stub filename. A hostile key is
+    corruption the lint reports; render must survive it, keep the id page,
+    and write no file named after the key (found by the full-suite run: the
+    raw name ENOENTs on this filesystem, and `key: ../../x` would be worse
+    than a crash)."""
+    hostile = 'evil"><script>alert(1)</script>'
+    project, out = _writable_render(
+        tmp_path,
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n"
+        f"  - id: LOG-002\n    key: '{hostile}'\n    summary: Continuation.\n"
+        "    follows: [LOG-001]\n",
+    )
+    assert os.path.isfile(os.path.join(out, "log-002.html"))
+    written_pages = [
+        name
+        for name in os.listdir(out)
+        if name.endswith(".html")
+    ]
+    assert not [name for name in written_pages if "script" in name], written_pages
+    assert not any(".." in name for name in written_pages)
+
+
 def panel(html: str) -> str:
     """The "currently concludes" panel's own markup, or "" when absent."""
     start = html.find('<div class="thread-concludes">')

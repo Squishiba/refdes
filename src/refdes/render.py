@@ -19,6 +19,7 @@ from . import citations as citations_mod
 from . import dates
 from . import history as history_mod
 from . import ids as ids_mod
+from . import keys as keys_mod
 from . import lifecycle as lifecycle_mod
 from . import nav as nav_mod
 from . import navis as navis_mod
@@ -1642,7 +1643,16 @@ def render_site(project: Project, draft: bool = False) -> str:
         # written through -- manifest-tracked, so deleting this writer
         # after one release retires the stubs through the prune (R1 of
         # docs/design/render.md's asset posture; no cleanup code).
-        if item.id and item.key and item.links.get("follows"):
+        # The stub name embeds the key, so only a WELL-FORMED key gets one:
+        # the key alphabet (keys.py, malformed_key_message) is path-safe by
+        # construction, and a malformed key is corruption the lint already
+        # reports -- it must not decide page filenames.
+        if (
+            item.id
+            and item.key
+            and keys_mod.malformed_key_message(item.key) is None
+            and item.links.get("follows")
+        ):
             stub = f"{item.key}.html"
             if stub not in written:
                 _write_html(
