@@ -650,6 +650,70 @@ def strip_blob(blob: ChunkBlob) -> bytes:
     return blob.text.encode("utf-8")[blob.manifest_bytes + blob.preamble_bytes :]
 
 
+def recut_preserving_membership(
+    project: Project,
+    logical_rel: str,
+    text: str,
+    part_by_id: dict[str, int],
+    markers_on: bool,
+    digest: str,
+    yaml_items: list[Item] | None = None,
+) -> list[ChunkBlob]:
+    """Phase 3 (§4, §7.3): re-cut a NEW logical text into chunk blobs,
+    assigning every entry to the chunk its id/key lived in (the editor's
+    logical save carries `part_by_id` from the items on disk). A new entry
+    inherits the part of the entry above it; a manual marker opens a chunk
+    (§4's membership rules). Chunks are contiguous runs of the logical
+    text (build_chunks cuts on entry starts), so an entry the author moved
+    above entries of an earlier chunk folds into the chunk of the entry
+    above it -- forward-clamped, never sent backwards across chunks.
+    The caller threads `digest` (the split_of of the new logical bytes:
+    §5's arithmetic stays true for what a save rewrote)."""
+    st = textio.SourceText(text)
+    is_yaml = _is_yaml(logical_rel)
+    if is_yaml:
+        if yaml_items is None:
+            raise ValueError(
+                "recut_preserving_membership needs the parsed items of a list file"
+            )
+        spans = entry_spans_yaml(project, yaml_items, st.lines, markers_on)
+    else:
+        spans = entry_spans_md(project, st, markers_on)
+    if not spans:
+        return []
+    parts: list[int] = []
+    cur = 1
+    for span in spans:
+        if span.force and parts:
+            cur += 1
+        elif span.item_id and span.item_id in part_by_id:
+            cur = max(cur, part_by_id[span.item_id])
+        parts.append(cur)
+    cuts = [i for i in range(1, len(spans)) if parts[i] != parts[i - 1]]
+    plan = SplitPlan(
+        spans=spans,
+        cuts=cuts,
+        head_lines=spans[0].line,
+        manifest_lines=1 if is_yaml else 3,
+        preamble_lines=spans[0].line if is_yaml else 0,
+    )
+    return build_chunks(logical_rel, text, plan, digest)
+
+
+def entry_region_texts(st: textio.SourceText, spans: list[EntrySpan]) -> dict[str, str]:
+    """Each entry's verbatim region text keyed by id (untouched/touched
+    detection for the logical save: an entry whose region text did not
+    change was not touched, §4's per-entry sealed guard). Entries with no
+    id are not keyed; a marker's region travels with the chunk above, as
+    in `entry_spans_md`."""
+    lines = st.lines
+    return {
+        span.item_id: "".join(lines[span.line : span.end])
+        for span in spans
+        if span.item_id
+    }
+
+
 def _strip_head(data: bytes, manifest_bytes: int, preamble_bytes: int, rel: str) -> bytes:
     span = manifest_bytes + preamble_bytes
     if span > len(data):

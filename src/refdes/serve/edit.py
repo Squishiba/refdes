@@ -124,9 +124,11 @@ from ..model import (
     Item,
     Project,
 )
+from .. import split as split_mod
 from ..parse import front_matter_defaults_block, md_front_matter_blocks, yaml_safe_load
 from ..patcher import AddLink, PatchPlan, Refusal, RemoveLink, SetBody, SetField
 from ..sources import PdfAnchor
+from . import logical as logical_mod
 from . import resolution, security
 from . import sources as sources_mod
 
@@ -177,8 +179,19 @@ class EditRequest:
 
     who: str
     ref: str
-    op: Any  # patcher.SetField | patcher.SetBody | patcher.AddLink | patcher.RemoveLink
+    op: (
+        Any
+    )  # patcher.SetField | patcher.SetBody | patcher.AddLink | patcher.RemoveLink
+    # SetLogicalText (serve-side op: the editor's logical-file surface;
+    # `text` is the whole logical text of a split file, manifests hidden)
     expected_revision: str  # content revision of the target FILE, as the client saw it
+    # Split files (docs/design/file-splitting.md §4): the save's revision
+    # contract is the map {chunk path: revision} covering EVERY chunk, and
+    # a mismatch on any chunk is that chunk's Conflict, naming the chunk.
+    # `expected_revision` carries the single `logical_revision`
+    # (serve/logical.py) for those saves; the map is the authority.
+    # None for a non-split file -- the per-file contract is unchanged.
+    expected_revisions: dict | None = None
     # Source values to pin alongside this edit (`SourcePin`). Only a `set_body`
     # may carry them, because only a body can name them; the write is then a
     # transaction over two files -- the item and `.refdes/citations.yaml` --
@@ -186,6 +199,35 @@ class EditRequest:
     # the project's cross-process lock (§4). Empty for every edit that is not
     # an accept.
     pins: tuple = ()
+
+
+@dataclass(frozen=True)
+class SetLogicalText:
+    """The editor's whole-file op for a split file (§7.3: one logical file
+    = one textarea): `text` is the complete new logical text -- chunks
+    concatenated in part order, every tool-inserted manifest region out
+    of it. The server re-cuts it at entry boundaries preserving chunk
+    membership (`split.recut_preserving_membership`) and lands every
+    chunk; it is not a patcher op, because there is no entry span to
+    bound: the request IS the file."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class _LogicalPlan:
+    """What a logical save did, in the `Applied.plan.describe()` shape the
+    write routes already print (the patcher's PatchPlan is per-item; the
+    logical save replaces a whole chunk set)."""
+
+    logical_rel: str
+    chunk_rels: tuple
+
+    def describe(self) -> str:
+        return (
+            f"logical save of {self.logical_rel} "
+            f"across {len(self.chunk_rels)} chunk file(s)"
+        )
 
 
 # -------------------------------------------------------------------- results
@@ -222,6 +264,12 @@ class Applied:
     # strings the writable-load path prints. Empty for a save that captured
     # nothing (every edit op, and a continue whose edge was already captured).
     announcements: tuple = ()
+    # Split-file saves (docs/design/file-splitting.md §4): the new
+    # revision of every landed chunk, {path: sha256} -- what the client
+    # threads into its next save's `expected_revisions` (the write route
+    # adds this key to the response ONLY when it is non-empty, so the
+    # non-split response shape stays byte-identical).
+    chunk_revisions: dict = field(default_factory=dict)
 
     @property
     def message(self) -> str:
@@ -484,6 +532,26 @@ def _apply_locked(config: str, request: EditRequest):
     if path is None:
         return Refused(who, ref, f"{ref} resolves outside the project; nothing was written")
 
+    # The logical-file save (docs/design/file-splitting.md §4, §7.3): an
+    # item whose source file is a split chunk is saved as its whole
+    # logical file -- every chunk revision checked, the new text re-cut
+    # at entry boundaries preserving chunk membership, all chunks
+    # journaled and replaced in one lock section. A non-split file never
+    # enters this branch and keeps the per-file contract byte for byte.
+    split_group = logical_mod.split_group(before, item.source_file)
+    if split_group:
+        return _apply_locked_logical(
+            config, before, before_built, request, item, patch_ref, resolved, split_group
+        )
+    if isinstance(request.op, SetLogicalText):
+        return Refused(
+            who,
+            ref,
+            "op 'set_logical_text' is the split-file save: "
+            f"{(item.source_file or '').replace(chr(92), '/')} is not a split file",
+            path=path,
+        )
+
     current_revision = file_revision(path)
     if current_revision != request.expected_revision:
         return _conflict(who, ref, path, before, request, current_revision, patch_ref)
@@ -675,6 +743,456 @@ def _apply_locked(config: str, request: EditRequest):
         item_id=item.id,
         handle=resolved.handle,
         journal_warning=journal_warning,
+    )
+
+
+# ============================================================ logical saves
+#
+# docs/design/file-splitting.md §4, §7.3, phase 3. A split file's item is
+# saved as its LOGICAL file: the chunks' regions concatenated in part
+# order (the logical text), one revision (`serve/logical.py`), and one
+# save contract -- `expected_revisions: {path: revision}` for every
+# chunk, a moved chunk's `Conflict` naming the chunk, the full new
+# logical text re-cut at entry boundaries preserving chunk membership
+# (`split.recut_preserving_membership`, on top of the same engine
+# `refdes split` uses), sealed entries' spans refused per entry, all
+# chunks journaled and replaced in one section of the project's write
+# lock, each replace threading that chunk's own expected revision as
+# today's single-file swap does.
+
+
+def _logical_conflict(
+    who, ref, rel, path, expected, current, current_bytes, planned_text
+) -> Conflict:
+    """One chunk moved. The Conflict names the chunk: `path` is the
+    chunk's path, `current_text` the chunk's bytes as the disk holds them
+    now, and the diff is the chunk this save would have written against
+    that -- §4: "any moved chunk yields that chunk's Conflict + diff,
+    never a merge". The single-file `_conflict` re-plans against the
+    current file; the logical save's plan is the re-cut of the whole
+    logical text, and it is that plan's chunk the author needs to see."""
+    try:
+        current_text = current_bytes.decode("utf-8")
+    except UnicodeDecodeError:
+        return Conflict(who, ref, path, expected, current, None, "")
+    diff = "\n".join(
+        difflib.unified_diff(
+            current_text.splitlines(),
+            planned_text.splitlines(),
+            fromfile=f"{rel} (on disk)",
+            tofile=f"{rel} (your save)",
+            lineterm="",
+        )
+    )
+    return Conflict(who, ref, path, expected, current, current_text, diff)
+
+
+def _journal_arm_many(root: str, entries: list[tuple[str, bytes, bytes]]) -> str | None:
+    """Arm the transaction journal for a whole chunk set in one `begin`
+    (the journal is the multi-file writer's journal --
+    `editor_journal.py:1-8` -- and phase 2 already lands chunk sets
+    through it). Returns a refusal reason; the save lands nowhere when
+    the journal cannot be armed, same rule as the single-file arm."""
+    try:
+        editor_journal.begin(
+            root,
+            [
+                editor_journal.Entry(rel, original, replacement)
+                for rel, original, replacement in entries
+            ],
+        )
+    except editor_journal.JournalPending as exc:
+        return str(exc)
+    except ValueError as exc:
+        return (
+            f"the save journal refused a target path ({exc}); the write "
+            "landed nowhere"
+        )
+    except OSError as exc:
+        return (
+            f"the save journal could not be written: {exc}; the write landed "
+            "nowhere. A leftover .refdes/editor-transaction/ from an earlier "
+            "interrupted save is restored by 'refdes recover'"
+        )
+    return None
+
+
+def _journal_clear_after_failure_many(
+    root: str, entries: list[tuple[str, bytes]]
+) -> str | None:
+    """The multi-chunk twin of `_journal_clear_after_failure`: classify
+    from the disk -- every chunk still holding its journaled original
+    means the failure string is honest about landing nothing and the
+    journal goes with the refusal; anything else keeps it and names the
+    chunks to `refdes recover`."""
+    kept: list[str] = []
+    for rel, original in entries:
+        path = os.path.join(root, *rel.split("/"))
+        try:
+            with open(path, "rb") as fh:
+                live = fh.read()
+        except OSError:
+            kept.append(rel)
+            continue
+        if live != original:
+            kept.append(rel)
+    if not kept:
+        return _journal_clear(root)
+    return (
+        "the write landed in part and the editor transaction journal is "
+        f"kept: run 'refdes recover' to restore {', '.join(kept)}"
+    )
+
+
+def _logical_spans(
+    project: Project,
+    logical_rel: str,
+    text: str,
+    markers_on: bool,
+    yaml_items: list[Item] | None,
+) -> list:
+    """Entry spans of a logical text. A .md file scans its own blocks; a
+    list file needs the parsed items of THIS text (source_line is a
+    position in the file the items were parsed from -- the caller stages
+    the logical text as a single file for them)."""
+    st = textio.SourceText(text)
+    if logical_rel.endswith((".yaml", ".yml")):
+        if yaml_items is None:
+            raise ValueError("entry spans of a list file need its parsed items")
+        return split_mod.entry_spans_yaml(project, yaml_items, st.lines, markers_on)
+    return split_mod.entry_spans_md(project, st, markers_on)
+
+
+def _apply_locked_logical(
+    config: str,
+    before: Project,
+    before_built: bool,
+    request: EditRequest,
+    item: Item,
+    patch_ref: str,
+    resolved,
+    group: list,
+):
+    who, ref = request.who, request.ref
+    logical_rel = logical_mod.logical_rel_of(before, item.source_file)
+    logical_path = os.path.join(before.root, *logical_rel.split("/"))
+
+    def refused(reason: str) -> Refused:
+        return Refused(who, ref, reason, path=logical_path)
+
+    def chunk_path(rel: str) -> str:
+        return os.path.join(before.root, *rel.split("/"))
+
+    if request.pins:
+        # The source picker's pair is not part of the v1 logical surface
+        # (§7.3); refusing beats writing a body whose pin lands nowhere.
+        return refused(
+            "a split-file save does not pin source values: the logical-file "
+            "view is v1 without the source picker"
+        )
+    expected_map = request.expected_revisions
+    if not isinstance(expected_map, dict) or not expected_map:
+        return refused(
+            "expected_revisions is required for a split file: the "
+            "{path: revision} map from GET /api/item/<ref> (edit.split.chunks)"
+        )
+
+    op = request.op
+    if isinstance(op, (AddLink, RemoveLink)):
+        # The same step the single-file save runs: the composite is
+        # decided here, under the write lock, never by the browser.
+        op, reason = _resolve_link_op(before, item, op)
+        if reason is not None:
+            return refused(reason)
+
+    try:
+        texts, raws = logical_mod.read_chunk_texts(before, group)
+    except logical_mod.LogicalError as exc:
+        return refused(str(exc))
+    logical_text = logical_mod.logical_text_of(texts, group)
+
+    staged_dir = staged_old_dir = None
+    try:
+        if isinstance(op, SetLogicalText):
+            new_text = op.text
+        else:
+            plan = patcher.plan_patch(logical_text, patch_ref, op, path=logical_path)
+            if isinstance(plan, Refusal):
+                return refused(plan.reason)
+            new_text = patcher.apply_patch(logical_text, plan)
+
+        is_yaml = logical_rel.endswith((".yaml", ".yml"))
+        markers_on = before.split.markers_enabled(logical_rel)
+
+        # Which chunk every entry of the logical file lives in, by both
+        # spellings the patcher matches (id and key) -- §4: entry -> part
+        # by id/key.
+        part_by_id: dict[str, int] = {}
+        group_ids: set[str] = set()
+        sealed_ids: set[str] = set()
+        for it in before.local_items:
+            if (
+                it.source_file
+                and logical_mod.logical_rel_of(before, it.source_file) == logical_rel
+            ):
+                part = it.split_part or 1
+                if it.id:
+                    part_by_id.setdefault(it.id, part)
+                    group_ids.add(it.id)
+                    if seal.is_sealed(before, it):
+                        sealed_ids.add(it.id)
+                if it.key:
+                    part_by_id.setdefault(it.key, part)
+
+        yaml_items = old_yaml_items = None
+        if is_yaml:
+            staged, staged_dir = split_mod.staged_project(
+                before, {logical_rel: new_text}
+            )
+            yaml_items = [
+                it for it in staged.local_items if it.source_file == logical_rel
+            ]
+            staged_old, staged_old_dir = split_mod.staged_project(
+                before, {logical_rel: logical_text}
+            )
+            old_yaml_items = [
+                it for it in staged_old.local_items if it.source_file == logical_rel
+            ]
+
+        digest = split_mod.split_of_bytes(new_text.encode("utf-8"))
+        blobs = split_mod.recut_preserving_membership(
+            before,
+            logical_rel,
+            new_text,
+            part_by_id,
+            markers_on,
+            digest,
+            yaml_items=yaml_items,
+        )
+        if not blobs:
+            return refused(
+                f"the saved text of {logical_rel} has no entries: the logical "
+                "save refuses to write a chunk set with nothing in it"
+            )
+
+        # The §3 discipline, phase 2's shape: prove the arithmetic before
+        # writing anything -- strip-and-concat of the planned chunks is
+        # the saved text, entry for entry.
+        recon = b"".join(split_mod.strip_blob(blob) for blob in blobs)
+        if recon != new_text.encode("utf-8"):
+            return refused(
+                "internal error: the chunk arithmetic did not reproduce the "
+                "saved text -- nothing was written"
+            )
+
+        # The per-entry sealed guard (§4, generalizing the single-file
+        # refusal at the top of `_apply_locked`): a sealed entry's span
+        # region is byte-frozen. Which entries the author touched is
+        # decided from the entry regions themselves -- an entry whose
+        # verbatim region text is unchanged was not touched.
+        old_regions = split_mod.entry_region_texts(
+            textio.SourceText(logical_text),
+            _logical_spans(before, logical_rel, logical_text, markers_on, old_yaml_items),
+        )
+        new_regions = split_mod.entry_region_texts(
+            textio.SourceText(new_text),
+            _logical_spans(before, logical_rel, new_text, markers_on, yaml_items),
+        )
+        for sealed_id in sorted(sealed_ids):
+            region = old_regions.get(sealed_id)
+            if region is not None and new_regions.get(sealed_id) != region:
+                return refused(
+                    f"{sealed_id} is a sealed append-only entry: an edit means "
+                    "appending a new entry with `amends:`, not rewriting this one"
+                )
+        touched = {
+            entry_id
+            for entry_id, region in old_regions.items()
+            if new_regions.get(entry_id) != region
+        }
+
+        # The delta diagnostic gate (§4: the same step 6 gate, run on the
+        # concatenated candidate -- the real project with every chunk file
+        # overlaid). The single-file save's item-count invariant is the
+        # patcher's contract, not the logical surface's: a set_logical_text
+        # save authors entries, so adds and removals are what the author
+        # typed; every NEW error still blocks, and a pre-existing error on
+        # an entry the save touched still blocks the save that keeps it.
+        overlay = {chunk_path(blob.rel): blob.text for blob in blobs}
+        try:
+            after = loader.load_readonly(config, overlay=overlay)
+        except Exception as exc:  # noqa: BLE001 - a candidate that will not load is a result
+            if not before_built:
+                failure = _build_before(before)
+                if failure is not None:
+                    return Refused(who, ref, failure)
+            return refused(
+                f"the edited project did not load: {type(exc).__name__}: {exc}"
+            )
+        if not before_built and _has_gate_errors(after):
+            failure = _build_before(before)
+            if failure is not None:
+                return Refused(who, ref, failure)
+
+        before_errors, after_errors = _errors(before), _errors(after)
+        blocking = [d for key, d in after_errors.items() if key not in before_errors]
+        touched_ids = {it.id for it in after.local_items if it.id in touched}
+        blocking += [
+            d
+            for key, d in after_errors.items()
+            if key in before_errors and d.item_id and d.item_id in touched_ids
+        ]
+        if blocking:
+            return Invalid(who, ref, tuple(blocking), path=logical_path)
+
+        # The §3/§4 reparse equality: an entry the save did not touch
+        # reparses identically in the re-cut chunks (this is what catches
+        # a re-cut that disturbed a chunk head, a copied preamble, or an
+        # entry's identity -- everything the fingerprints carry). A patch
+        # op (not the whole-text op) may not add or remove entries at all.
+        def fingerprints(pr: Project) -> dict:
+            out: dict[str, list] = {}
+            for it in pr.local_items:
+                if (
+                    it.id
+                    and it.source_file
+                    and logical_mod.logical_rel_of(pr, it.source_file) == logical_rel
+                ):
+                    out.setdefault(it.id, []).append(split_mod.item_fingerprint(it))
+            return out
+
+        before_fp, after_fp = fingerprints(before), fingerprints(after)
+        if not isinstance(op, SetLogicalText) and set(before_fp) != set(after_fp):
+            missing = sorted(set(before_fp) - set(after_fp))
+            extra = sorted(set(after_fp) - set(before_fp))
+            return refused(
+                f"the save changed the entries of {logical_rel}"
+                + (f": missing {', '.join(missing)}" if missing else "")
+                + (f"; unexpected {', '.join(extra)}" if extra else "")
+            )
+        for entry_id in sorted(set(before_fp) & set(after_fp)):
+            if entry_id in touched:
+                continue
+            if before_fp[entry_id] != after_fp[entry_id]:
+                return refused(
+                    f"{entry_id} reparses with different content in the re-cut "
+                    f"chunks of {logical_rel} -- nothing was written"
+                )
+
+        payloads = {blob.rel: blob.text.encode("utf-8") for blob in blobs}
+        order = [blob.rel for blob in blobs]
+        originals = {rel: raws[rel] for rel in order}
+        # The landing order is phase 2's: chunks 2..N first, chunk 1 (the
+        # truncation of the original) last, so a mid-run crash never
+        # leaves a truncated chunk 1 pointing at chunks that never landed.
+        land_order = order[1:] + order[:1]
+        journal_warning = None
+        try:
+            with _disk_write_lock(before.root):
+                for rel in order:
+                    current = file_revision(chunk_path(rel))
+                    expected = expected_map.get(rel, "")
+                    if current != expected:
+                        return _logical_conflict(
+                            who,
+                            ref,
+                            rel,
+                            chunk_path(rel),
+                            expected,
+                            current,
+                            raws[rel],
+                            payloads.get(rel, b"").decode("utf-8", "replace"),
+                        )
+                reason = _journal_arm_many(
+                    before.root,
+                    [(rel, originals[rel], payloads[rel]) for rel in order],
+                )
+                if reason is not None:
+                    return refused(reason)
+                landed: list[str] = []
+                for rel in land_order:
+                    try:
+                        failure = _atomic_replace(
+                            chunk_path(rel), payloads[rel], expected_map.get(rel, "")
+                        )
+                    except _Moved as moved:
+                        # A writer outside the lock moved this chunk
+                        # between the check above and the replace's own
+                        # read. Undo the chunks that landed moments ago,
+                        # clear the journal that describes a save landing
+                        # nowhere, and name the chunk the replace saw
+                        # move -- the single-file save's `_Moved` shape.
+                        for done in landed:
+                            _rollback(chunk_path(done), originals[done])
+                        warning = _journal_clear(before.root)
+                        moved_bytes = _read_existing(chunk_path(rel)) or b""
+                        return Conflict(
+                            who=who,
+                            ref=ref,
+                            path=chunk_path(rel),
+                            expected_revision=expected_map.get(rel, ""),
+                            current_revision=moved.current,
+                            current_text=_decode_safe(moved_bytes),
+                            diff=_diff_chunk(rel, moved_bytes, payloads.get(rel, b"")),
+                            journal_warning=warning,
+                        )
+                    if failure is not None:
+                        warning = _journal_clear_after_failure_many(
+                            before.root, [(rel, originals[rel]) for rel in order]
+                        )
+                        return Refused(
+                            who,
+                            ref,
+                            failure if warning is None else f"{failure}; {warning}",
+                            path=logical_path,
+                        )
+                    landed.append(rel)
+                journal_warning = _journal_clear(before.root)
+        except OSError as exc:
+            return refused(f"could not lock {logical_rel} for writing: {exc}")
+
+        new_revisions = {rel: file_revision(chunk_path(rel)) for rel in order}
+        return Applied(
+            who=who,
+            ref=ref,
+            path=logical_path,
+            revision=logical_mod.logical_revision(new_revisions),
+            plan=_LogicalPlan(logical_rel, tuple(order)),
+            diagnostics=tuple(after.diagnostics),
+            item_id=item.id,
+            handle=resolved.handle,
+            journal_warning=journal_warning,
+            chunk_revisions=new_revisions,
+        )
+    finally:
+        for tmp in (staged_dir, staged_old_dir):
+            if tmp is not None:
+                import shutil
+
+                shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _decode_safe(data: bytes | None) -> str | None:
+    if data is None:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _diff_chunk(rel: str, current_bytes: bytes | None, planned: bytes) -> str:
+    current = _decode_safe(current_bytes)
+    if current is None:
+        return ""
+    return "\n".join(
+        difflib.unified_diff(
+            current.splitlines(),
+            planned.decode("utf-8").splitlines(),
+            fromfile=f"{rel} (on disk)",
+            tofile=f"{rel} (your save)",
+            lineterm="",
+        )
     )
 
 

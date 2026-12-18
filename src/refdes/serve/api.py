@@ -16,6 +16,7 @@ import urllib.parse
 from .. import build as build_mod
 from .. import citations as citations_mod
 from .. import review as review_mod
+from .. import split as split_mod
 from ..model import (
     CHECK_VIOLATION,
     NON_SCALAR_FIELD_TYPES,
@@ -27,6 +28,7 @@ from ..patcher import PROTECTED_FIELDS, AddLink, RemoveLink, SetBody, SetField
 from ..seal import is_sealed
 from . import edit as edit_mod
 from . import filters as filters_mod
+from . import logical as logical_mod
 from . import navis_mint, navis_write, resolution
 from . import navis_read as navis_read_mod
 from . import sources as sources_mod
@@ -907,6 +909,15 @@ def edit_state(app, project: Project, item: Item) -> dict:
     same spelling `serve.edit.apply_edit` compares), so the form holds a
     revision per item rather than one for the whole project.
 
+    For an item in a SPLIT file (docs/design/file-splitting.md §4, §7.3) the
+    answer is about the logical file, not the chunk: `file_revision` is
+    replaced by `logical_revision` (sha256 over the sorted (path, revision)
+    pairs of every chunk), and `split` carries the logical path, the chunk
+    map the save must thread as `expected_revisions`, and `logical_text` --
+    the concatenated entry regions (manifest regions invisible, §1) that the
+    editor's one textarea shows. The split item's non-split payload keys
+    (`editable`, `fields`, `links`, `body`) are spelled exactly as below.
+
     Read-only reasons are spelled out, not implied: a sealed entry, an imported
     item, an identity field, a collection. The UI renders what is here instead
     of reimplementing the rules."""
@@ -914,6 +925,32 @@ def edit_state(app, project: Project, item: Item) -> dict:
     revision = app.state.snapshot.hashes.get(rel)
     if revision is None:
         revision = edit_mod.file_revision(os.path.join(project.root, rel))
+
+    split_view = None
+    group = logical_mod.split_group(project, rel)
+    if group:
+        try:
+            texts, _raws = logical_mod.read_chunk_texts(project, group)
+        except logical_mod.LogicalError:
+            texts = None  # a manifest that no longer fits: plain per-chunk view
+        if texts is not None:
+            revisions = {}
+            for chunk_rel, _chunk in group:
+                rev = app.state.snapshot.hashes.get(chunk_rel)
+                if rev is None:
+                    rev = edit_mod.file_revision(
+                        os.path.join(project.root, *chunk_rel.split("/"))
+                    )
+                revisions[chunk_rel] = rev
+            split_view = {
+                "file": logical_mod.logical_rel_of(project, rel),
+                "chunks": [
+                    {"path": chunk_rel, "part": chunk.part, "revision": revisions[chunk_rel]}
+                    for chunk_rel, chunk in group
+                ],
+                "logical_text": logical_mod.logical_text_of(texts, group),
+            }
+            revision = logical_mod.logical_revision(revisions)
 
     blocked = None
     if item.external:
@@ -966,7 +1003,7 @@ def edit_state(app, project: Project, item: Item) -> dict:
             "target_types": list(allowed),
             "targets": sorted(item.links.get(verb) or []),
         }
-    return {
+    payload = {
         "file_revision": revision,
         "editable": blocked is None,
         "reason": blocked,
@@ -974,6 +1011,13 @@ def edit_state(app, project: Project, item: Item) -> dict:
         "links": link_verbs,
         "body": {"editable": blocked is None, "reason": blocked},
     }
+    if split_view is not None:
+        # The logical-file contract (§4): the single revision replaces the
+        # per-file one, and the chunk map + logical text ride with it.
+        payload.pop("file_revision")
+        payload["logical_revision"] = revision
+        payload["split"] = split_view
+    return payload
 
 
 def _item_view(app, ref: str) -> tuple[int, dict]:
