@@ -2,11 +2,15 @@
 
 docs/design/threads.md §2 -- `project.items` re-keyed on surrogate key (or a
 provisional in-memory handle for a keyless item), `Project.item_by_id()`, the
-`Item.slug` fallback, and the pending-vs-permanently-id-less rule (an item
-with no `id:` but a non-empty `follows:` is a real project member, not
-pending). `follows:`/`followed_by:` resolution beyond ordinary link
-resolution -- the chain walk, forks, cycles, coverage fallback, and thread
-rendering -- is later-phase work and is deliberately not exercised here.
+`Item.slug` fallback, and the pending rule (an item with no `id:` but a
+non-empty `follows:` is a real project member, not pending). §2's
+"permanently id-less" half of that rule was superseded by
+docs/design/log-entry-ids.md §1: the writable load now mints those entries a
+sequential display id -- the key stays the identity underneath, the id is
+added, never changed. `follows:`/`followed_by:` resolution beyond ordinary
+link resolution -- the chain walk, forks, cycles, coverage fallback, and
+thread rendering -- is later-phase work and is deliberately not exercised
+here.
 """
 
 from __future__ import annotations
@@ -52,7 +56,13 @@ def _follows_project(tmp_path, items_yaml):
     return tmp_path
 
 
-def test_idless_item_with_follows_is_a_real_project_member(tmp_path):
+def test_continuation_is_ided_on_a_writable_load_and_stays_a_member(tmp_path):
+    """docs/design/log-entry-ids.md §1 (superseding threads.md §2's
+    "permanently id-less"): the entry declaring `follows:` with no `id:` is
+    minted a sequential display id by the writable load -- and stays
+    everything §2 made it: a real project member (never pending), keyed,
+    hashed, rendered, counted in the index.
+    """
     root = _follows_project(
         tmp_path,
         "defaults: { type: log }\n"
@@ -60,48 +70,48 @@ def test_idless_item_with_follows_is_a_real_project_member(tmp_path):
         "  - id: LOG-001\n    summary: First entry.\n"
         "  - follows: [LOG-001]\n    summary: Continuation with no id.\n",
     )
-    project = load_project(config_path=str(root / "refdes-project.yaml"))
-    parse.load_items(project)  # require_ids defaults True
+    from refdes import loader
 
-    # Not pending, and no "run 'refdes id'" error for it -- the whole point
-    # of the pending-vs-permanently-id-less rule.
+    project, _stale = loader.load_tree(
+        str(root / "refdes-project.yaml"), require_ids=True, write=True
+    )
+
+    # Not pending, and no "run 'refdes id'" error for it -- the §2 rule,
+    # kept. What it gains is the mint.
     assert project.pending == []
     assert not any("run 'refdes id'" in d.message for d in project.errors)
     assert len(project.items) == 2
+    assert project.load_writes.minted_ids == 1
+    continuation = project.item_by_id("LOG-002")
+    assert continuation is not None and continuation.key
 
-    continuation = next(i for i in project.items.values() if not i.id)
-    assert continuation.links["follows"] == ["LOG-001"]
-
-    # Gets a key from minting like any other item.
-    written = keys_mod.mint_missing(project)
-    assert len(written) == 2
-    cont_key = next(key for item, key in written if item is continuation)
-    assert continuation.key == cont_key
-
-    # Durable: reparsing from disk finds the same item, still id-less, keyed.
-    project2 = load_project(config_path=str(root / "refdes-project.yaml"))
-    parse.load_items(project2)
+    # Durable: reparsing from disk finds the same item, now id'd and keyed.
+    project2, _stale = loader.load_tree(
+        str(root / "refdes-project.yaml"), require_ids=True, write=True
+    )
     assert not project2.pending
     assert not project2.errors
-    cont2 = project2.items[cont_key]
-    assert cont2.id == ""
-    assert cont2.key == cont_key
-    assert cont2.slug == cont_key
+    cont2 = project2.items[continuation.key]
+    assert cont2.id == "LOG-002"
+    assert cont2.key == continuation.key
+    assert cont2.slug == "log-002"  # the slug follows the minted id (§3)
 
     build_mod.build(project2)
     assert not project2.errors
     assert cont2.content_hash  # hashed exactly like an id-having item
 
     out = render.render_site(project2)
-    assert os.path.isfile(os.path.join(out, f"{cont_key}.html"))
+    assert os.path.isfile(os.path.join(out, "log-002.html"))
     log_html_path = os.path.join(out, "log.html")
     assert os.path.isfile(log_html_path)
     with open(log_html_path, encoding="utf-8") as fh:
-        assert f"{cont_key}.html" in fh.read()  # listed on the log report
+        assert "log-002.html" in fh.read()  # listed on the log report
 
     payload = render.items_json(project2)
     assert any(
-        e["fields"].get("summary") == "Continuation with no id." for e in payload["items"]
+        e["id"] == "LOG-002"
+        and e["fields"].get("summary") == "Continuation with no id."
+        for e in payload["items"]
     )
 
 
@@ -329,16 +339,21 @@ def test_follows_anchors_to_the_current_tip_not_the_authored_head(tmp_path):
     assert _check(root) == 0
     text = path.read_text(encoding="utf-8")
     assert f"follows: [LOG-002@{middle.key}]" not in text
-    assert f"follows: [{tail.key}]" in text
+    # The tail (no id, declares follows:) is minted a display id by this
+    # same load (docs/design/log-entry-ids.md §2 puts the mint before the
+    # anchor), so the anchor names the freshly minted tip by the full
+    # composite -- the id-less bare-key spelling is gone with the rule it
+    # served.
+    assert f"follows: [LOG-005@{tail.key}]" in text
 
 
-def test_follows_anchors_to_a_bare_key_for_an_idless_tip_and_resolves_it(tmp_path):
+def test_follows_anchors_a_full_composite_for_a_freshly_minted_tip(tmp_path):
     root, project = _minted_follows_project(
         tmp_path,
         "defaults: { type: log }\n"
         "items:\n"
         "  - id: LOG-001\n    summary: Head.\n"
-        "  - follows: [placeholder]\n    summary: Id-less tip.\n"
+        "  - follows: [placeholder]\n    summary: Continuation, minted on load.\n"
         "  - id: LOG-003\n    summary: New.\n    follows: [LOG-001]\n",
     )
     head = project.item_by_id("LOG-001")
@@ -354,8 +369,13 @@ def test_follows_anchors_to_a_bare_key_for_an_idless_tip_and_resolves_it(tmp_pat
     parse.load_items(refreshed)
     build_mod.build(refreshed)
     assert not refreshed.errors
-    assert refreshed.item_by_id("LOG-003").links["follows"] == [tip.key]
-    assert refreshed.item_by_id("LOG-003").resolved_links["follows"] == [tip.key]
+    # The mint numbered the tip from the project's series (LOG-004: heads
+    # LOG-001/LOG-003 own the low numbers), and the anchor composited onto
+    # it -- both halves (docs/design/log-entry-ids.md §2, links.py's
+    # composite branch).
+    assert refreshed.item_by_id("LOG-004").key == tip.key
+    assert refreshed.item_by_id("LOG-003").links["follows"] == [f"LOG-004@{tip.key}"]
+    assert refreshed.item_by_id("LOG-003").resolved_links["follows"] == ["LOG-004"]
 
 
 def test_bare_key_follows_reports_malformed_and_unknown_key_layers(tmp_path):
@@ -403,6 +423,34 @@ def test_forked_follows_stays_bare_and_names_every_tip(tmp_path, capsys):
     assert path.read_bytes() == before
     assert "LOG-002" in output and "LOG-003" in output
     assert "pick one or list several to merge" in output.lower()
+
+
+def test_capture_announcement_names_the_minted_successor_and_no_edit_drift(
+    tmp_path, capsys
+):
+    """docs/design/log-entry-ids.md §3/§4: the capture announcement already
+    prefers the id, so a freshly minted continuation is announced by the id
+    the load just minted -- and the mint itself cannot make an entry read
+    "edited after captured" (the digest core carries no labels)."""
+    root = _follows_project(
+        tmp_path,
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n    date: 2026-08-01\n"
+        "  - summary: Continuation.\n    date: 2026-08-02\n    follows: LOG-001\n",
+    )
+    assert _check(root) == 0
+    err = capsys.readouterr().err
+    assert "captured LOG-001: LOG-002 now follows it" in err
+
+    path = root / "items" / "log.yaml"
+    with open(path, "a", encoding="utf-8", newline="") as fh:
+        fh.write("  - summary: Third.\n    date: 2026-08-03\n    follows: LOG-002\n")
+    assert _check(root) == 0
+    capsys.readouterr()
+    assert _check(root) == 0
+    captured = capsys.readouterr()
+    assert "edited after captured" not in captured.out + captured.err
 
 
 def test_same_load_follows_anchor_in_date_then_source_order(tmp_path):
@@ -662,6 +710,22 @@ def test_idless_thread_satisfier_counts_and_backlink_resolves_by_ref(tmp_path):
     assert requirement.backlinks["satisfied_by"] == [ref]
     assert project.item_by_ref(ref) is continuation
     assert project.coverage["REQ-001"].satisfied_by == [ref]
+
+    # docs/design/log-entry-ids.md §3: on the writable load the same
+    # continuation carries a minted display id, and the satisfier and its
+    # backlink name it by id -- the id-less entry becomes an id'd one
+    # without changing what resolves (bare-key readers kept above).
+    from refdes import loader
+
+    project2, _stale = loader.load_tree(
+        os.path.join(project.root, "refdes-project.yaml"), require_ids=False, write=True
+    )
+    build_mod.build(project2)
+    continuation2 = project2.item_by_id("LOG-002")
+    assert continuation2 is not None and continuation2.key == ref
+    assert project2.item_by_id("REQ-001").backlinks["satisfied_by"] == ["LOG-002"]
+    assert project2.item_by_ref("LOG-002") is continuation2
+    assert project2.coverage["REQ-001"].satisfied_by == ["LOG-002"]
 
 
 def test_silent_satisfier_uses_current_thread_status(tmp_path):

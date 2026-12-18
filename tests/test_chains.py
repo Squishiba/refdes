@@ -180,14 +180,32 @@ def test_resolve_current_terminates_on_a_cycle(tmp_path):
     assert chains.tips(project, _by_id(project, "LOG-001")) == []
 
 
-def test_an_id_less_continuation_participates_and_is_named_by_key(tmp_path):
+def test_continuations_participate_and_the_fork_names_the_minted_ids(tmp_path):
+    """docs/design/log-entry-ids.md §3: the fork report labels its tips by
+    display id once the writable load has minted them; on a load that
+    mints no ids (no key minting through the full pipeline, no writes)
+    the key-named shape is what stays.
+    """
+    write_project_config(tmp_path, CHAIN_SCHEMA)
+    items = tmp_path / "items"
+    items.mkdir(exist_ok=True)
+    (items / "log.yaml").write_text(
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n"
+        "  - summary: Continuation A.\n    follows: [LOG-001]\n"
+        "  - summary: Continuation B.\n    follows: [LOG-001]\n",
+        encoding="utf-8",
+    )
+    # The key-named control: parse + key mint only, no continuation mint --
+    # the state a read-only load shows too.
     project = _project(
         tmp_path,
         "defaults: { type: log }\n"
         "items:\n"
         "  - id: LOG-001\n    summary: Head.\n"
-        "  - summary: Id-less A.\n    follows: [LOG-001]\n"
-        "  - summary: Id-less B.\n    follows: [LOG-001]\n",
+        "  - summary: Continuation A.\n    follows: [LOG-001]\n"
+        "  - summary: Continuation B.\n    follows: [LOG-001]\n",
     )
     idless = [i for i in project.items.values() if not i.id]
     assert len(idless) == 2
@@ -198,6 +216,34 @@ def test_an_id_less_continuation_participates_and_is_named_by_key(tmp_path):
     assert len(fork) == 1
     for entry in idless:
         assert entry.key in fork[0].message  # named by key, having no display id
+
+    # The minted load: same fork, tips named by the ids the load minted.
+    # The authored edges carry their anchors (the shape
+    # test_forked_follows_stays_bare uses in test_threads.py) so the fork
+    # is what the load sees -- a bare pair on a writable load would be
+    # anchored into a serial chain by the existing D3 rule, not forked.
+    from refdes import loader
+
+    head_key = head.key
+    a_key, b_key = (i.key for i in sorted(idless, key=lambda i: i.source_line))
+    (items / "log.yaml").write_text(
+        "defaults: { type: log }\n"
+        "items:\n"
+        f"  - id: LOG-001\n    key: {head_key}\n    summary: Head.\n"
+        f"  - key: {a_key}\n    summary: Continuation A.\n"
+        f"    follows: [LOG-001@{head_key}]\n"
+        f"  - key: {b_key}\n    summary: Continuation B.\n"
+        f"    follows: [LOG-001@{head_key}]\n",
+        encoding="utf-8",
+    )
+    project2, _stale = loader.load_tree(
+        str(tmp_path / "refdes-project.yaml"), require_ids=False, write=True
+    )
+    build_mod.build(project2)
+    fork2 = [d for d in project2.infos if "has forked" in d.message]
+    assert len(fork2) == 1
+    for tip_id in ("LOG-002", "LOG-003"):
+        assert tip_id in fork2[0].message
 
 
 def test_a_project_with_no_follows_anywhere_reports_nothing(tmp_path):

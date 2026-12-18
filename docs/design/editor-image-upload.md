@@ -762,3 +762,24 @@ Phase 1 alone is a usable feature with a known hole (an upload can break another
 document), and the hole is exactly what Phase 2 exists to close — which is why
 Phase 2 is not optional and why the phases are ordered this way rather than
 shipping the client first.
+
+## 19. Amendment (2026-12): the default destination files into `assets/`
+
+§4's default (the item's own directory) scattered uploads through the very
+folder the author browses and reviews. The default is amended: an item-scoped
+upload lands in an `assets/` subfolder of the item's directory
+(`items/decisions/assets/curve.png`) and the inserted reference is
+`![…](assets/curve.png)`, created on first upload.
+
+Everything §4's reasons were about survives: the landing directory is still
+the one the relative lookup finds first, so the reference still cannot drift
+(one segment deeper); the `assets/` subfolder is not a declared
+`site.assets:` directory, so the default stays off the search path and §9
+is unchanged; the directory-name collision argument is strengthened (one
+shared folder per item directory, not one file per item among the sources).
+
+The creation right is exactly one directory: the server-computed default.
+A client-supplied `dest` must still name an existing directory (§11's rule
+stands for everything the client can name), and `.refdes/` stays refused.
+Existing beside-source uploads are not migrated; authors move them by hand
+when they want the new shape.

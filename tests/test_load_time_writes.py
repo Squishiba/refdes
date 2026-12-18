@@ -1317,3 +1317,56 @@ def test_the_whole_file_report_chains_survivors_per_mapping(tmp_path):
         "REQ-001": ("REQ-002", "items/r.yaml"),
         "REQ-003": ("REQ-004", "items/r.yaml"),
     }
+
+
+# ------------------------------------------------- continuation id minting
+# docs/design/log-entry-ids.md §2/§6 phase 1: the mint rides the load as a
+# counted load-write -- announced in the notice, zero under --no-write.
+
+MINT_SCHEMA = (
+    "site: { title: T, out: _site }\n"
+    "link_types:\n"
+    "  follows: { inverse: followed_by, label: Follows }\n"
+    "types:\n"
+    "  log:\n"
+    "    prefix: LOG\n"
+    "    label: Log entry\n"
+    "    plural: Log entries\n"
+    "    append_only: true\n"
+    "    fields:\n"
+    "      summary: { type: text, required: true }\n"
+    "      date: { type: date }\n"
+    "    links: { follows: [log] }\n"
+)
+
+
+def _mint_config(tmp_path):
+    write_project_config(tmp_path, MINT_SCHEMA)
+    items = tmp_path / "items"
+    items.mkdir()
+    (items / "log.yaml").write_text(
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n    date: 2026-08-30\n"
+        "  - summary: Chapter two.\n    date: 2026-09-02\n    follows: LOG-001\n",
+        encoding="utf-8",
+    )
+    return str(tmp_path / "refdes-project.yaml")
+
+
+def test_the_notice_counts_minted_ids(tmp_path, capsys):
+    cfg = _mint_config(tmp_path)
+    assert cli_mod.main(["-c", cfg, "check"]) == 0
+    out = capsys.readouterr().out + capsys.readouterr().err
+    assert "minted 2 key(s) and minted 1 id(s)" in out
+
+
+def test_no_write_mints_no_continuation_ids(tmp_path, capsys):
+    cfg = _mint_config(tmp_path)
+    path = tmp_path / "items" / "log.yaml"
+    before = path.read_text(encoding="utf-8")
+    assert cli_mod.main(["--no-write", "-c", cfg, "check"]) == 0
+    captured = capsys.readouterr()
+    assert "while loading" not in captured.out + captured.err
+    assert path.read_text(encoding="utf-8") == before
+    assert not (tmp_path / ".refdes" / "ids.yaml").exists()

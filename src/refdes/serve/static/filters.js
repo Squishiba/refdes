@@ -410,6 +410,16 @@ export function renderSidebar(container, payload, groups, filters, onChange) {
   container.textContent = '';
   container.appendChild(searchBox(filters, onChange));
   const scope = renderScope(container, groups, filters, onChange);
+  // Boards management lives with the scope controls it changes (route #/boards).
+  const boardsNav = el('div', 'boards-nav');
+  const boardsButton = el('button', 'boards-open', 'Boards');
+  boardsButton.type = 'button';
+  boardsButton.setAttribute('title', 'Manage the project boards');
+  boardsButton.addEventListener('click', () => {
+    location.hash = '#/boards';
+  });
+  boardsNav.appendChild(boardsButton);
+  container.appendChild(boardsNav);
   const line = el('div', 'attention-line');
   const panel = el('div', 'filters-panel');
   renderAttention(line, payload, filters, onChange, panel, browserStorage());

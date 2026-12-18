@@ -8,9 +8,11 @@ import { parseFilters, filterQuery, treeQuery, renderSidebar, updateScope } from
 import { renderList, loadRecent, rememberRecent } from './list.js';
 import { renderItem, destroyLiveCalc } from './item.js';
 import { createForm } from './create.js';
+import { createBoardsPanel } from './boards.js';
 import { mountNavisPanel, homeNavisToggle } from './navis-panel.js';
 import { homeSidePanel } from './sidepanel.js';
 import { initRail } from './layout.js';
+import { createTourControl, createTourInvite, startTour } from './tour.js';
 
 const banner = document.getElementById('banner');
 const sidebar = document.getElementById('sidebar');
@@ -23,6 +25,16 @@ const railToggle = document.getElementById('rail-toggle');
 // it to a rail and the browser remembers the choice.
 initRail(leftColumn, railToggle);
 
+// The tutorial (tour.js) is an overlay, not a route: it owns no pane, so no
+// pane-clear teardown applies to it. The Tour button lives in the top bar;
+// the invite bar mounts under it and re-checks (seen? list route?) on every
+// navigation.
+const tourInvite = createTourInvite({ launch: () => startTour() });
+const topbar = document.querySelector('.topbar');
+if (topbar && topbar.parentNode) topbar.parentNode.insertBefore(tourInvite.node, topbar.nextSibling);
+window.addEventListener('hashchange', tourInvite.refresh);
+createTourControl({ launch: () => startTour() });
+
 function parseRoute() {
   const hash = location.hash || '#/items';
   const q = hash.indexOf('?');
@@ -32,6 +44,9 @@ function parseRoute() {
     // #/new?type=log&amends=LOG-001 — the amend affordance links here so the
     // form opens pre-filled; the form itself fetches the schema it needs.
     return { name: 'create', handle: null, filters, params: new URLSearchParams(q === -1 ? '' : hash.slice(q + 1)) };
+  }
+  if (path === '#/boards') {
+    return { name: 'boards', handle: null, filters };
   }
   const m = path.match(/^#\/items(?:\/(.+))?$/);
   if (!m) return { name: 'items', handle: null, filters };
@@ -115,6 +130,12 @@ async function renderRoute() {
       board: route.params.get('board'),
       workspace: route.params.get('workspace'),
     }));
+  } else if (route.name === 'boards') {
+    destroyLiveCalc(detailPane); // the pane may still hold the item view's live panel (§3.8)
+    homeNavisToggle(); // no item header here: the toggle falls back to its fixed spot
+    homeSidePanel(detailPane); // no item panel: give the pane back its width
+    detailPane.textContent = '';
+    detailPane.appendChild(createBoardsPanel());
   } else if (route.handle) {
     renderItem(detailPane, route.handle);
   } else if (payload.items.length === 1) {

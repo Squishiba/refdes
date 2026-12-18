@@ -165,6 +165,8 @@ def _load_write_notice(project: Project) -> str | None:
         parts.append(f"minted {writes.minted_keys} key(s)")
     if writes.minted_navi_keys:
         parts.append(f"minted {writes.minted_navi_keys} navi key(s)")
+    if writes.minted_ids:
+        parts.append(f"minted {writes.minted_ids} id(s)")
     if writes.rewritten_targets:
         parts.append(f"rewrote {writes.rewritten_targets} reference(s)")
     if writes.rewritten_images:
@@ -1633,6 +1635,22 @@ def cmd_id(args) -> int:
     load_errors = project.errors
     for d in load_errors:
         print(str(d), file=sys.stderr)
+    # docs/design/log-entry-ids.md §2: continuations mint at load, which a
+    # dry run skips -- so the dry run previews them, numbered first (the
+    # load's mint precedes allocation, and the shared `marks` dict carries
+    # those numbers into the pending plan below exactly as the load's
+    # reparse makes them visible for real).
+    planned_continuations = []
+    marks = None
+    if args.dry_run:
+        marks = ids_mod.high_water(project, ids_mod.load_ledger(project))
+        planned_continuations = ids_mod.plan_continuation_ids(project, marks=marks)
+
+    def _print_continuation_preview() -> None:
+        for item, new_id in planned_continuations:
+            print(f"would mint {new_id}  ({item.source_file}:{item.source_line}) {item.title}")
+        print(f"would mint {len(planned_continuations)} continuation id(s)")
+
     if not project.pending:
         if load_errors:
             print(
@@ -1640,11 +1658,16 @@ def cmd_id(args) -> int:
                 "failed to load"
             )
             return 1
+        if planned_continuations:
+            _print_continuation_preview()
+            return 0
         print("no items are missing an id")
         return 0
 
-    assignments = ids_mod.allocate(project, dry_run=args.dry_run)
+    assignments = ids_mod.allocate(project, dry_run=args.dry_run, marks=marks)
     verb = "would allocate" if args.dry_run else "allocated"
+    if planned_continuations:
+        _print_continuation_preview()
     for item, new_id in assignments:
         print(f"{verb} {new_id}  ({item.source_file}:{item.source_line}) {item.title}")
     print(f"{verb} {len(assignments)} id(s)")

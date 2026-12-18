@@ -172,3 +172,64 @@ def test_clean_project_index_and_ls_unchanged(tmp_path, capsys):
     assert code == 0
     assert captured.err == ""
     assert captured.out == "REQ-001  requirement  Loads fine.\n"
+
+
+def test_continuation_id_mint_names_its_blocked_file(tmp_path, capsys):
+    """docs/design/log-entry-ids.md phase 1: the mint is a load-time write,
+    so a tree that will not take it is refused-and-named, not crashed --
+    the mint rides `revise.write_rewrites_verified`, which records the file
+    on `load_writes.blocked` for the summary to name."""
+    import os
+
+    write_project_config(
+        tmp_path,
+        "site: { title: T, out: _site }\n"
+        "link_types:\n"
+        "  follows: { inverse: followed_by, label: Follows }\n"
+        "types:\n"
+        "  log:\n"
+        "    prefix: LOG\n"
+        "    append_only: true\n"
+        "    fields:\n"
+        "      summary: { type: text, required: true }\n"
+        "      date: { type: date }\n"
+        "    links: { follows: [log] }\n",
+    )
+    items = tmp_path / "items"
+    items.mkdir()
+    log = items / "log.yaml"
+    log.write_text(
+        "defaults: { type: log }\n"
+        "items:\n"
+        "  - id: LOG-001\n    summary: Head.\n    date: 2026-08-30\n"
+        "  - summary: Chapter two.\n    date: 2026-09-02\n    follows: LOG-001\n",
+        encoding="utf-8",
+    )
+    root = tmp_path
+    assert _cli(root, "check") == 0  # prime: keys and the first id land
+    log.write_text(
+        log.read_text(encoding="utf-8")
+        + "  - summary: Chapter three.\n    date: 2026-09-03\n    follows: LOG-002\n",
+        encoding="utf-8",
+    )
+    capsys.readouterr()
+
+    def _chmod_tree(root, writable):
+        mode_file, mode_dir = (0o644, 0o755) if writable else (0o444, 0o555)
+        for dirpath, dirnames, filenames in os.walk(root):
+            for name in filenames:
+                os.chmod(os.path.join(dirpath, name), mode_file)
+            for name in dirnames:
+                os.chmod(os.path.join(dirpath, name), mode_dir)
+        os.chmod(root, mode_dir)
+
+    _chmod_tree(items, False)
+    try:
+        code = _cli(root, "ls")
+        captured = capsys.readouterr()
+    finally:
+        _chmod_tree(items, True)
+    assert code == 0
+    assert "Traceback" not in captured.out + captured.err
+    assert "(load could not write this file (read-only tree?) -- items/log.yaml" in captured.out
+    assert "id: LOG-003" not in log.read_text(encoding="utf-8")

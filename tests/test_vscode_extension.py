@@ -546,3 +546,29 @@ console.log(JSON.stringify(
         ["/root/refdes-project.yaml", ["project level"]],  # no d.item: publish
     ]
 
+
+
+def test_open_in_editor_never_fails_silently():
+    """CodeLens on a machine where the server cannot boot (`refdes` not on
+    the GUI PATH, no project root) was a no-op: ensureServe returns null
+    and the command returned on the comment-trust that an earlier boot
+    attempt "already said why" -- an explanation that fired inside a
+    background save-check nobody was reading. Every dead end of the click
+    path must name the failure and carry the way out.
+    """
+    source = _read(EXTENSION_JS)
+    start = source.index("async function commandOpenInEditor")
+    body = source[start:source.index("\n}", start)]
+    assert "if (!client || !client.ready) return;" not in body, (
+        "the silent-return guard must be gone: a clicked command may not fail quietly"
+    )
+    assert '"Retry"' in body, "the dead-end message must offer a retry"
+    assert "serveFailed = false" in body, (
+        "Retry must clear the sticky boot-failure flag that made every click a no-op"
+    )
+    assert '"Show server log"' in body and "output.show" in body, (
+        "the dead-end message must reach the server log"
+    )
+    assert "no refdes-project.yaml" in body, (
+        "the no-project-root case must name the missing project file"
+    )

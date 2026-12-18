@@ -280,6 +280,10 @@ def test_malformed_key_in_against_reports_layer1(tmp_path):
     assert "key 'k2p9w3x1r7' in check against target (labelled BND-001) is malformed" in message
     assert "expected exactly 11 characters" in message
     assert "which no item declares" not in message
+    # The refused row displays the display half, never the raw composite
+    # (keys.md §3): an index.html href built from the raw text is a 404.
+    row = project.item_by_id("DEC-001").checks[0]
+    assert row.against == "BND-001", row.against
 
 
 def test_unknown_key_in_against_reports_layer3_no_display_id_fallback(tmp_path):

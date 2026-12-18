@@ -29,6 +29,20 @@ load — see [Surrogate keys](#surrogate-keys)):
 
 Use `--dry-run` to see what would be allocated without writing.
 
+## Continuations are allocated by the load
+
+An entry that declares a non-empty `follows:` and has no `id:` — a
+continuation of a log thread — is allocated by the next **writable command**,
+not by `refdes id` (which allocates for heads: items with no `id:` and no
+`follows:`). The load mints the id through the same ledger, so numbers follow
+the narrative (oldest entry in the thread first) and nothing is ever reused.
+The load-write notice counts it (`minted 1 id(s) while loading`), the blank
+ID column in `refdes ls` fills, and `refdes id --dry-run` previews the mint
+alongside the head allocations. Under `--no-write` nothing is minted: the
+entries are reported as the expected state and stay addressed by key
+(see [Surrogate keys](#surrogate-keys)). See
+[design/log-entry-ids.md](design/log-entry-ids.md) for the whole rule.
+
 ## Choosing your own number
 
 Leave `id:` blank and `refdes id` picks the next free number. If you have a

@@ -1,0 +1,75 @@
+Task: implement LOG-ENTRY-IDS per docs/design/log-entry-ids.md (owner decisions
+in its §7). Worktree feat/log-entry-ids on 0.8.1.
+
+Phase 0 (this commit): copied the design doc from the docs/log-entry-ids
+branch into docs/design/log-entry-ids.md; opened this log. Verified the doc's
+core citations before touching code: parse.py:2014-2035 (follows rule),
+loader.py:112-150 (load steps), ids.py:211-230/301-319/553-661 (prefix/format/
+ledger/allocate), links.py:312-320/749-751 (composite_for, anchor target),
+edit.py:2543-2560 (continue plan + composite refusal), model.py:920-960
+(LoadWrites), render.py:1337-1372 (prune/_write_html seams). All match.
+
+Planned deviations (record as they happen):
+- mint_continuations writes via revise.write_rewrites_verified (the
+  load-time parse-guard + blocked-tracking seam keys.mint_missing uses), not
+  allocate()'s direct atomic_write_text, so blocked files land in
+  load_writes.blocked as §2/phase-1 tests require.
+- mint step placed before imports_mod.load_imports() (loader.py:121), so no
+  imports_loaded reset is needed; doc's phase-1 line lists the reset.
+
+Phase 1 landed: ids.plan_continuation_ids/continuation_candidates/
+mint_continuations (oldest-first via links._follows_date_order, lazy import
+to dodge ids->links->keys->ids), ids.allocate gained an optional shared
+`marks` so cmd_id --dry-run previews mint-then-allocate with one high-water;
+LoadWrites.minted_ids (+__bool__); loader step between key minting and
+expansion; cli notice "minted N id(s)"; --no-write info line (new
+docs_url.IDS_DOCS); flow-style refusal + sealing: build refuse-and-warn
+(is_sealed covers append_only+build only, matching §2). Ledger is not
+created when nothing lands (a refused flow mint burns nothing).
+Scoped runs: test_ids(53p), test_load_time_writes/test_cli_load_errors(73p),
+then test_ids+load_time_writes+no_write+index_help+cli_load_errors+
+crossplatform_lint+docs_anchors: 198 passed. crossplatform lint forced
+newline="" on the new test fixtures (R1 ratchet).
+
+Phase 2 landed (no src change needed): the mint step's position makes
+anchor_follows see minted tip ids, so links.py:749-751 composites on its
+own; bare-key readers untouched. Tests rewritten to the new behavior:
+test_threads.py:55 -> full writable load (id minted, slug/page by id,
+index payload); :307 tail minted LOG-005, anchor composite; :335 renamed
+to the composite-for-freshly-minted-tip pin (LOG-004@key, resolved by
+id); :646 gains the writable half (backlink/coverage by LOG-002).
+test_chains.py:183 renamed: key-named low-level control kept, writable
+load names fork tips by id. New test_threads capture test pins the
+announcement naming the minted id and zero "edited after captured"
+(§4 digest claim). Scoped run: threads+chains+history*(7 files)+no_write
++lint+docs_anchors: 268 passed.
+
+Phase 3 landed: _continue_locked mints a keyed id-less tip's id in its own
+ledger window (shared marks so the continuation numbers above it), the
+`id:` line rides the SAME file payload as the appended block, flow-style
+tips get a new refusal (nothing written), keyless tips keep the old
+composite refusal, sealed tips were refused above the mint. Reserve-window
+OSError now restores the ledger snapshot when a tip id was reserved (new
+id's reserve alone keeps the old no-restore posture: atomic write, ledger
+intact). Capture announces the minted pair by ids. test_idless_tip_
+continue.py: refusal pin rewritten to mint+200+ledger pins, docstring
+records the supersession, pane-gate + id-bearing tests unchanged;
+test_continue_capture.py:428 rewritten the same. Scoped run: 5 continue
+files + 9 taskpane/preview files + lint + docs_anchors: 285 passed.
+
+Phase 4 landed: redirect.html.j2 + render_site writes the minted
+continuation's former-slug `<key>.html` as a manifest-tracked redirect
+through _write_html (one-release; the prune retires it, pinned by
+test_threads_render.py's write-then-prune test). Docs: threads.md §2 +
+slug section supersession notes, living-notes.md:178/:208-209,
+design-log.md (author-facing: continuations mint their id), ids.md new
+"Continuations are allocated by the load" section, cli-reference.md
+(--no-write row, ls intro, thread labels, work labels, id dry-run
+preview -- wording verified against cli.py:1642-1643). changelog.d:
+continuation-display-ids.added.md + key-slug-redirects.changed.md.
+Design doc Status: phases 1-4 landed. Scoped: threads_render/
+projection/thread_cli/work/render_assets/no_write/load_time_writes/
+index_help/docs_anchors 221 + threads/chains/ids/cli_load_errors/
+render_* /serve_list_rows 166 passed. Design-doc stub predicate
+(id+key+follows) also names never-migrated continuations; harmless,
+disclosed in the fragment.

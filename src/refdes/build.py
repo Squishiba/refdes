@@ -2212,7 +2212,13 @@ def run_checks(project: Project) -> None:
                         malformed,
                         file=item.source_file, line=item.source_line, item_id=item.id,
                     )
-                    item.checks.append(CheckResult(value_name=name, against=target_id))
+                    # The rendering rule below holds here too (keys.md §3):
+                    # a composite's raw text never reaches a display. The
+                    # lint has already named the key; the row shows the
+                    # display half (or the bare key, which is the whole
+                    # reference when there is no composite).
+                    shown = target_id.partition("@")[0] if "@" in target_id else target_id
+                    item.checks.append(CheckResult(value_name=name, against=shown))
                     continue
 
             target = resolve_link_target(by_key, project, target_id)
