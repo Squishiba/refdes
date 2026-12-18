@@ -2817,3 +2817,444 @@ def _continuation_lines(project: Project, tip: Item, rows: list):
     )
     lines.append(f"tasks: {flow.strip()}")
     return lines, None
+
+
+# ------------------------------------------------------------------ board management
+#
+# The editor's add / remove / rename(+repath) / reorder operations on the
+# `boards:` registry. The config side is `scaffold`'s comment-preserving span
+# editor (`scaffold.add_board` / `remove_board` / `plan_board_rename` /
+# `boards_renamed_text` / `reorder_boards`); this section owns the filesystem
+# the registry implies: the `board:` pins a rename must carry (an undeclared
+# pin is a hard build error -- boards.py `resolve()`), the per-board seal
+# file (seal.py's `log-seal-<board>.yaml`), and the board's `items/<segment>/`
+# folder, which a PATH rename moves and a NAME rename never does.
+#
+# Same posture as every other write here: `write_lock_for` first,
+# `_disk_write_lock` inside it (the lock order `write_lock_for` documents),
+# refusals are values, and the journal covers the multi-file rename. Removal
+# deletes ONLY the config entry: the board's folder, its seal file and its
+# `.refdes/boards.yaml` memberships all survive, because sealed history
+# outlives the board (seal.py's `reseal_history` reads the seal files of
+# boards that are no longer declared).
+
+
+@dataclass(frozen=True)
+class BoardApplied:
+    """One board operation landed."""
+
+    kind: str = "applied"
+    ok: bool = True
+    message: str = ""
+
+
+@dataclass(frozen=True)
+class BoardRefused:
+    """A board operation that changed nothing. `status`/`kind` are the HTTP
+    face's, decided here with the facts (409 `not_empty` carries
+    `item_count`, 409 `folder_exists` names the repath target); 422 covers
+    everything the loader itself would refuse (unknown board, invalid name,
+    collisions, non-permutation order)."""
+
+    reason: str
+    status: int = 422
+    kind: str = "refused"
+    item_count: int | None = None
+    ok: bool = False
+
+    @property
+    def message(self) -> str:
+        return f"refused: {self.reason}"
+
+
+def apply_board_op(app_state, op: str, payload: dict):
+    """Apply one board operation to the project the server is serving.
+
+    `app_state` is the server's `ProjectState`: the config path it was
+    launched with, and the BUILT snapshot -- board membership (`item.board`)
+    is assigned by `boards.resolve()`, a build step, so the built model is
+    the only answer to "are there items on this board" (the same reason
+    `_create_locked` loads eagerly; see the comment there). Returns
+    `BoardApplied` | `BoardRefused`; every refusal leaves the config, the
+    items, the seals and the folders exactly as they were.
+
+    The rename is the only multi-file operation, and it takes the same
+    journal as a save: config + every `board:` pin rewrite are armed as one
+    transaction and written under the project's locks. The seal-file rename
+    and the folder move run after the journal clears --
+    `editor_journal.begin` refuses the `.refdes` control namespace (the seal
+    file lives there) and a journaled folder rename is not a file
+    replacement, so those two filesystem moves are outside the journal by
+    construction. A kill between them and the landed config leaves the board
+    declared and renamed with its history at the old paths; every
+    `refdes` load still works (folder-less items warn through
+    `boards.resolve()`, and an old seal file belongs to a board name the
+    config no longer declares, which `reseal_history` reads, never errors
+    on). A config whose path resolves outside the project root (a symlinked
+    `refdes-project.yaml` pointing out) cannot be journaled at all -- the
+    journal classifies paths lexically under the root -- so a rename against
+    such a config is refused with nothing written."""
+    project = app_state.snapshot.project
+    root = os.path.abspath(project.root)
+    config = (
+        os.path.abspath(app_state.config_path)
+        if app_state.config_path
+        else os.path.join(root, CONFIG_NAME)
+    )
+    with write_lock_for(root):
+        try:
+            with _disk_write_lock(root):
+                return _apply_board_locked(root, config, project, op, payload)
+        except OSError as exc:
+            return BoardRefused(f"could not lock {root} for writing: {exc}")
+
+
+def _apply_board_locked(
+    root: str, config: str, project: Project, op: str, payload: dict
+):
+    name = payload.get("name", "")
+    if op == "add":
+        return _board_add(config, name, payload.get("label"), payload.get("path"))
+    if op == "remove":
+        return _board_remove(config, project, name, bool(payload.get("force", False)))
+    if op == "rename":
+        return _board_rename(
+            root, config, project, name, payload.get("new_name"), payload.get("path")
+        )
+    if op == "reorder":
+        return _board_reorder(config, list(payload.get("order", [])))
+    return BoardRefused(f"unknown board op {op!r}", kind="bad_request", status=400)
+
+
+def _board_config_error(exc: Exception) -> BoardRefused:
+    reason = str(exc)
+    return BoardRefused(reason, kind="refused")
+
+
+def _board_add(
+    config: str, name: str, label: str | None, path: str | None
+) -> BoardRefused | BoardApplied:
+    try:
+        scaffold.add_board(config, name, label=label, path=path)
+    except (scaffold.SchemaError, scaffold.Refused) as exc:
+        return _board_config_error(exc)
+    return BoardApplied(message=f"board {name!r} added")
+
+
+def _board_remove(
+    config: str, project: Project, name: str, force: bool
+) -> BoardRefused | BoardApplied:
+    if name not in project.boards:
+        return BoardRefused(
+            f"board {name!r} is not declared in the boards: registry"
+        )
+    item_count = sum(1 for item in project.local_items if item.board == name)
+    if item_count and not force:
+        return BoardRefused(
+            f"board {name!r} carries {item_count} item(s); removing it would "
+            "strand them -- move the items to another board, or remove with "
+            "force to drop the board and leave the items, the folder and the "
+            "seal history on disk",
+            status=409,
+            kind="not_empty",
+            item_count=item_count,
+        )
+    try:
+        scaffold.remove_board(config, name)
+    except (scaffold.SchemaError, scaffold.Refused) as exc:
+        return _board_config_error(exc)
+    return BoardApplied(
+        message=(
+            f"board {name!r} removed from the registry"
+            + (
+                f"; {item_count} item(s), the folder and the seal history "
+                "survive on disk"
+                if item_count
+                else ""
+            )
+        )
+    )
+
+
+def _board_reorder(config: str, order: list) -> BoardRefused | BoardApplied:
+    try:
+        scaffold.reorder_boards(config, [str(name) for name in order])
+    except (scaffold.SchemaError, scaffold.Refused) as exc:
+        return _board_config_error(exc)
+    return BoardApplied(message="boards reordered")
+
+
+def _board_rename(
+    root: str,
+    config: str,
+    project: Project,
+    name: str,
+    new_name: str | None,
+    path: str | None,
+) -> BoardRefused | BoardApplied:
+    try:
+        plan = scaffold.plan_board_rename(config, name, new_name=new_name, path=path)
+    except (scaffold.SchemaError, scaffold.Refused) as exc:
+        return _board_config_error(exc)
+    if not plan.name_changed and not plan.segment_changed:
+        return BoardApplied(message=f"board {name!r} unchanged")
+
+    moves = _board_folder_moves(root, project.item_layout, plan)
+    for _src, dst in moves:
+        if os.path.lexists(dst):
+            return BoardRefused(
+                f"the repath target {os.path.relpath(dst, root).replace(os.sep, '/')!s} "
+                "already exists -- moving the board's folder there would "
+                "overwrite it; nothing was changed",
+                status=409,
+                kind="folder_exists",
+            )
+    seal_old = _board_seal_path(root, plan.name)
+    seal_new = _board_seal_path(root, plan.new_name)
+    seal_move = plan.name_changed and os.path.lexists(seal_old)
+    if seal_move and os.path.lexists(seal_new):
+        return BoardRefused(
+            f"the seal file for {plan.new_name!r} already exists "
+            "(`.refdes/log-seal-<board>.yaml`); renaming would merge two "
+            "sealed histories -- reconcile them by hand; nothing was changed",
+            kind="seal_exists",
+        )
+
+    pins = _board_pin_plans(root, project, plan)
+    if isinstance(pins, BoardRefused):
+        return pins
+
+    try:
+        new_config_text = scaffold.boards_renamed_text(config, plan)
+    except (scaffold.SchemaError, scaffold.Refused) as exc:
+        return _board_config_error(exc)
+
+    # The config bytes land in the resolved target (a symlinked config keeps
+    # being a symlink -- WRITE-ATOMIC-003), and the journal covers the
+    # relpath the journal can classify: one outside the root is a refusal,
+    # not a write the recover tool cannot see.
+    config_target = os.path.realpath(config)
+    config_rel = _journal_relpath(root, config_target)
+    if config_rel is None:
+        return BoardRefused(
+            f"the project's config file resolves outside the project root "
+            f"({config}); a rename journals every file it writes, and the "
+            "journal cannot cover a file outside the root -- nothing was "
+            "changed"
+        )
+    try:
+        with open(config_target, "rb") as fh:
+            config_original = fh.read()
+    except OSError as exc:
+        return BoardRefused(f"could not read the config file: {exc}")
+    config_replacement = new_config_text.encode("utf-8")
+
+    entries = [
+        editor_journal.Entry(config_rel, config_original, config_replacement)
+    ] + [
+        editor_journal.Entry(rel, original, replacement)
+        for rel, _path, original, replacement in pins
+    ]
+    try:
+        editor_journal.begin(root, entries)
+    except editor_journal.JournalPending as exc:
+        return BoardRefused(str(exc))
+    except ValueError as exc:
+        return BoardRefused(
+            f"the save journal refused a target path ({exc}); the rename "
+            "landed nowhere"
+        )
+    except OSError as exc:
+        return BoardRefused(
+            f"the save journal could not be written: {exc}; the rename landed "
+            "nowhere. A leftover .refdes/editor-transaction/ from an earlier "
+            "interrupted save is restored by 'refdes recover'"
+        )
+
+    writes = [(config_rel, config_target, config_replacement)] + [
+        (rel, path_, replacement) for rel, path_, _original, replacement in pins
+    ]
+    for rel, path_, payload_bytes in writes:
+        failure = _atomic_replace(path_, payload_bytes)
+        if failure is not None:
+            kept = _journal_clear_after_failure(root, config_rel, config_original)
+            if kept:
+                return BoardRefused(
+                    f"{failure}; the rename landed in part and the editor "
+                    f"transaction journal is kept: run 'refdes recover' to "
+                    f"undo it ({kept})"
+                )
+            return BoardRefused(
+                f"{failure}; the rename landed nowhere and the journal was "
+                "cleared"
+            )
+    warn = _journal_clear(root)
+
+    if seal_move:
+        try:
+            os.rename(seal_old, seal_new)
+        except OSError as exc:
+            reason = (
+                f"the config and pins renamed, but the seal file could not "
+                f"move: {exc}. Run 'refdes build --reseal {plan.new_name}' "
+                "when the file is back in place"
+            )
+            return BoardRefused(_with_warning(reason, warn), kind="seal_move")
+    for src, dst in moves:
+        try:
+            os.rename(src, dst)
+        except OSError as exc:
+            reason = (
+                f"the config, pins and seal renamed, but the board folder "
+                f"move failed ({src!r} -> {dst!r}): {exc}. Move the folder "
+                "by hand to finish the repath"
+            )
+            return BoardRefused(_with_warning(reason, warn), kind="folder_move")
+    return BoardApplied(message=_with_warning(f"board {name!r} renamed", warn))
+
+
+def _with_warning(message: str, warning: str | None) -> str:
+    return f"{message}; {warning}" if warning else message
+
+
+def _board_seal_path(root: str, board: str) -> str:
+    return os.path.join(root, ".refdes", f"log-seal-{board}.yaml")
+
+
+def _board_folder_moves(root: str, item_layout: str, plan) -> list[tuple[str, str]]:
+    """The `items/` folder moves a repath implies: the flat layout's
+    `items/<segment>`, and under `item_layout: workspace` the board segment
+    nested in every workspace folder that carries it. A plain `os.rename`
+    (git-mv semantics: the bytes are never touched). Gated on `plan.repath`
+    -- an explicit `path:` change -- so a NAME rename never moves a folder
+    (the contract: a board's folder keeps its spelling until a repath)."""
+    if not plan.repath:
+        return []
+    items = os.path.join(root, "items")
+    moves: list[tuple[str, str]] = []
+    if item_layout == "workspace":
+        try:
+            names = sorted(os.listdir(items))
+        except OSError:
+            return []
+        for ws in names:
+            src = os.path.join(items, ws, plan.old_segment)
+            if os.path.isdir(src):
+                moves.append((src, os.path.join(items, ws, plan.new_segment)))
+    else:
+        src = os.path.join(items, plan.old_segment)
+        if os.path.isdir(src):
+            moves.append((src, os.path.join(items, plan.new_segment)))
+    return moves
+
+
+_BOARD_PIN_LINE_RE = re.compile(r"^(\s*(?:-\s+)?)board:(\s*)(\S+)(\s*(?:#.*)?)$")
+_BOARD_PIN_FLOW_RE = re.compile(r"(^|[\[{,])(\s*)board\s*:")
+_BOARD_PIN_FLOW_PREFIX_RE = re.compile(r"\s*(?:-\s*|defaults:\s*)?")
+
+
+def _board_value_rename(value: str, old: str, new: str) -> str | None:
+    """The quote-seeing value rule of `revise._rename_plain_value`: a quoted
+    spelling names the same board as a bare one. None for "untouched"."""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        return f"{value[0]}{new}{value[0]}" if value[1:-1] == old else None
+    return new if value == old else None
+
+
+def _rename_board_pins(text: str, old: str, new: str) -> str | None:
+    """Rewrite every `board: <old>` pin in one item-file text to `new`,
+    in place (only the value bytes of the `board:` key move; comments and
+    endings on the line survive), following the precedent of
+    `revise._rewrite_type_and_prefix_lines`: a block-style line by the line
+    regex, a single-line flow mapping (`defaults: { type: requirement,
+    board: board-a }`) through the same brace/quote value scanner. A value
+    that merely contains the old name is untouched -- the match is whole
+    value equality, so `board: board-b` never moves for a `board-a` rename.
+
+    Raises ValueError for the one spelling whose meaning is ambiguous: two
+    `board:` keys inside one flow mapping (YAML's last-wins makes rewriting
+    one of them a guess)."""
+    source = textio.SourceText(text)
+    lines = source.lines
+    changed = False
+    for i, line in enumerate(lines):
+        match = _BOARD_PIN_LINE_RE.match(line)
+        if match is not None:
+            renamed = _board_value_rename(match.group(3), old, new)
+            if renamed is not None:
+                indent, sp1, _value, sp2 = match.groups()
+                lines[i] = f"{indent}board:{sp1}{renamed}{sp2}"
+                changed = True
+            continue
+        if "{" not in line:
+            continue
+        brace = line.find("{")
+        if _BOARD_PIN_FLOW_PREFIX_RE.fullmatch(line[:brace]) is None:
+            continue
+        matches = list(_BOARD_PIN_FLOW_RE.finditer(line, brace))
+        if len(matches) > 1:
+            raise ValueError(
+                f"line {i + 1} names 'board:' more than once in one flow "
+                "mapping -- refusing to guess which one to rewrite"
+            )
+        if not matches:
+            continue
+        value_start = matches[0].end()
+        value_end = links._flow_value_end(line, value_start)
+        raw = line[value_start:value_end]
+        renamed = _board_value_rename(raw.strip(), old, new)
+        if renamed is None:
+            continue
+        lead = raw[: len(raw) - len(raw.lstrip())]
+        lines[i] = line[:value_start] + lead + renamed + line[value_end:]
+        changed = True
+    return source.render(lines) if changed else None
+
+
+def _board_pin_plans(
+    root: str, project: Project, plan
+) -> list[tuple[str, str, bytes, bytes]] | BoardRefused:
+    """(rel, abs path, original bytes, replacement bytes) for every item
+    file with a `board:` pin naming the old board -- item-level pins, file
+    `defaults:` pins (flow or block), and Markdown front matter alike.
+    `item.board_hint` is the merged item-over-defaults hint, so the set of
+    files owning a pin is exactly the files of the items carrying it;
+    imported items are `local_items`-excluded and their sources untouched."""
+    rels = sorted(
+        {
+            item.source_file
+            for item in project.local_items
+            if item.board_hint == plan.name
+        }
+    )
+    plans: list[tuple[str, str, bytes, bytes]] = []
+    for rel in rels:
+        path = os.path.join(root, rel.replace("/", os.sep))
+        try:
+            raw = textio.read_text(path)
+        except (OSError, UnicodeDecodeError) as exc:
+            return BoardRefused(
+                f"could not read {rel} to rewrite its board: pins: {exc}; "
+                "nothing was changed"
+            )
+        try:
+            new_text = _rename_board_pins(raw, plan.name, plan.new_name)
+        except ValueError as exc:
+            return BoardRefused(f"{rel}: {exc}; nothing was changed")
+        if new_text is None:
+            continue
+        journal_rel = _journal_relpath(root, os.path.realpath(path))
+        if journal_rel is None:
+            return BoardRefused(
+                f"{rel} resolves outside the project root; the journal "
+                "cannot cover it -- nothing was changed"
+            )
+        plans.append(
+            (
+                journal_rel,
+                os.path.realpath(path),
+                raw.encode("utf-8"),
+                new_text.encode("utf-8"),
+            )
+        )
+    return plans

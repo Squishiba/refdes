@@ -744,7 +744,7 @@ def test_the_live_calc_panel_is_wired_into_the_body():
     assert "export function destroyLiveCalc" in item
     app = js_code("app.js")
     assert "renderItem, destroyLiveCalc } from './item.js'" in app
-    assert app.count("destroyLiveCalc(detailPane)") == 2  # create form, empty selection
+    assert app.count("destroyLiveCalc(detailPane)") == 3  # create form, boards panel, empty selection
     # the controller is built only for an editable form (after the early
     # return), and both return shapes carry the same keys
     assert editor.index("if (!edit.editable)") < editor.index("const liveCalc = createLiveCalc")
