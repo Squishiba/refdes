@@ -1,0 +1,49 @@
+Release 0.9.0 — morning of 2026-12-18
+
+Merged the queue in order, each with conflicts resolved on the branch:
+- #529 boards (UI + api), #530/#531 design docs (prior session), #533
+  log-entry-ids (add/add conflict in docs/design/log-entry-ids.md: took
+  the branch copy, it carries the "phases landed" status), #534
+  key-pinned-link 404 fix (merged clean; its test_threads_render.py
+  additions coexist with the log-ids _writable_render rewiring — 53
+  green), #535 tutorial (index.html css-link conflict: kept
+  boards.css + tour.css + tour-content.css in that order; app.js
+  boards route + tour invite bar auto-merged).
+- #536 fix/tutcontent-csp-prose: the serial suite on main caught what
+  -n 4 had hidden — prose "Line one:" in tutcontent.js matches the CSP
+  lint's comments-stripped on-handler shape. The rephrase had been made
+  in the tour-engine worktree but never committed before the push, so
+  main shipped the unfixed file. Fix branch from main, one line.
+
+Full suite on merged main (parallel): 6614 passed, 2 skipped. Tour
+branch full suite: 6619.
+
+Release: release.py runs the FULL suite serially (~6 min; first run
+timed out my 5-min shell timeout at "Running the test suite", not a
+release.py failure). Second run died silently after "Folding changelog
+fragments" — reproduced in isolation: Abort, "[Unreleased] has two
+`### Added` subheadings". main's Unreleased had grown two Added blocks
+(solver entry + body-box-resize entry, one added before the last
+fold, one after); merged them (chore commit) and re-ran. release.py
+refuses a dirty tree, so the CHANGELOG fix had to be committed first.
+Third run: suite pass, bump 0.8.1 -> 0.9.0, 9 fragments folded and
+deleted, dist built, twine check pass.
+
+Release commit on release/0.9.0, PR #537 squash-merged (main is
+protected; release.py's printed "git tag; git push" direct-push
+instructions don't apply here), v0.9.0 tagged on the squash commit
+d6600d7b, tag pushed.
+
+Uploaded: twine --config-file /home/jorb/Desktop/pypi, PyPI JSON
+confirms 0.9.0 with wheel + sdist. Owner should rotate that token.
+
+Gotchas for next time:
+- commit working-tree fixes before pushing (the #536 round-trip was
+  self-inflicted);
+- serial and parallel suites can disagree — the parallel run passed
+  while tutcontent.js's prose tripped the lint in serial because the
+  fix was uncommitted, not because of parallelism per se;
+- keep exactly one Added/Changed/Fixed block in [Unreleased] between
+  releases or release.py's fold aborts.
+
+Status: done. 0.9.0 published.
