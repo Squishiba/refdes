@@ -463,6 +463,26 @@ def _load_equations(raw: dict[str, Any]) -> dict[str, calc.Equation]:
     return equations
 
 
+def _ancestor_markers(config_path: str) -> list[str]:
+    """Markers of the same name found in directories ABOVE the project root.
+
+    The builder stops its upward walk at the project root, so these are
+    invisible to every load path -- which is exactly why a nested stub reads
+    as "my project is empty". Cheap: one isfile per level, on load.
+    """
+    here = os.path.dirname(os.path.abspath(config_path))
+    found: list[str] = []
+    while True:
+        parent = os.path.dirname(here)
+        if parent == here:
+            break
+        here = parent
+        candidate = os.path.join(here, PROJECT_SETTINGS_NAME)
+        if os.path.isfile(candidate):
+            found.append(candidate)
+    return found
+
+
 def find_config(start: str = ".") -> str:
     """Walk up from `start` looking for the project marker, refdes-project.yaml.
 
@@ -1155,6 +1175,23 @@ def load_project(config_path: str | None = None, start: str = ".") -> Project:
     # enough to stop the build.
     for message in schema_warnings:
         project.warn(message)
+    # A project marker above the chosen root means this project is NESTED in
+    # another one. The common way that happens is not a monorepo: `refdes
+    # init` run inside a project directory writes a blank stub, and every
+    # command from that directory builds the stub and ignores the real
+    # project (owner report, 2026-12-18 -- a whole site rendered from a stub
+    # and the 404 hunt began there). init itself refuses to clobber, so the
+    # stub is always the nested file, never the outer one. A warning, never
+    # a block: deliberate nesting (monorepo) is legitimate.
+    for marker in _ancestor_markers(path):
+        project.warn(
+            f"{PROJECT_SETTINGS_NAME} also exists above this project: {marker} -- "
+            f"this command builds the nested project rooted at {root}, and the "
+            f"marker above is ignored. A `refdes init` run inside a project "
+            f"directory writes exactly this kind of stub: delete it to restore "
+            f"the outer project, or run refdes in the directory of the project "
+            f"you mean."
+        )
     # Finding 34 step 2b: the resolved theme's semantic pairs are contrast-
     # checked in both palettes. A warning, never a block -- see theme.py.
     theme_mod.warn_project_theme(project, project.theme, project.theme_tokens)
