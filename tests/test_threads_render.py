@@ -35,6 +35,8 @@ link_types:
   satisfies: { inverse: satisfied_by, label: Satisfies }
   selects: { inverse: selected_by, label: Selects }
   constrained_by: { inverse: constrains, label: Constrained by }
+  amends: { inverse: amended_by, label: Amends }
+  addresses: { inverse: addressed_by, label: Addresses }
 types:
   log:
     prefix: LOG
@@ -53,6 +55,8 @@ types:
       satisfies: [requirement]
       selects: [component]
       constrained_by: [bound]
+      amends: [log]
+      addresses: [requirement]
   requirement:
     prefix: REQ
     label: Requirement
@@ -200,6 +204,44 @@ def panel(html: str) -> str:
         return ""
     end = html.find('<ol class="timeline thread-timeline">', start)
     return html[start:end if end > 0 else len(html)]
+
+
+def test_the_log_page_links_key_pinned_targets_by_id_not_composite(tmp_path):
+    """Issue #532: a key-pinned target (`LOG-001@<key>`, the form a writable
+    load writes into link text) made the timeline build its href from the
+    raw composite -- `log-001@<key>.html` is a 404 (19 broken links on one
+    project's log.html, preview and static alike). The timeline reads
+    resolved_links like every other graph consumer: address, text and
+    data-ref all carry the target's display id."""
+    def key_for(data):
+        return data + keys_mod.check_char(data)
+
+    head_key = key_for("aaa1234567")
+    req_key = key_for("aaa9876543")
+    project, out = _render(
+        tmp_path,
+        "defaults: { type: log }\n"
+        "items:\n"
+        f"  - id: LOG-001\n    key: {head_key}\n    summary: Head.\n"
+        "  - id: LOG-002\n    summary: Amends the head.\n"
+        f"    amends: [LOG-001@{head_key}]\n    addresses: [REQ-001@{req_key}]\n",
+        refs=(
+            "defaults: { type: requirement }\n"
+            "items:\n"
+            f"  - id: REQ-001\n    key: {req_key}\n    summary: The rail regulation requirement.\n"
+            "  - id: REQ-002\n    summary: The thermal requirement.\n"
+        ),
+    )
+    amender = project.item_by_id("LOG-002")
+    assert "@" in amender.links["amends"][0], "the raw link is a composite"
+    assert amender.resolved_links["amends"] == ["LOG-001"]
+
+    html = _page(out, "log")
+    assert 'href="log-001.html"' in html
+    assert 'href="req-001.html"' in html
+    assert "@" not in "".join(
+        line for line in html.splitlines() if 'class="ref"' in line
+    ), "no composite text reaches address, text, or data-ref"
 
 
 def timeline(html: str) -> str:
