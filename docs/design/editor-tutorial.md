@@ -223,18 +223,16 @@ affordance); the chip is the keyboard entry point.
   (test_serve_static.py:28, 82) picks up the new modules; `ruff check .`
   is not a valid gate (AGENTS.md).
 
-## 9. Open questions
+## 9. Owner decisions (2026-12-18)
 
-1. **Boards steps and #529.** #529 (`feat/boards-ui`) is OPEN; its surface
-   has no stable selectors. Proposal: ship the boards step behind
-   `require: () => !!document.querySelector('.boards-editor')` (inert
-   until merged, else land the step after #529 merges).
-2. **Tour auto-open for brand-new projects.** Detect "empty" as
-   `payload.items.length === 0` (list.js:175) on first visit
-   (`refdes.editor.tour` unset): auto-open step 1, or show the chip
-   prominently and leave first-click to the user? Auto-open risks feeling
-   hijacky on a demo project.
-3. **Language.** English-only, matching `index.html:2`
-   (`<html lang="en">`) and every existing UI string; confirm no
-   translation budget now (if i18n ever lands, HELP_TEXTS values become
-   keyed maps — the §3 shape is the v1 contract).
+1. **Boards steps: auto-skip gate.** The engine's missing-target rule is
+   the gate: a boards step whose selector is absent from the build is
+   skipped, so the same content serves builds with and without the
+   boards panel. No `require` predicate, no landing order dependency.
+2. **No auto-open.** The first-run invite bar is the offer, prominent
+   and dismissible; nothing launches itself on any project, empty
+   included. `refdes.editor.tour` records the dismissal.
+3. **English-only.** Plain string literals, matching `index.html:2`
+   (`<html lang="en">`) and every existing UI string. If i18n ever
+   lands, HELP_TEXTS values become keyed maps; the §3 shape is the v1
+   contract.
