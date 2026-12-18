@@ -42,6 +42,18 @@ function clearState(store) {
   }
 }
 
+// className-string form of classList.toggle: the tour builds plain nodes and
+// the node-test harness implements className, not classList.
+function toggleClass(node, cls, on) {
+  const parts = String(node.className || '').split(/\s+/).filter(Boolean);
+  const at = parts.indexOf(cls);
+  if (on && at < 0) parts.push(cls);
+  if (!on && at >= 0) parts.splice(at, 1);
+  node.className = parts.join(' ');
+}
+
+const ITEM_ROUTE = /^#\/items\/[^/?]/;
+
 export function shouldOfferTour(store) {
   const state = readState(store === undefined ? browserStorage() : store);
   return !(state && state.seen);
@@ -53,8 +65,9 @@ function isListRoute(hash) {
 
 // The one-time invite bar for the top of the page: shown only while the
 // project's tour has not been seen and the items list is on screen.
-export function createTourInvite({ launch, dismiss, storage } = {}) {
+export function createTourInvite({ launch, dismiss, storage, doc } = {}) {
   const store = storage === undefined ? browserStorage() : storage;
+  const d = doc || (typeof document !== 'undefined' ? document : null);
   const bar = el('div', 'tour-invite');
   bar.setAttribute('role', 'status');
   const text = el('span', 'tour-invite-text', 'New to the editor? Take the tour.');
@@ -68,6 +81,10 @@ export function createTourInvite({ launch, dismiss, storage } = {}) {
   const hashOf = () => (typeof location !== 'undefined' && location ? location.hash || '' : '');
   function refresh() {
     bar.hidden = !(shouldOfferTour(store) && isListRoute(hashOf()));
+    // The bar sits in flow under the top bar; the Navis pill is fixed at
+    // top: 52px and lands on the bar's buttons. The body class lets the CSS
+    // push the pill (and panel) below the bar while it is open.
+    if (d && d.body) toggleClass(d.body, 'tour-invite-open', !bar.hidden);
   }
   start.addEventListener('click', () => {
     writeState(store, { seen: true, step: 0 });
@@ -85,6 +102,7 @@ export function createTourInvite({ launch, dismiss, storage } = {}) {
     refresh,
     destroy() {
       if (bar.parentNode && bar.parentNode.removeChild) bar.parentNode.removeChild(bar);
+      if (d && d.body) toggleClass(d.body, 'tour-invite-open', false);
     },
   };
 }
@@ -206,7 +224,16 @@ export function startTour(options = {}) {
   let demoCleanup = null;
   let helpOn = false;
   let destroyed = false;
+  let practiceOff = null;
   const skipped = [];
+
+  function endPractice() {
+    if (practiceOff) {
+      const fn = practiceOff;
+      practiceOff = null;
+      fn();
+    }
+  }
 
   function queryTarget(sel) {
     if (!sel || !d) return null;
@@ -255,9 +282,20 @@ export function startTour(options = {}) {
     popover.style.top = `${top}px`;
   }
 
+  // 'first-item' nav: stay on the open item, or open the first list row.
+  // Steps that spotlight the item pane need an item open; navigating to
+  // '#/items' would hide the pane the step is about.
+  function firstItemNav() {
+    const hash = (loc && loc.hash) || '';
+    if (ITEM_ROUTE.test(hash)) return hash;
+    const row = queryTarget('.item-link');
+    return row && row.href ? row.href : hash;
+  }
+
   function applyNav(step) {
     return new Promise((resolve) => {
-      if (!step.nav || !loc || !w || loc.hash === step.nav) {
+      const nav = step.nav === 'first-item' ? firstItemNav() : step.nav;
+      if (!nav || !loc || !w || loc.hash === nav) {
         raf(resolve);
         return;
       }
@@ -266,7 +304,7 @@ export function startTour(options = {}) {
         raf(resolve);
       };
       w.addEventListener('hashchange', hashDone);
-      loc.hash = step.nav;
+      loc.hash = nav;
     });
   }
 
@@ -274,6 +312,7 @@ export function startTour(options = {}) {
     if (destroyed) return false;
     const step = stepList[i];
     if (!step) return false;
+    endPractice();
     await applyNav(step);
     if (destroyed) return false;
     const target = queryTarget(step.sel);
@@ -297,6 +336,26 @@ export function startTour(options = {}) {
     finishBtn.hidden = true;
     place();
     writeState(store, { seen: true, step: i });
+    // Practice steps: "do it yourself". The blocker stops eating clicks so
+    // the real UI answers; a hashchange whose goal passes advances the tour.
+    toggleClass(blocker, 'practice', !!step.practice);
+    if (step.practice && typeof step.done === 'function' && w) {
+      const tick = () => {
+        let ok = false;
+        try {
+          ok = !!step.done();
+        } catch (_) {
+          ok = false;
+        }
+        if (ok) {
+          endPractice();
+          go(1);
+        }
+      };
+      w.addEventListener('hashchange', tick);
+      practiceOff = () => w.removeEventListener('hashchange', tick);
+      tick();
+    }
     return true;
   }
 
@@ -389,6 +448,7 @@ export function startTour(options = {}) {
     if (destroyed) return;
     destroyed = true;
     clearDemo();
+    endPractice();
     if (w && w.removeEventListener) {
       w.removeEventListener('keydown', onKeydown);
       w.removeEventListener('resize', reposition);

@@ -18,6 +18,23 @@
   background: transparent;
 }
 
+/* Practice steps ("do it yourself"): the blocker stops eating clicks so the
+   real UI answers them; the tour advances when the step's goal is met. */
+.tour-blocker.practice {
+  pointer-events: none;
+}
+
+/* While the first-run invite bar is open it covers the top of the page and
+   the fixed Navis pill (top: 52px, style.css) lands on its buttons; push the
+   pill and panel below the bar (the bar is one ~32px line under the 42px top
+   bar, so 52+34 and 86+34). */
+body.tour-invite-open .navis-toggle {
+  top: 86px;
+}
+body.tour-invite-open .navis-panel {
+  top: 120px;
+}
+
 .tour-spotlight {
   position: fixed;
   z-index: 41;

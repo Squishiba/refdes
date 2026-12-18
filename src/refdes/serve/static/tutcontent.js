@@ -379,13 +379,15 @@ export const TOUR_STEPS = [
     id: 'open-an-item',
     sel: '#list',
     nav: '#/items',
+    practice: true,
+    done: () => /^#\/items\/[^/?]/.test((typeof location !== 'undefined' && location && location.hash) || ''),
     title: 'Open an item',
     text: 'Click any row in the list. The item opens in the big pane to the right, with its header, fields, and body ready to read. Follow this step by clicking any item you like.',
   },
   {
     id: 'field-grid',
     sel: '.field-grid',
-    nav: '#/items',
+    nav: 'first-item',
     title: 'Fields, inherited and yours',
     text: 'Editable fields sit in the grid; values inherited from the file are folded into the quiet line below it. Press override on that line and the inherited values turn into inputs on this item. Your edit replaces the inheritance, visibly.',
     demo: demoInheritedArrow,
@@ -393,7 +395,7 @@ export const TOUR_STEPS = [
   {
     id: 'format-bar',
     sel: '.format-bar',
-    nav: '#/items',
+    nav: 'first-item',
     title: 'Write the body',
     text: 'The bar above the textarea writes markdown for you: emphasis, lists, fences — and refdes markers like [[ID]] references and calc fences. Watch it type a tiny law of Ohm; it is the same draft your keystrokes go into.',
     demo: demoTypewriter,
@@ -401,7 +403,7 @@ export const TOUR_STEPS = [
   {
     id: 'live-calc',
     sel: '.live-calc',
-    nav: '#/items',
+    nav: 'first-item',
     title: 'The calc column answers as you type',
     text: 'Every ```calc fence line is computed on the server and answered beside you, level with the line it names. A green row is a result with units; a red row is the server’s exact error. The line here is fictional; yours are real.',
     demo: demoCalcRows,
@@ -409,7 +411,7 @@ export const TOUR_STEPS = [
   {
     id: 'save-bar',
     sel: '.savebar',
-    nav: '#/items',
+    nav: 'first-item',
     title: 'Nothing is saved until you say so',
     text: 'Type anything in a field and this bar slides up, listing every unsaved part. Save posts the draft on the revision you opened on; Discard throws it away. If the file moved on disk, you get a conflict screen, never an overwrite.',
     demo: demoSaveBar,
@@ -417,7 +419,7 @@ export const TOUR_STEPS = [
   {
     id: 'side-panel',
     sel: '.sidepanel-tabs',
-    nav: '#/items',
+    nav: 'first-item',
     title: 'The docked side panel',
     text: 'Links, Checks, Coverage and Preview ride in tabs docked to the item pane, so the answers you check while editing are one click away, not one scroll away. The watchful cursor is heading for Preview: the item’s own rendered page, in place.',
     demo: demoTabCursor,
