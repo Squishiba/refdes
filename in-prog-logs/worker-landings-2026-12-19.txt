@@ -53,8 +53,10 @@ PR's run), 32 red at pytest (9 on 12-15, 5 on 12-16, 2 on 12-17, 6 on
 12-18, 10 on 12-19), 25 red at the Ruff (E9,F) step (1 on 12-16, 24 on
 12-18), 9 cancelled. The pytest cohort regressed in stages: the
 review-panel em-dash test alone from 12-15, the boards pair joining
-when #529 landed, plus two runs (12-18) with an unrelated flake
-(test_serve_static tutcontent.js, test_vscode_docs_focus); the 12-19
+when #529 landed, plus three runs (12-18) with an unrelated flake
+(two on test_serve_static tutcontent.js, one on
+test_vscode_docs_focus — that test appears in no other window run);
+the 12-19
 runs after #540 fixed the ruff gate are the exactly-three cohort. The
 pass here was a PR-branch run; main went green once it landed, run
 50537395660 at 5m44s.
