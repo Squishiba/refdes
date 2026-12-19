@@ -75,3 +75,19 @@ split.added.md — reversible file splitting, landed by #538 at 14:57Z on
 2026-12-18, 16 minutes after the v0.9.0 tag (09:41:27-05:00 = 14:41Z),
 so it is not in CHANGELOG.md.
 Sonnet's two worktrees left in place (its workers' property).
+
+## Postscript: the #560 bulk-import incident (reverted in #561)
+
+My round-7 commit used `git add -- in-prog-logs/` on this
+multi-session checkout and swept 205 untracked files from other
+sessions into the PR (agentcoder-* plugin logs; the current-main-*
+verification-sweep archives; +12,461 lines) under a "doc-only" body.
+Four of seven review chunks filed it; none found credentials. Reverted
+wholesale in #561, ticket files restored; the swept files are
+preserved for their owners at .scratch/bulk-import-backup-2026-12-19/.
+The sweep archives' own content findings (verdicts stale at merge
+base, txt/TSV count drift in current-main-next-doc-004..027) are
+recorded in the review transcripts and belong to those files' owners.
+Lesson: on a shared tree, stage by exact path — AGENTS.md already
+says this ("Stage files explicitly by path, never git add -A"), the
+directory form is the same failure mode and I walked into it.
