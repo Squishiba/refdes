@@ -1,0 +1,51 @@
+# Worker landings: 404 key-blame + windows test fixes — 2026-12-19
+
+Coordinated landing of two sonnet-orchestrator workers' outputs, per the
+handoff agreement (workers never commit/push; 74e488ee lands their diffs).
+
+## #550 (39412355) — 404 blames the key, not a live item
+
+Worker 74cfdd35, worktree fix-preview-404-target-missing (base 2e0c2679).
+Refines #547's merged copy: `_preview_404` probes the bare page first;
+the target-missing sentence appears only when no bare page exists, and
+blames the key (part after `@`), matching build.py `_unknown_key_message`
+(the label's display half may be stale). `--` -> `&mdash;`.
+
+Landed as-is. The worker's `preview-404-target-missing.fixed.md` fragment
+was folded into the pending `descriptive-preview-404.added.md` (the whole
+404 feature is unreleased, so a fixed-fragment against it is changelog
+noise); added fragment rewritten to describe the final behavior.
+
+Verification: 3 new pins red-first, 7/7 in file, full suite 6699 passed
+2 skipped, ruff E9,F clean. CI ubuntu/py3.13 green (windows red on #550
+was expected — base predates the test fixes).
+
+## #551 (9e40fdf7) — the 3 windows-only test failures, fixed
+
+Worker bd9e032, worktree fix-windows-test-failures, staged diff applied
+with --3way (clean). Test-only; product code proven byte-safe by its
+probe (scaffold/edit use newline="" end to end).
+
+Root causes (findings: .scratch/windows-failures-findings.md in that
+worktree, 21 KB):
+1. test_remove_force_keeps_the_history — project_root fixture wrote item/
+   seal files in text mode -> CRLF on disk vs LF byte-identity asserts.
+   Fix: write with newline="".
+2. test_rename_keeps_config_bytes_outside_the_boards_span — conftest
+   write_project_config text-mode (CRLF) vs config_text() Path.read_text
+   CRLF-folding. Fix: newline="" on both sides; NOT Path.read_text(newline=)
+   (3.13-only, banned by cross-platform lint).
+3. review-panel test — node harness subprocess.run(text=True) without
+   encoding= -> cp1252 mangles review.js's em dash. Fix: encoding="utf-8"
+   plus a static guard test for future text=True calls in that file.
+
+Verification: focused 34, full suite 6704 passed 2 skipped locally, ruff
+clean — and **windows-latest passed (5m24s) on the PR: the first green
+windows CI run in the repo** (red on every PR since the suite ran there).
+
+## State after
+
+main = 9e40fdf7. Pending changelog fragments for 0.9.1:
+tour-practice-clicks.fixed, nested-project-markers.added,
+descriptive-preview-404.added (rewritten to final behavior).
+Sonnet's two worktrees left in place (its workers' property).
