@@ -14,9 +14,7 @@ inside the `boards:` span (plus the pins/seal/folder the operation named).
 
 from __future__ import annotations
 
-import hashlib
 import json
-import os
 
 import pytest
 from conftest import write_project_config
@@ -280,7 +278,7 @@ def test_rename_rewrites_pins_and_seal_and_keeps_the_folder(served):
     outside, span = boards_span(config_text(root))
     assert "  board-b:" not in span and "  board-c:" in span
     assert '    path: brd-b' in span, "the path: alias must survive the rename"
-    assert "board-b" not in boards_span(before_span := config_text(root))[1]
+    assert "board-b" not in boards_span(config_text(root))[1]
 
 
 def test_rename_flow_defaults_pin(served):
