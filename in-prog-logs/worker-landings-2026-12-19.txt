@@ -40,18 +40,24 @@ worktree, 21 KB):
    encoding= -> cp1252 mangles review.js's em dash. Fix: encoding="utf-8"
    plus a static guard test for future text=True calls in that file.
 
-Verification: focused 34, full suite 6704 passed 2 skipped locally, ruff
-E9,F (src, tests — CI's scope) clean — and **windows-latest passed
-(5m24s) on the PR: the first green windows run since 2026-12-14** — no
-green windows run anywhere in between: every window run that reached
-pytest (all on 12-19, after #540 unblocked the step) was red on exactly
-the three tests; the 12-18 runs died a step earlier, at the Ruff (E9,F)
-gate, and a handful were cancelled. The pass here was a PR-branch run,
-main went green once it landed, run 50537395660 at 5m44s. Windows CI
-had green runs earlier (47805344296 on main 12-07, 49224952664 on main
-12-14; in-prog-logs/windows-ci-flakes.txt:141 records
-an older green PR run, #167); the three tests regressed main after 12-14
-and every run that reached pytest was red on them until this fix.
+Verification: focused 34, full suite 6704 passed 2 skipped locally,
+ruff E9,F (src, tests — CI's scope) clean — and **windows-latest
+passed (5m24s) on the PR: the first green windows run since
+2026-12-14** (main's previous green: 49224952664, 12-14T06:10Z;
+47805344296 on main 12-07 was green too, and
+in-prog-logs/windows-ci-flakes.txt:141 records an older green PR run,
+#167). My own enumeration of the window 12-14T06:11Z..12-19T20:35Z
+(Tests workflow, windows-latest job, 67 runs; the per-run record is
+checked in as in-prog-logs/ci-window-2026-12-19.tsv): 1 green (this
+PR's run), 32 red at pytest (9 on 12-15, 5 on 12-16, 2 on 12-17, 6 on
+12-18, 10 on 12-19), 25 red at the Ruff (E9,F) step (1 on 12-16, 24 on
+12-18), 9 cancelled. The pytest cohort regressed in stages: the
+review-panel em-dash test alone from 12-15, the boards pair joining
+when #529 landed, plus two runs (12-18) with an unrelated flake
+(test_serve_static tutcontent.js, test_vscode_docs_focus); the 12-19
+runs after #540 fixed the ruff gate are the exactly-three cohort. The
+pass here was a PR-branch run; main went green once it landed, run
+50537395660 at 5m44s.
 
 ## State after
 
