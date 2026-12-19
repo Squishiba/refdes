@@ -54,13 +54,23 @@ before fixing -- the reviewers were right)
 - #547: 404 copy names BOTH causes (old site -> rebuild; target item
   missing -> rebuild will not help), `.html` gate (logo@2x.png gets the
   plain page), precise page-naming wording (key-named pages exist for
-  id-less items). 5 tests, +2 (target-missing pin, asset gate).
+  id-less items). 5 tests, +1 net (target-missing pin, asset gate; one test renamed).
 
 ## Suite
 
 6696/2 on #545 and #546, 6697/2 on #547, 6697/2 on the merged tip
-(3c880ac2). All CI gates green except the known windows-latest ~6-min
-timeout (full-suite legs pass; windows red never gated 540-547).
+(3c880ac2) on Linux. The ubuntu legs pass. windows-latest is RED, and it is
+not a timeout: its pytest step runs to completion (~4-5 min) and 3 tests
+fail there, the same 3 on every PR since #529 landed (the E9,F ruff step used
+to stop the job before pytest, which hid them until #540):
+- tests/test_serve_boards.py::test_remove_force_keeps_the_history and
+  ::test_rename_keeps_config_bytes_outside_the_boards_span: the code under
+  test writes the config with different line endings on Windows (CRLF vs LF),
+  so board edits do not keep the file's bytes there. Probably a real bug.
+- tests/test_editor_review_ui.py::test_the_review_panel_copies_validates_and_
+  imports_without_losing_the_users_text: a text mismatch on Windows only.
+540-547 merged with windows red, so it gated nothing. A fix is a separate
+task (see in-prog-logs/windows-test-failures.md once it lands).
 
 ## Notes for the next session
 
