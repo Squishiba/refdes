@@ -43,21 +43,23 @@ worktree, 21 KB):
 Verification: focused 34, full suite 6704 passed 2 skipped locally, ruff
 E9,F (src, tests — CI's scope) clean — and **windows-latest passed
 (5m24s) on the PR: the first green windows run since 2026-12-14** — no
-green windows run anywhere in between (all main and PR runs in the window
-were red on exactly the three tests; the pass here was a PR-branch run,
-main went green once it landed, run 50537395660 at 5m44s). Windows CI
+green windows run anywhere in between: every window run that reached
+pytest (all on 12-19, after #540 unblocked the step) was red on exactly
+the three tests; the 12-18 runs died a step earlier, at the Ruff (E9,F)
+gate, and a handful were cancelled. The pass here was a PR-branch run,
+main went green once it landed, run 50537395660 at 5m44s. Windows CI
 had green runs earlier (47805344296 on main 12-07, 49224952664 on main
 12-14; in-prog-logs/windows-ci-flakes.txt:141 records
 an older green PR run, #167); the three tests regressed main after 12-14
-and red every run until this fix.
+and every run that reached pytest was red on them until this fix.
 
 ## State after
 
 main = 9e40fdf7. Pending changelog fragments for 0.9.1 (all four in
 changelog.d/, per its README a release ships whatever this directory
-holds): tour-practice-clicks.fixed, nested-project-markers.added,
-descriptive-preview-404.added (rewritten to final behavior), and
-split.added — reversible file splitting, landed by #538 at 14:57Z on
+holds): tour-practice-clicks.fixed.md, nested-project-markers.added.md,
+descriptive-preview-404.added.md (rewritten to final behavior), and
+split.added.md — reversible file splitting, landed by #538 at 14:57Z on
 2026-12-18, 16 minutes after the v0.9.0 tag (09:41:27-05:00 = 14:41Z),
 so it is not in CHANGELOG.md.
 Sonnet's two worktrees left in place (its workers' property).
