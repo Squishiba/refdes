@@ -1,0 +1,76 @@
+# Post-review fixes after 0.9.0 (2026-12-19)
+
+Context: the owner reported the review server went down and asked whether
+the timed-out reviewer agents needed to complete. Investigation showed the
+two dead reviewers were the second (cross-model) reviewer on #542 and #543;
+each of those PRs already had ONE completed review from its sibling, and so
+did #541. All three completed verdicts were CHANGES REQUESTED with
+real, verified findings, so the dead agents did not need re-running --
+the findings did need acting on. #544 (logs-only) needed no review at all.
+
+## What each completed review found (all verified by direct code reading
+before fixing -- the reviewers were right)
+
+- #541 (tour, qwen reviewer): two HIGH findings --
+  1. `.tour-blocker.practice { pointer-events: none }` was inert: the
+     `.tour-overlay` parent is `position:fixed; inset:0; z-index:40` with
+     default pointer-events:auto, so the OVERLAY was the full-viewport hit
+     target. Practice clicks never reached the app.
+  2. `firstItemNav` returned `row.href` -- the anchor IDL getter resolves
+     the relative href to an absolute URL, and assigning it to
+     `location.hash` writes `#http://host/#/items/...`: the router falls
+     back to the list (the exact symptom first-item was meant to fix) and
+     the next first-item step hangs the tour on a hashchange that never
+     fires.
+- #542 (markers, mimo reviewer): the items/-marker change downgraded a
+  pre-existing BLOCKING parse error to a warning, and the fragment's claim
+  ("the builder ignores it") was false. A tree whose items silently stop
+  shipping now checks clean -- worse than the cryptic error it replaced.
+- #543 (404, mimo reviewer): the composite-link copy asserted 0.9.0+
+  sites "never write links like this" -- false: build.py keeps an
+  unresolvable link target raw (display_against stays composite when the
+  target item is None) and cli renders before reporting, so a CURRENT
+  build writes exactly such an href and "rebuild it" fixes nothing. Also
+  the `@` branch fired for any missing file: `logo@2x.png` got the
+  surrogate-key lecture and an invented `Open logo.png` link.
+
+## Fixes (all merged to main)
+
+- #540 (pre-existing open PR, verified identical to my local ruff fix,
+  merged -- dropped my duplicate branch): restores the CI E9,F gate (3
+  pre-existing findings in tests/test_serve_boards.py from #529). Every
+  PR's Tests leg was red on py3.11 legs before this.
+- #545: practice class moved to the overlay, popover/help-card get
+  `pointer-events: auto`; `firstItemNav` reads the href ATTRIBUTE; nav
+  gets a 1200 ms timeout so an unchanged-fragment nav can never hang the
+  tour. Test stubs re-pinned to the real anchor shape (relative href
+  attribute + absolute IDL `.href` decoy) so a regression to `.href`
+  fails the suite; CSS pin forbids the inert blocker rule. Comment nit
+  (invite-bar arithmetic) corrected.
+- #546: the items/-marker is a blocking ERROR again (message names the
+  cause), ancestor stays a warning; test and fragment split severity
+  honestly. Verified end-to-end: `refdes check` on a project with
+  items/refdes-project.yaml exits 1 with the named error.
+- #547: 404 copy names BOTH causes (old site -> rebuild; target item
+  missing -> rebuild will not help), `.html` gate (logo@2x.png gets the
+  plain page), precise page-naming wording (key-named pages exist for
+  id-less items). 5 tests, +2 (target-missing pin, asset gate).
+
+## Suite
+
+6696/2 on #545 and #546, 6697/2 on #547, 6697/2 on the merged tip
+(3c880ac2). All CI gates green except the known windows-latest ~6-min
+timeout (full-suite legs pass; windows red never gated 540-547).
+
+## Notes for the next session
+
+- The three original fragments (tour-practice-clicks.fixed.md,
+  nested-project-markers.added.md, descriptive-preview-404.added.md)
+  remain pending for the next release, now with corrected wording.
+- The review agents run as `pr-review:reviewer`-labeled Paseo agents
+  (two per PR, cross-model); verdicts live in their transcripts, not in
+  GitHub reviews. `paseo_get_agent_activity` with limit=2-4 shows the
+  final report.
+- #541 reviewer's LOW/MEDIUM findings partly addressed (stub-faithful
+  href pin, nav timeout); the item-route regex duplication
+  (tour.js:55 vs tutcontent.js:383) was left (cyclic-import risk, nit).
