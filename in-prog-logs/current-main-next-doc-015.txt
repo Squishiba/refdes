@@ -1,0 +1,56 @@
+Task: verify the 8 DOC-DRIFT findings (201-208) from
+.scratch/reviews/current-main-checks/next-qwen-doc-015.jsonl against main at
+8ff0cc8c74b6c4839108327e03a4c3d9d0048903. Artifact:
+in-prog-logs/current-main-next-doc-015.tsv (header + 8 rows, manifest order).
+
+Status: FINISHED. No commits, no PR actions, no tracked-file edits other than
+the two in-prog-logs artifacts. Shared main checkout untouched (read-only).
+
+Verdicts: 201 PRESENT, 202 PRESENT, 203 HISTORICAL_ONLY, 204 PRESENT,
+205 PRESENT, 206 PRESENT, 207 PRESENT, 208 PRESENT.
+
+Method notes
+- HEAD gate: git rev-parse HEAD == target in this worktree; AGENTS.md read
+  (schema claims via `refdes schema` JSON, CLI claims by running the real
+  command).
+- Blob-identity anchors (git rev-parse <merge>:<path> vs HEAD:<path>) settled
+  most files instantly: threads.md, candidate-parts.md, edit.py, api.py,
+  perf log, living-notes-plan.md, history.py, test_history_edited.py,
+  sources.py, math.md are all byte-identical to their PR merge. Only
+  build.py changed since its merge, and only in image-path code (#171), not
+  at the cited report site (blame d10ff695 on :1570-1573).
+- CLI/library probes ran through .scratch/next-doc-015/runner.py, which
+  inserts the worktree's src and asserts refdes.__file__ resolves there --
+  the shared venv's refdes is an editable install of main's src
+  (/home/jorb/work/refdes/src), so bare `refdes` would have tested the wrong
+  tree. `runner.py schema` exit 0 used for the schema claim.
+- Probe projects: run205-a (hand-written both-fields event), run206-a
+  (checks: unknown-key project), run208-a (Sheet1-owned name -> Sheet2 cell).
+  openpyxl 3.1.5 copied from the shared reviews scratch into
+  .scratch/next-doc-015/pylibs (the shared venv has no openpyxl; the xlsx
+  reader is an optional extra).
+
+Difficulties / corrections found while verifying
+- 202: the report's "POST ... 404s with `no item matches 'REQ-900'`" does not
+  reproduce at HEAD: the write route answers 422/refused "no item 'REQ-900'
+  in this project" (edit.py:343-345); the 404/"no item matches" wording
+  belongs to the read view (api.py:251). The finding's core (docstring claims
+  three spellings == read API, read API accepts four) still holds and the
+  GET/POST split reproduces, so PRESENT stands, with the correction recorded.
+- 207: composite finding. The "stray double blank line" half does not
+  reproduce -- git show ... | cat -A proves the merge hunk left the existing
+  two blank context lines intact, HEAD has no >=3-blank run anywhere in the
+  file (same pre-merge), and ruff E303/E306 are inert preview rules here. The
+  banner-deletion half reproduces exactly. Status stays PRESENT on the
+  surviving half per claim-by-claim re-measurement.
+- 206: first probe attempt failed on a relative-path bug in my own fixture
+  (project_write_lock resolved a doubled path) -- not a refdes result; fixed
+  with abspath and re-ran.
+- 203: the deleted symbol survives in 8 prose places; six are dev logs, one a
+  changelog fragment describing the deletion, one a test docstring naming the
+  removal. The behavior the log asserts (load_tree reads the seals) is still
+  true, so the finding is a historical stale name, not a live wrong claim --
+  HISTORICAL_ONLY.
+- source_line values (590-597) were confirmed to index the grouped inventory,
+  not the per-PR reports; all 8 findings were re-found by content in their
+  named reports.

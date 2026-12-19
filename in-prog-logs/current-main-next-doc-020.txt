@@ -1,0 +1,54 @@
+current-main-next-doc-020 — verification of 8 DOC-SCOPE findings at 8ff0cc8c74b6c4839108327e03a4c3d9d0048903
+(HEAD confirmed == task commit; tree clean at start; only .scratch/ and the two in-prog-logs files touched)
+
+Counts: PRESENT 5 · FIXED 1 · HISTORICAL_ONLY 3 · NOT_APPLICABLE 0 · UNCERTAIN 0
+
+- DOC-SCOPE-011 HISTORICAL_ONLY — false claim survives only in the changelog fragment
+  changelog.d/docs-update.added.md:8 (unchanged since PR 74); the underlying inference code
+  (lifecycle.py:396,427; keys.py:381-393) still makes the claim false. Judgment note: this is
+  *pending* changelog material, not yet folded into CHANGELOG.md [Unreleased], so it is
+  arguably still actionable — classified HISTORICAL_ONLY because changelog is a listed
+  historical-material type and no live docs/src text makes the claim.
+- DOC-SCOPE-012 HISTORICAL_ONLY — false premise survives only in the committed work log
+  in-prog-logs/docs-accuracy-nits.md; the merged doc text (docs/checks.md, component) is
+  accurate; option still exists under the design-debate preset (live schema probe confirms).
+- DOC-SCOPE-013 PRESENT (REPRODUCED) — premise still at docs/design/form-ingestion.md:72-74;
+  plain no-flag `refdes check` on a scratch hardware@3 project rewrote items/reqs.yaml
+  (inserted key: b9s24nber9j, "minted 1 key(s) while loading"); exactly two --confirm sites
+  remain (cli.py:2488, cli.py:2539).
+- DOC-SCOPE-014 PRESENT — docs/design/form-ingestion.md:112-114 still lists a `refdes` field
+  type; no such type in _FIELD_TYPE_MAP, NON_SCALAR_FIELD_TYPES, or the standards; the
+  work-log contradiction (form-ingestion-design.md:54-55) also persists.
+- DOC-SCOPE-015 HISTORICAL_ONLY — F1's misrepresenting sentence survives only in the committed
+  work log user-sim-release-gate-run4.md:266; both cited docs still name their exceptions
+  in-page (fragment :4 vs ~:41; cli-reference.md claim now at :51, exceptions at :65/:114).
+- DOC-SCOPE-016 FIXED — the B2 partial-read-only hole is closed at HEAD: _refresh_display_halves
+  now refuses via _refuse_item_write and rolls back (revise.py:1266-1289), fix documented in
+  changelog.d/revise-readonly-reference-file.fixed.md; the targeted test citing run-5 finding
+  B2 (tests/test_readonly_explicit_writes.py) passes. The quoted comment survives at
+  revise.py:1507-1511; the report text remains only as historical material.
+- DOC-SCOPE-017 PRESENT (REPRODUCED) — all seven grouping-capability claims still in
+  docs/design/ at HEAD (candidate-parts.md instance now wraps across :405-406; living-notes.md
+  additionally at :577); design-debate.yaml (v1/v2/v3) has zero group/part_of matches; live
+  `refdes schema` with the preset enabled shows no grouping property on debate/option/claim/
+  position — the output's part_of comes from the base group type (base.yaml:139).
+- DOC-SCOPE-018 PRESENT (REPRODUCED) — note wording verbatim in src/refdes/cli.py:207-210,
+  docs/design-log.md:225-227, changelog.d/sealing-optin-overlay-note.added.md:6,14;
+  full repro (build → history capture → edit → check) printed the note alongside BOTH the
+  append-only ERROR and the edited-after-captured WARNING, exactly as the finding says.
+
+Difficulties:
+- Line numbers in the old reports drift against HEAD (e.g. cli-reference.md 41→51, 96→114;
+  model.py:148→155; api.py:590→613; lifecycle/keys hash-format logic moved); every row cites
+  current lines.
+- DOC-SCOPE-017's phrase search needs care: the candidate-parts.md occurrence wraps across a
+  line break, and a naive grep for "grouping capability" misses it; the live schema output
+  contains "group"/"part_of" strings, but they belong to the base standard's `group` type,
+  not the preset.
+- The 013 repro project hit unrelated v3 errors (text→body rename, missing id) so check exited 1;
+  the claim under test was the tree rewrite, which happened regardless.
+- Scratch projects under .scratch/probes/: probe-plain (013), probe-debate (012/017 schema),
+  probe-seal (018); refdes-project.yaml `id:` must be a settings mapping, not a name (first
+  schema attempt errored until it was dropped).
+- Judgment calls: 011 (pending changelog fragment → HISTORICAL_ONLY, see note above) and
+  016 (meta-critique of a historical report whose code premise changed → FIXED).

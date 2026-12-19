@@ -1,0 +1,21 @@
+Resweep wave6 TEST-PORT-A — TEST-PORT-003/004/005/006 at pin 8b6a52e63b93e02f93e56242a75eca2b8cc94271
+Date: 2026-10-12. Checkout: /home/jorb/.paseo/worktrees/16msma8v/resweep-test-port-a-20261012 (branch resweep-test-port-a-20261012).
+
+STATUS: FINISHED — all four rows determined, no rows blocked.
+
+Counts: PRESENT 4 / FIXED 0 / HISTORICAL_ONLY 0 / NOT_APPLICABLE 0 / UNCERTAIN 0.
+Evidence levels: CODE_READ 2 (003, 004), REPRODUCED 2 (005, 006).
+
+Method
+- Verified pwd, `git rev-parse HEAD` == pin, clean tracked tree before anything else; re-read AGENTS.md.
+- Manifest read from /home/jorb/work/refdes/.scratch/reviews/current-main-resweep-2026-10-12/wave6-test-port-a.jsonl (read-only), 4 findings.
+- 003: read tests/test_citations.py skip sites and .github/workflows/tests.yml at the pin; confirmed the `-rs` silence claim by running `PYTHONPATH=src python3 -m pytest tests/test_citations.py -q -k "symlink_escape or case_mismatch"` (skip reason hidden) vs same with `-rs` (reason shown). Windows-side behavior is code-read (cannot run Windows here) — status stays CODE_READ as in the prior sweep.
+- 004: read tests.yml matrix + test313 job and pyproject.toml; `grep -rn "3\.12" .github/workflows/` shows 3.12 only in a comment. Code-read only (CI-version claims are not locally runnable).
+- 005/006: read cli.py cmd_serve (:452-499), serve/server.py EditorApp ctor/stop/sigterm_stops_cleanly, tests/test_serve_cli.py, docs/cli-reference.md token-file row. Ran probe .scratch/resweep-test-port-a/probe_sigint_window.py (20 runs, SIGINT the instant the complete token file appears): clean=18, left_behind=2, traceback=2, returncodes {0:18,-2:2}; second 15-run loop captured the traceback (KeyboardInterrupt in the cli.py:470 print via launch_url at server.py:489, file left, rc -2). Ran the named flake-prone test 4x locally: passed every time (~0.7 s); the SIGTERM twin also ran clean in the same invocations.
+- PYTHONPATH always set to the checkout's src first; `refdes.__file__` asserted to /home/jorb/.paseo/worktrees/16msma8v/resweep-test-port-a-20261012/src/refdes/__init__.py in both the probe and the traceback-capture run (interpreter: venv python3.13, /home/jorb/work/venv-refdes/bin/python3). All probes and temp project dirs live in .scratch/resweep-test-port-a/ and are left there. No commits, no source edits, no stash.
+
+Difficulties / nuances found
+- Line numbers in the manifest evidence had drifted ~25-60 lines in test_citations.py, cli.py, server.py and test_serve_cli.py; all findings were re-matched by content, not by line number.
+- The serve stop path was reworked since the original finding: an `except BaseException` in the EditorApp ctor (server.py:479-482) now cleans the token file for signals landing mid-construction, and a SIGTERM handler (sigterm_stops_cleanly, cli.py:492) covers the scripted stop. Neither closes the window from cli.py:470 to the `try:` at :493 — the leak still reproduces there (2/20 on this machine, so PRESENT, not FIXED), and it now applies to SIGTERM in that window too.
+- The 006 test gained a `finally:` that kills the child (no orphaned serve per failure) and _wait_for_file aborts on a dead child; the race shape (signal at file-appearance, wait timeout=60, returncode==0 assert) and the Windows skipif are unchanged, and the SIGTERM twin repeats the shape.
+- The 003 workflow evidence moved (pytest step now at :52) and a third no-`-rs` leg (test313, :87) exists; both 003/004 are narrower or drifted, not closed.

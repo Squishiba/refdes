@@ -1,0 +1,80 @@
+# current-main resweep — YAML/parser diagnostics
+
+Date: 2026-10-12
+Pinned HEAD: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (verified with
+`git rev-parse HEAD`; pwd confirmed as the assigned worktree
+/home/jorb/.paseo/worktrees/16msma8v/resweep-yaml-diagnostics-20261012
+before any file access).
+Companion table: in-prog-logs/current-main-resweep-yaml-diagnostics.tsv
+
+## Counts
+
+- 5 rows swept, in assignment order: DIAG-WORD-001, DIAG-WORD-005,
+  DIAG-WORD-006, YAML-EDGE-001, YAML-EDGE-002.
+- Verdicts: 5 PRESENT, 0 FIXED, 0 HISTORICAL_ONLY, 0 NOT_APPLICABLE,
+  0 UNCERTAIN. Every baseline PRESENT/REPRODUCED lead held at this pin.
+- Evidence levels: 4 REPRODUCED (live CLI probes), 1 CODE_READ
+  (YAML-EDGE-002 — test-coverage gap, confirmed by reading code/tests
+  plus a direct call of the predicate the tests never exercise).
+
+## Method
+
+- Read AGENTS.md in this worktree first.
+- Forced this worktree's src first: `export PYTHONPATH=$PWD/src`; the
+  `refdes` binary on PATH is
+  /home/jorb/work/venv-refdes/bin/refdes, whose python imports the main
+  checkout by default (/home/jorb/work/refdes/src) — with the worktree
+  PYTHONPATH set, `refdes.parse.__file__` resolves to
+  .../resweep-yaml-diagnostics-20261012/src/refdes/parse.py, which is
+  what every probe printed/used. Tracebacks in the YAML-EDGE-001 probe
+  name worktree paths, confirming this independently.
+- No full test suite run — targeted probes only. All probes in
+  .scratch/resweep-yaml-20261012/ (retained, not deleted). No product
+  source modified; no commits, pushes, or PR actions.
+- Probe projects built by hand: refdes-project.yaml with a
+  `standard: {base: hardware, version: 3}` block (a probe with no types
+  and no standard: is a configuration error at this pin — first
+  `refdes check` attempt confirmed before adding it).
+  - p1: a_dup_inline.yaml (inline-flow defaults + top-level `items:`
+    repeat), b_dup_direct.yaml (direct block-defaults repeat, control
+    for the clause), e_dup_nested2.yaml (repeat nested one level inside
+    block defaults) — DIAG-WORD-001/005 via real `refdes check`.
+  - p2: 4 invalid-YAML files + 1 pending id-less item — DIAG-WORD-006
+    via real `refdes id` (8 duplicated ERROR lines, then allocation).
+  - p3: refdes-schema.yaml with 11-digit type key
+    `12345678901:` — YAML-EDGE-001 via real `refdes check` (uncaught
+    TypeError traceback) plus an in-process
+    yaml_safe_load_checked-vs-yaml_safe_load key-type contrast.
+  - p4: control isolating DIAG-WORD-001 — top-level `items:` repeat
+    with a block defaults: (no misattribution) vs p1's inline-flow
+    defaults: (misattribution), pinning the cause to the
+    mapping_line == defaults_line collision in
+    parse.py _duplicate_entry_id (:477).
+- YAML-EDGE-002: read history.py:903/:938 and
+  changelog.d/redaction-fingerprint-is-not-a-key.fixed.md wording
+  (both ambiguity cases named); confirmed the only forced-value tests
+  pin all-decimal '213312678452' (tests/test_history_commands.py
+  :386-418, tests/test_history.py:492), no leading-zero-all-octal
+  fingerprint anywhere in tests/ (grep), and
+  keys.yaml_plain_scalar_is_string('000622013512') -> False via direct
+  call; `git log -1 -- tests/test_history_commands.py` -> 77e1c0b
+  (unchanged since PR 167).
+
+## Difficulties
+
+- The venv `refdes` binary defaults to the main checkout's src, so every
+  probe needed the worktree PYTHONPATH set and re-verification of
+  refdes.__file__; the retained probe scripts embed the export.
+- Baseline source_line/anchor numbers have drifted at this pin
+  (e.g. cmd_id cli.py 808/829 -> 1301/1316/1338; schema.py 691 -> 880;
+  history.py 884/918 -> 903/938). Re-anchored each claim by reading the
+  current code rather than trusting the baseline's line numbers.
+- First probe attempt failed with a configuration error (no item types)
+  because the minimal refdes-project.yaml lacked `standard:`; fixed by
+  adding a hardware@3 standard block.
+
+## Finish state
+
+Finished. All 5 rows swept and decided at the pinned HEAD with targeted
+probes; verdicts and evidence recorded in the companion .tsv. Product
+source untouched, tree otherwise clean.

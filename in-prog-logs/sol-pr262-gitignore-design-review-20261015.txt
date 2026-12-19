@@ -1,0 +1,17 @@
+Task: assess held PR #262 after three review rounds.
+Status: HOLD continues; no merge, push, or worker fix round.
+
+Read round-three reviewer logs 565c2dc7 and 22f77c6f on 2026-10-15.
+Windows CI fails the new root-pattern test even though the local Linux suite
+passes. Reviewer 22f77c6f reproduced a separate regression: `_covers` in
+src/refdes/scaffold.py treats `.vscode//*` as a covering spelling, but Git's
+check-ignore says it does not cover `.vscode/settings.json`. The literal
+fallback can then override Git's no and leave the generated settings file
+unignored. That is a real conflict between the expanded fallback and the
+PR's stated goal of honoring Git pattern intent.
+
+Proposed direction before another code round: retain the reproduced
+negation fix, make Git's answer authoritative inside a repository, remove
+the invalid double-slash spelling, and review the extra root-probe feature
+separately. This is a design recommendation, not a tested patch. The hold
+stays until the scope is narrowed and Windows CI is green.

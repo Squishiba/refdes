@@ -1,0 +1,46 @@
+current-main-next-doc-024 — current-main verification slice (8 findings)
+
+Verification run at HEAD 8ff0cc8c74b6c4839108327e03a4c3d9d0048903 (confirmed
+with `git rev-parse HEAD`, clean tree). AGENTS.md read first; venv
+/home/jorb/work/venv-refdes/bin/python (pint 0.26.1).
+
+Counts: PRESENT 4, FIXED 1, HISTORICAL_ONLY 2, NOT_APPLICABLE 0, UNCERTAIN 0.
+Evidence levels: REPRODUCED 5, CODE_READ 1 (row 8, code/test reads only),
+DOC_READ 2.
+
+Per-slice notes:
+
+- TEST-GAP-027 (PR #161): still true. Repro project under .scratch/probes/
+  keepgoing: `build --keep-going` exits 0, site written, options panel renders
+  its heading with zero entries (bad options dropped there with no trace; text
+  survives only in items.json). tests/test_decision_options.py has no
+  --keep-going test and never asserts panel content for skipped entries.
+- TEST-GAP-028 (PR #175): still true. Mutation checked in a scratch copy
+  (.scratch/probes/mut28 — source tree untouched): mutating standards.py:149
+  to `if False and ...` leaves tests/test_sealing_optin_note.py at 11 passed,
+  same as baseline. No test on hardware@1/@2, so nothing reaches the guard.
+- TEST-GAP-029 (PR #175): still true. Probe .scratch/probes/nulltype:
+  `types: {log: null}` fails the load earlier with the recorded SchemaError
+  (exit 2), so the isinstance guard at standards.py:142-143 stays unreachable
+  from a loading project and untested.
+- REPORT-DRIFT-001/004 (PRs #29/#30): the suite-red-vs-recorded-gate conflict
+  no longer holds here — #47 (6bb1363, micro-sign pin) is an ancestor of HEAD
+  and the previously failing test passes on pint 0.26.1 (targeted run, not the
+  full suite). The false figures survive only in committed historical material
+  (in-prog-logs/docs-status-housekeeping.md:64 and the :99-100 gate note) and
+  the old PR bodies, hence HISTORICAL_ONLY.
+- REPORT-DRIFT-002/003 (PR #30): both stale claims are still in the live doc,
+  at drifted lines 1125 and 1287 of docs/design/browser-editor.md;
+  .github/workflows/tests.yml refutes both. Pages half of 003 remains
+  UNVERIFIED (GitHub setting, not checkable from the tree).
+- REPORT-DRIFT-005 (PR #80): marked FIXED — no backlog home was ever created
+  (backlog.md still ends at finding 38), but all three HIGH defects the run-1
+  gate found are now fixed and pinned by named tests, verified by a targeted
+  3-test pytest run (4 passed).
+
+Difficulties: none blocking. Line citations in the source reports drift from
+current line numbers (doc claims :1080/:1240 now :1125/:1287; standards.py
+:141-142 now :142-143), so all rows carry current file:line. Mutation and
+probe work was kept entirely inside .scratch/probes/ to honor the read-only
+source-tree rule; the full test suite was not run (targeted checks settled
+every material risk). No commits, no writes outside the workspace.

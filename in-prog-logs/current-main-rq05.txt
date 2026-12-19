@@ -1,0 +1,74 @@
+Task: verify 31 retrospective findings (manifest
+/home/jorb/work/refdes/.scratch/reviews/current-main-checks/remaining-q05.jsonl)
+against current main at HEAD 8ff0cc8c74b6c4839108327e03a4c3d9d0048903.
+Result table: in-prog-logs/current-main-rq05.tsv (header + 31 rows, 4 tab
+columns, IDs in manifest order, no omissions — cross-checked programmatically
+against the manifest).
+
+Counts by status: PRESENT 25, FIXED 6, HISTORICAL_ONLY 0, NOT_APPLICABLE 0,
+UNCERTAIN 0.
+Counts by evidence level: REPRODUCED 21, CODE_READ 7, DOC_READ 3, HELP_ONLY 0,
+NONE 0.
+
+Fixed since the reports (all in the read-only-refusal class, closed by PR 152
+3b29f54 / PR 42 b382996, both after the originating PRs):
+- DIAG-TRACE-002 (revise item-write refusal, revise.py:1543 on_error + rollback)
+- DIAG-TRACE-003 (refdes id OSError refusal, ids.py:642-659)
+- DIAG-TRACE-007 (stub-tests OSError refusal, stub_tests.py:213-232)
+- WRITE-ATOMIC-001 (mixed line endings preserved via textio.SourceText)
+- WRITE-ATOMIC-002 (ids.py write-back moved to atomic_write_text, #162)
+- WRITE-ATOMIC-005 (exotic splitlines breaks + trailing newline preserved)
+
+Still present, verified by live CLI/repro (16 of the 25 PRESENT rows; the 5
+FIXED rows marked REPRODUCED are re-runs showing the FIXED behavior): the
+PDF-picker 4300-digit ValueError crash (DIAG-TRACE-001), the two
+changelog-fragment contradictions (DIAG-TRACE-004/005, fragment still unfolded
+in changelog.d/), init's .gitignore traceback (DIAG-TRACE-006, note: the
+half-creation moved — cmd_init now reads .gitignore *before* any write via
+cli.py:1273-1276, so the original failure leaves NO files, but the post-write
+scaffold.py:218 read + :216/:224 write still trace back and can still leave a
+half-created project, e.g. .gitignore as a directory), pages.py:59
+absolute-path leak, duplicate calc anchors (both shapes), block=""
+acceptance, the three HASH_FORMAT-5 image hash findings, the freeze-shape
+gaps, the 0600 new-file modes for seal files and ids.yaml, and site.assets
+[".."] walking outside the root.
+
+The other 9 PRESENT rows rest on code/doc reading, stated as such per row:
+WRITE-ATOMIC-003 (fault injection proves plain write_text truncates its
+target to zero bytes on mid-write failure — .scratch/rq05/probe_wa002.py —
+but the "Nothing changed." refusal was not driven end-to-end through the
+remove_preset CLI), WRITE-ATOMIC-007 (unchanged extractor code, latent),
+IMAGE-ASSET-003 (latent-only regex, html disabled), IMAGE-ASSET-008
+(unchanged upload.py:375 code + comment), IMAGE-ASSET-010 (quadratic
+re-parse visible at image_freeze.py:38 / loader.py:163, cost not measured),
+PERM-OWNER-003 (os.chown absent; single-user box cannot show the uid change
+breakage, as the original report also conceded), and WRITE-ATOMIC-004/006 and
+IMAGE-ASSET-005 (doc text read at the cited lines). IMAGE-ASSET-004 counts as
+REPRODUCED but at unit level only — _hashed_leaf/_HASH_LEAF_RE called
+directly, no full serve UI run.
+
+Difficulty / method notes:
+- The installed `refdes` CLI is the primary checkout's venv; every probe ran
+  this worktree's src via PYTHONPATH (subprocess or in-process sys.path), per
+  AGENTS.md "run the actual command."
+- The repo's own fixture schema moved twice under the reports: `types:` in
+  refdes-project.yaml is now a hard error (must live in refdes-schema.yaml),
+  and a field rename to a pre-declared field now refuses at PLAN stage
+  ("already exists"), not write stage — first probe attempts masked the real
+  refusal path until the fixtures were corrected.
+- "prints both shapes" detection needed care: the summary line literally
+  contains the per-file sentence, so counting had to exclude `(load ...`
+  lines; stub-tests prints both shapes in two reachable project shapes
+  (load-refusal + build-error -> _report; load-refusal + stub-write refusal).
+- ENOSPC cannot be manufactured cheaply, so the truncate-on-open corruption
+  claim was proven by fault-injecting OSError(28) into both writers in-process
+  (.scratch/rq05/probe_wa002.py) rather than filling a filesystem.
+- DIAG-TRACE-008's second half ("~20 more except OSError sites") was not
+  re-swept; only the manifest-named pages.py:59 site was reproduced, and the
+  row says so.
+- All probes/projects live in .scratch/rq05/ (gitignored); no source file was
+  edited, nothing committed, no PR/Paseo actions, no subagents. chmoded
+  fixtures were restored to writable inside each probe.
+- Coverage: every manifest ID checked exactly once, in order, against 8ff0cc8
+  working tree (clean at start and at end for tracked files; only untracked
+  in-prog-logs + .scratch additions by me).

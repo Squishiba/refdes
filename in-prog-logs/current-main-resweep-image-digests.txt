@@ -1,0 +1,79 @@
+# current-main resweep: image digest digests retrospective MEDIUM/LOW findings
+
+Date: 2026-10-12
+Workspace: /home/jorb/.paseo/worktrees/16msma8v/resweep-image-digests-20261012
+Pinned HEAD: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (verified with
+`git rev-parse HEAD` before any file access; matched the assignment pin).
+
+## Scope
+
+Four retrospective IMAGE-ASSET findings re-checked against this pin:
+IMAGE-ASSET-001 (MEDIUM, PR 35), IMAGE-ASSET-002 (MEDIUM, PR 35),
+IMAGE-ASSET-006 (LOW, PR 34), IMAGE-ASSET-007 (LOW, PR 35).
+Baseline rows treated as leads only; every verdict re-derived here.
+
+## Counts
+
+- PRESENT: 4 (all four)
+- FIXED: 0
+- HISTORICAL_ONLY: 0
+- NOT_APPLICABLE: 0
+- UNCERTAIN: 0
+- Evidence levels: REPRODUCED x4 (each with CODE_READ corroboration of the
+  still-present source lines).
+
+## Method
+
+1. Verified pwd/HEAD/tree clean; read AGENTS.md. No product source modified,
+   nothing committed.
+2. CODE_READ first: `src/refdes/build.py` hash pass
+   (`_image_inputs_hash_value`, now at build.py:2139-2196 after the
+   thread-local markdown-parser refactor; baseline's ~2051-2084 line numbers
+   shifted but the code shape is identical: raw `child.attrGet("src")` at
+   2166, `except OSError: digest = None` at 2193-2194, mixed-pair `sorted()`
+   at 2196) and render pass (`IMG_SRC_RE` build.py:95, `_process_images`
+   swap at 2759-2790, unguarded `open` at 2783); `schema.py:989`
+   (`asset_dirs=site["assets"]`), `model.py:969` ("raw config"), and the
+   serve poller chain in `serve/state.py` (asset_files:38,
+   project_inputs:66-95, content_hashes:111, State/Poller use at
+   192-198/239-253, Poller:291).
+3. Targeted behavior probes in .scratch/resweep/ (kept, not deleted):
+   setup_probe.py builds four throwaway projects from a COVERAGE_SCHEMA-like
+   config and runs the real CLI as
+   `PYTHONPATH=<worktree>/src python -c "from refdes.cli import main; main()" build|check`
+   (confirmed `refdes.__file__` inside this worktree's src in every
+   subprocess), plus direct in-process calls of
+   `build._image_inputs_hash_value` and `serve.state.asset_files`
+   /`project_inputs`/`content_hashes`. probe_img006.py re-runs the 006 shape
+   after the first pass exposed a bug in my own probe.
+   Full test suite not run.
+
+## Difficulties
+
+- Baseline line numbers no longer match (the parser-cache refactor moved the
+  image hash block from ~2051-2084 to 2139-2196); matched by code shape, not
+  numbers.
+- First img006 probe run forgot to substitute the `assets:` site line, so it
+  showed ASSET_DIRS [] — a probe bug, caught and fixed in probe_img006.py
+  (re-running the whole setup script is idempotent; it rebuilds each shape).
+- img006 comparisons: `asset_files` emits unnormalized `proj/../secret.txt`
+  paths, so a naive `startswith(root)`/`==` filter saw "0 outside"; redone
+  with `os.path.normpath` — one input genuinely outside the root, and
+  `content_hashes` hashed its real bytes under key `../secret.txt`
+  (byte-verified).
+- img007 delta vs baseline: `refdes check` no longer "reports nothing" and
+  exits quietly at this pin — it (and `build`) crash with an unhandled
+  PermissionError from the render pass's unguarded `open` (build.py:2783).
+  The finding's own subject — hash pass silently recording
+  `[path, None]` with no diagnostic — still reproduces exactly, so the
+  verdict stays PRESENT with the crash recorded as a behavioral delta.
+- Not root (uid 1000), so the chmod-000 unreadable-image probe is valid
+  (root would have bypassed the mode).
+
+## Finish state
+
+Finished. All four findings PRESENT / REPRODUCED at 8b6a52e; results in
+in-prog-logs/current-main-resweep-image-digests.tsv (header
+`id	status	evidence_level	evidence`, four rows in assignment order).
+Scratch projects and scripts retained in .scratch/resweep/. No product
+source changed; no commits.

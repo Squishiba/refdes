@@ -1,0 +1,79 @@
+Resweep: refusal / citation wording findings against current main
+==============================================================
+
+Pin / workspace
+---------------
+Assigned worktree: /home/jorb/.paseo/worktrees/16msma8v/resweep-refusal-wording-20261012
+(the request text truncated the suffix to ...20261; the real checkout on disk
+ends in 20261012 and is what env + pwd report). Verified before any file
+access:
+  pwd                              -> .../resweep-refusal-wording-20261012
+  git rev-parse HEAD               -> 8b6a52e63b93e02f93e56242a75eca2b8cc94271  (matches required pin)
+  git status --porcelain           -> clean at start
+No product source was edited; no commit/push/PR actions. Probes confined to
+this worktree's .scratch/ (gitignored). No recursive rm, no /tmp used.
+
+PYTHONPATH enforcement
+----------------------
+export PYTHONPATH="$PWD/src" (this worktree first); confirmed
+  refdes.__file__       -> .../resweep-refusal-wording-20261012/src/refdes/__init__.py
+  refdes.cli.__file__    -> .../resweep-refusal-wording-20261012/src/refdes/cli.py
+All refdes invocations ran with that PYTHONPATH set.
+
+Counts
+------
+Findings reviewed: 4
+Statuses: PRESENT=4, FIXED=0, HISTORICAL_ONLY=0, NOT_APPLICABLE=0, UNCERTAIN=0
+Evidence levels: REPRODUCED=2 (DIAG-WORD-002, DIAG-WORD-008), CODE_READ=2 (DIAG-WORD-003, DIAG-WORD-004)
+Baseline agreement: all four baseline "PRESENT" leads confirmed still PRESENT at this pin.
+
+Methods
+-------
+- Confirmed pin, clean tree, and refdes.__file__ resolution before touching code.
+- Read the cited functions in THIS worktree (not the baseline's line numbers) and
+  re-derived current line numbers; every source line number shifted since the
+  baseline reports were written (files grew), so all evidence here cites current
+  lines and flags the drift.
+- Behavior claims exercised with real CLI probes under the pinned PYTHONPATH:
+  * DIAG-WORD-002 (REPRODUCED): .scratch/dw = refdes-init hardware@3 project with
+    CMP-001 citing path `sources/adir` where that path is a directory. Ran
+    `refdes check` -> "cited local file 'sources/adir' does not exist" and
+    `refdes fetch` -> "cited local file 'sources/adir' cannot be read: Is a
+    directory (cited by CMP-001)". Same directory, two wordings -> PRESENT.
+  * DIAG-WORD-008 (REPRODUCED): .scratch/dw8/enospc_run.py monkeypatches
+    refdes.textio.atomic_write_text to raise OSError(errno.ENOSPC) and calls
+    cli.main(['id']) on a writable tree. Output: "cannot write items/reqs.yaml
+    (read-only tree?) ..." and "cannot write .refdes/ids.yaml (read-only tree?)
+    ...", os.access W_OK True/True, exit 1 -> the read-only claim is asserted for
+    ENOSPC on a writable tree, contradicting docs/cli-reference.md:106-112 -> PRESENT.
+- Non-CLI code paths confirmed by CODE_READ (not fabricated as runtime):
+  * DIAG-WORD-003: stage_source_pins third wording "is not on disk"
+    (citations.py:2152-2153), reached only via serve/edit.py:706 -> Refused at
+    :426-427 (editor browser). No CLI entry point, so not runtime-reproducible.
+  * DIAG-WORD-004: three kind="sealed" refusals in serve/upload.py with three
+    distinct details shapes (:499-505 / :300-305+:540 / :380-398+:575). Runtime
+    repro would need a live serve upload against a sealed item; not spun up -> CODE_READ.
+
+Difficulties
+------------
+- Baseline line numbers are stale (files shifted since PR-60/141/152 reviews);
+  re-located every symbol by grep rather than trusting cited lines.
+- First DIAG-WORD-008 probe attempt reported EXIT 0 with no refusal: a stray
+  pre-run `refdes id` had already allocated REQ-001, so the item already had an
+  id and no write was attempted. Fixed by resetting items/reqs.yaml to the
+  key-only form and removing .refdes/ids.yaml immediately before the probe
+  (used os.remove, not recursive rm). Re-run reproduced both refusal lines.
+- Baseline for DIAG-WORD-004 undercounted the capture-row keys (omitted
+  source_file); the three-shape divergence it flags is still real, so PRESENT
+  stands. Noted in the TSV evidence.
+- No `rg` in this environment; used the grep tool / grep -rn.
+
+Finish state
+------------
+FINISHED. All four findings adjudicated at HEAD 8b6a52e with the required
+status/evidence vocabulary and recorded in
+in-prog-logs/current-main-resweep-refusal-wording.tsv (header id<TAB>status<TAB>
+evidence_level<TAB>evidence + exactly four rows in assignment order 002, 003,
+004, 008). Tracked product tree unchanged; the only working-tree additions are
+this .txt and the .tsv (untracked deliverables, not committed, per no-commit
+instruction).

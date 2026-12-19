@@ -1,0 +1,63 @@
+Resweep: doc-drift medium batch A (5 retrospective findings) against pinned commit
+8b6a52e63b93e02f93e56242a75eca2b8cc94271
+Date: 2026-10-12. Checkout: /home/jorb/.paseo/worktrees/16msma8v/resweep-doc-drift-medium-a-20261012
+(pw'd in, HEAD confirmed = pinned commit, `git status --porcelain` empty at start and end;
+AGENTS.md read first). No product source edits, no commits, no stash, nothing written outside
+this checkout.
+
+## Counts
+
+- Findings swept: 5 (manifest order DOC-DRIFT-003/004/005/006/009), all resolved (none UNCERTAIN,
+  none blocked).
+- Status: PRESENT 5, FIXED 0, HISTORICAL_ONLY 0, NOT_APPLICABLE 0.
+- Evidence levels: REPRODUCED 4 (003, 005, 006, 009), CODE_READ 1 (004 — the finding is about
+  test-structure absence, which is read, not observed at runtime; the "fragment correct today"
+  half was additionally executed via the site's own slug code).
+
+## Method
+
+- Env: shared venv /home/jorb/work/venv-refdes with refdes 0.5.0 installed; every runtime probe
+  forced `PYTHONPATH=$PWD/src` and `refdes.__file__` was confirmed to be the checkout's
+  `src/refdes/__init__.py` before any behavioral claim (no `src/refdes/__main__.py`, so the
+  console script with forced PYTHONPATH was used; `python3 -c` confirmed the import path).
+- DOC-DRIFT-003: doc grep ("minted") + live repro in .scratch/resweep-a/p1 — `refdes init`
+  (hardware@3), hand-written items/req.yaml (one item pre-id'd, one id-less), `refdes build`.
+  Keys minted for both without any `refdes id` run.
+- DOC-DRIFT-004: located the emitted fragment (cli.py:1897-1899) and the literal-only test pin
+  (tests/test_scaffold.py:586-589); checked the post-PR-82 tests/test_docs_anchors.py and ran it
+  (2 passed) to establish it does NOT cover the cli.py fragment (docs-md links only). Computed
+  the live site heading id via pages.add_heading_anchors.
+- DOC-DRIFT-005: read both haystacks + docstrings + JS placeholder, then reproduced the
+  disagreement: `refdes ls REQ-A-001` finds the item; editor Filters q=['REQ-A-001'] /
+  ['req-a-00'] via load_readonly("refdes-project.yaml") + parse_filters/apply_filters return [].
+- DOC-DRIFT-006: reproduced the shadowing divergence with a synthetic
+  .scratch/resweep-a/fake-dist/refdes-9.9.9.dist-info first on PYTHONPATH: --version printed
+  9.9.9 while executing this checkout's code; also checked the bare-src fallback copy
+  (.scratch/resweep-a/bare-src) — it still reports the site-packages install while running the
+  copy, same decoupling.
+- DOC-DRIFT-009: grep of docs/design/item-search-hover.md for the old byte figure; live counts
+  in this checkout (`refdes --no-write ls`, `find items -type f`, byte totals, `grep -rn '?' items/`).
+
+## Difficulties
+
+- The prior sweep's result_source paths live under /home/jorb/work/refdes/.scratch (outside this
+  checkout); they were treated as manifest context only — every claim was re-verified here.
+- The first repro project (init) contains no items at all and `refdes new` leaves `id:` blank, so
+  proving "minting is decoupled from first id allocation" needed hand-written items with a
+  pre-assigned id; done.
+- The editor filter is not reachable via any CLI command, so it was driven through
+  refdes.loader.load_readonly (the editor's own read-only posture) + serve.filters directly;
+  initial loader guesses (build.load_project, load_readonly(".")) failed on wrong signatures and
+  were corrected by reading loader.py/schema.py — final call chain is the one serve itself uses.
+- `refdes ls` was run with `--no-write` everywhere against the dogfood project to keep the
+  tracked tree clean (it stayed clean; .scratch probes were the only writable loads).
+- Line numbers in the retrospective findings drift with the tree (e.g. the scaffold fragment was
+  cited at cli.py:819 in PR-82, 1308 in the prior sweep, now 1899); citations were re-derived
+  from this commit.
+
+## Finish state
+
+FINISHED. All 5 rows decided with executed or read evidence against 8b6a52e; artifacts written:
+in-prog-logs/current-main-resweep-doc-drift-medium-a.tsv (+ this file). Scratch probes left in
+.scratch/resweep-a/ (p1, fake-dist, bare-src) per repo policy. No fixes applied — sweep-only, as
+instructed.

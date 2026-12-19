@@ -1,0 +1,109 @@
+# current-main-resweep-editor-drafts — 2026-10-12
+
+Task: re-review exactly four editor/browser draft findings (EDITOR-DRAFT-002,
+-003, -004, -010) against current main. Assigned worktree
+`/home/jorb/.paseo/worktrees/16msma8v/resweep-editor-drafts-20261012`, pinned
+HEAD `8b6a52e63b93e02f93e56242a75eca2b8cc94271` — verified with
+`git rev-parse HEAD` before any file access; it matched, and the tracked tree
+was clean.
+
+## Counts
+
+- 4 findings reviewed, all four re-decided at the pin.
+- PRESENT: 4 (002, 003, 004, 010). FIXED / HISTORICAL_ONLY /
+  NOT_APPLICABLE / UNCERTAIN: 0 each.
+- Evidence levels: REPRODUCED for all four (behavioral claims run, not just
+  read).
+- Severities (from baseline rows, unchanged by the review): all LOW.
+
+## Method
+
+- Pin and tree verified first (`pwd`, `git rev-parse HEAD`,
+  `git status --porcelain`). AGENTS.md read in this worktree. No other
+  worktree touched.
+- Python/CLI probes ran with `PYTHONPATH` forced to this worktree's `src`;
+  `refdes.__file__` confirmed as
+  `.../resweep-editor-drafts-20261012/src/refdes/__init__.py`. Note: the
+  bare `refdes` console script resolves to `/home/jorb/work/refdes`, so CLI
+  probes go through a tiny `run_cli.py` shim (`from refdes.cli import main`)
+  under the PYTHONPATH override — verified by printing
+  `refdes.cli.__module__`'s file path.
+- JS probes run on node v22.23.3. `coerce` exercised via a verbatim
+  line-range extract of editor.js:26-34; `drafts.js` exercised by importing
+  the real module with stubbed `window`/`sessionStorage`.
+- Change-scoped `git log -L` used to confirm the two editor.js/drafts.js
+  regions have/have not moved since the original PRs.
+- Schema/CLI claims checked by running `refdes schema`, `refdes check`,
+  `refdes build` on a scratch probe project under
+  `.scratch/resweep-20261012/optprobe/`. Targeted pytest only
+  (`tests/test_serve_static.py`), no full suite.
+- All probes live in `.scratch/resweep-20261012/` and are retained. No
+  product source modified, nothing committed or pushed.
+
+## Per-finding notes
+
+- **002 coerce** — PRESENT/REPRODUCED. `git log -L 26,34:editor.js` shows
+  the function untouched since PR 9 (04fd36f). Node probe on the verbatim
+  extract: number spec + `"abc"` → `"abc"` (NaN path returns raw); boolean
+  spec + `"True"`/`"TRUE"`/`"1"` → `false`. Booleans get free-text inputs
+  (api.py edit_state gives `control: "select"` only to enums), and the save
+  path (api.py `_apply_edit`) rejects only None/dict/list, while
+  build.py `validate_items`' chain covers only
+  enum/date/limit/options/tasks/citations — no number/boolean rule.
+- **003 silent draft discard** — PRESENT/REPRODUCED. drafts.js:20-36 still
+  has the single try around getItem+JSON.parse with `catch { return
+  emptyDraft() }`. Node probe importing the real module with a truncated
+  sessionStorage mirror: getDraft returns a pristine empty draft,
+  `isDirty` false, zero console output (console.warn/error stubbed and
+  counted). Only change since the baseline era was the added `pins` field
+  (07b20f5), which does not affect the finding.
+- **004 test scanner strings-not-comments** — PRESENT/REPRODUCED. The
+  current test file is 49 tests green (pytest, this worktree) while the
+  balance-check scanner still enters string mode from comment apostrophes.
+  Replaying the current loop over the current files: all 14 served JS files
+  skip bracket characters inside comment-entered string mode — drafts.js
+  258 chars, api.js 38 (matching the baseline's specific numbers; several
+  files are worse, e.g. sourcepicker.js 453); api.js, filters.js and
+  preview.js end their scan still in string mode, so trailing balance is
+  unchecked. `DYNAMIC_CODE`'s `\b(eval|...)` still has no trailing boundary
+  and `re.search` matches "evaluate" (verified in the replay).
+- **010 options name-vs-type mismatch** — PRESENT/REPRODUCED. Templates
+  still key on field *name* (`item.fields.get('options')`,
+  item.html.j2:141, document.html.j2:83) and silently skip non-mapping
+  entries via `{% if opt is mapping %}`, while build.py:303 validates entry
+  shape only when `fspec.type == 'options'`. End-to-end probe (custom type
+  `alt`, field `options` declared `type: list`, two bare strings):
+  `refdes check` → "1 items, 0 errors, 0 warnings" exit 0; `refdes schema`
+  shows options as `{"type": "array", "items": {"type": "string"}}`;
+  `refdes build` exit 0; "Linear regulator" appears in zero HTML files;
+  `_site/alt-x-001.html:59-60` renders the "Options considered" header with
+  no rows; both strings survive only in `_site/items.json`. The crash→drop
+  trade the templates' comments justify holds only for the options *type*;
+  the name-keyed guard leaves the list-typed hole open.
+
+## Difficulties
+
+- The installed `refdes` console script points at a different checkout
+  (`/home/jorb/work/refdes`); naive CLI runs would have tested the wrong
+  code. Caught by the mandated `refdes.__file__` check and worked around
+  with the run_cli.py shim + PYTHONPATH.
+- `refdes schema` output is a JSON-Schema document (`$defs`/`oneOf`), not a
+  types map; reading the probe type's field shape required digging into the
+  rendered schema rather than indexing `types:` directly.
+- The probe project needed `standard:` as a mapping
+  (`base: hardware, version: 3, presets: []`); the string form
+  `hardware@3` is rejected. Keys get minted on first load, so the probe
+  project carries a `.refdes/ids.yaml` from the run — kept in `.scratch`.
+- Baseline line references drift (e.g. the options panel guard is now at
+  :141/:83 vs the report's :938-era numbering, `validate_items` chain has
+  grown `tasks`); decisions were made against current code, not baseline
+  line numbers.
+
+## Finish state
+
+Finished. All four findings are PRESENT at 8b6a52e with REPRODUCED evidence
+and re-confirmed against current code. Results table:
+`in-prog-logs/8b6a52e63b-editor-drafts.tsv` (tab header
+`id	status	evidence_level	evidence`, four rows in assignment order).
+No product source changed, no commits; probes retained under
+`.scratch/resweep-20261012/`.

@@ -1,0 +1,68 @@
+Resweep: current-main-resweep-doc-remedy-b
+Manifest: DOC-REMEDY group, ids 017-020 (four rows), swept against pinned commit
+8b6a52e63b93e02f93e56242a75eca2b8cc94271.
+
+## Environment verification
+- pwd: /home/jorb/.paseo/worktrees/16msma8v/resweep-doc-remedy-b-20261012 (correct, worktree only).
+- HEAD: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (matches the pinned commit; git describe: v0.5.0-463-g8b6a52e).
+- Tracked tree clean before work (git status --porcelain empty). No product edits, commits,
+  PR actions, stash, or recursive deletion performed. Probes only under .scratch/resweep-b-20261012/.
+- AGENTS.md read.
+
+## Runtime isolation (important)
+- The bare `refdes` console script resolves to /home/jorb/work/venv-refdes/bin/refdes, whose
+  editable .pth points at /home/jorb/work/refdes/src (the sibling). It was NOT used.
+- All CLI claims run via PYTHONPATH=<worktree>/src python3 -m refdes.cli, confirmed by
+  importing and printing refdes.__file__ / refdes.cli.__file__ == the worktree src before use.
+- No schema claims were made, so `refdes schema` was not required for any row; check/init help
+  and live runs were used instead.
+
+## Counts
+- Total ids swept: 4 (DOC-REMEDY-017, -018, -019, -020), in manifest order.
+- PRESENT: 4. FIXED: 0. HISTORICAL_ONLY: 0. NOT_APPLICABLE: 0. UNCERTAIN: 0.
+- evidence_level REPRODUCED: 4. CODE_READ: 0. DOC_READ: 0.
+
+## Method (per id)
+- 017 (troubleshooting "Losing a key:" remedy, no --no-write caveat): DOC_READ the remedy
+  (docs/troubleshooting.md 246-307; remedy text at :266, mint premise at :256) + grep confirmed
+  no --no-write in that remedy; REPRODUCED the mechanism in .scratch p017b/p017c: plain
+  `python3 -m refdes.cli check` on a keyless .md item printed "(minted 1 key(s) while loading)"
+  and wrote key: into the source plus .refdes/schema.json, while `--no-write check` minted nothing
+  and wrote no schema.json. Status PRESENT.
+- 018 (_covers literal whitelist; negated-glob last-match-wins): CODE_READ scaffold.py
+  _covers 102-118 (literal frozenset) and _gitignore_addresses 179-192 (whole-line compare);
+  REPRODUCED in .scratch p018c (real git repo): .gitignore ".vscode/*" + "!.vscode/*", init
+  appended its own ".vscode/settings.json" block, `git check-ignore -v` shows that appended line
+  is the winning (last) match, and `git add -n` refuses the file as ignored. Status PRESENT.
+- 019 (vscode_settings_note prints machine-specific absolute path, no caveat): CODE_READ
+  scaffold.py 275-288 (unchanged); REPRODUCED in .scratch p019: init with pre-existing
+  .vscode/settings.json printed the note containing this checkout's absolute .refdes/schema.json
+  path with no caveat against committing it. Status PRESENT.
+- 020 (getting-started "four lines" has an unnamed second exception): DOC_READ
+  docs/getting-started.md 89-91 (was :83); REPRODUCED in .scratch p019: init with pre-existing
+  .vscode/settings.json produced a .gitignore with exactly 3 patterns and no .vscode/settings.json
+  line. Status PRESENT.
+
+## Nuances / difficulties
+- 017: the remedy was since revised to lead with `refdes keys restore --dry-run` and "check git
+  history" rather than literally "run refdes check", and `refdes check --help` now documents
+  `--no-write`. These do not cure the finding: the losing-key remedy itself still carries no
+  --no-write guidance (the only --no-write mentions in the wider Surrogate-keys section are the
+  unrelated hand-renaming subsection, which actually recommends running check WITHOUT --no-write,
+  and the schema.json subsection), and a plain check still mints the replacement before inspection.
+- 018: _covers now emits 9 literal forms for the vscode entry (the finding said "seven"); still a
+  literal set, so it still misses glob forms (.vscode/*), negated globs, and bare-basename
+  (settings.json) spellings. The harmful negated-glob case reproduces.
+- 020: line numbers shifted (finding cited :83; text now 89-91). standard-library.md:446 describes
+  the leave-it-alone behavior elsewhere, but the getting-started four-lines instruction itself still
+  does not name the "settings file already exists -> init writes 3 not 4" case.
+- 019/020: a single `.yaml` item is pure YAML (body via a `body:` field); a markdown body needs a
+  `.md` item file -- first 017 item attempt errored as a multi-document YAML stream until switched to
+  `.md`. (Probe-only; no product impact.)
+- One probe was blocked for using `git add -A` and a parent `cd`; rerun with absolute .scratch
+  paths and `git add -n -- <path>` / `git check-ignore`, per repo instruction to stage by explicit
+  path and stay in the worktree.
+
+## Finish status
+- FINISHED. All four ids determined and evidenced. TSV and this .txt both written under
+  in-prog-logs/. No sibling worktrees or external source files touched.

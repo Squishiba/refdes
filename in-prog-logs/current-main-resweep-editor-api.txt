@@ -1,0 +1,58 @@
+current-main resweep — EDITOR-API (5 MEDIUM findings vs main @ 8b6a52e)
+
+Verdict counts (assignment order 003, 005, 006, 008, 009):
+  PRESENT: 5 (all five)
+  FIXED: 0 | HISTORICAL_ONLY: 0 | NOT_APPLICABLE: 0 | UNCERTAIN: 0
+  evidence levels: REPRODUCED x4 (003, 005, 006, 009), CODE_READ x1 (008)
+
+Method:
+- Worktree /home/jorb/.paseo/worktrees/16msma8v/resweep-editor-api-20261012,
+  HEAD verified 8b6a52e63b93e02f93e56242a75eca2b8cc94271 before any file access;
+  tracked tree clean before and after.
+- All Python/CLI/serve processes run with PYTHONPATH=<worktree>/src forced first;
+  confirmed refdes.__file__ resolves to the worktree (a venv editable install at
+  another checkout exists and is overridden by PYTHONPATH — checked once via
+  /proc/<pid>/environ when a first server spawn turned out to lack the env,
+  then killed and respawned with `env PYTHONPATH=...`).
+- Behavior probed against `refdes serve` (token from --token-file, X-Refdes-Token
+  header, and Origin: http://127.0.0.1:<port> for mutations per serve/security.py)
+  on scratch projects under .scratch/resweep-editor-api-20261012/:
+  proj003 (config renamed custom-project.yaml) and proj005 (default name,
+  hardware@3 via `refdes init`, hand-written requirement/log files).
+- Schema claims checked with `refdes schema` on a scratch project (per AGENTS.md)
+  plus direct reads of src/refdes/standards/hardware/v3/base.yaml.
+- No product source modified; nothing committed or pushed. Scratch projects and
+  probe scripts retained in .scratch/resweep-editor-api-20261012/.
+
+Difficulties / notes:
+- Baseline line numbers had drifted everywhere; every citation was re-anchored
+  to the pin (e.g. CONFIG_NAME edit.py:89->95, apply_edit rebuild :279->307,
+  patcher comment guard :1114-1117->:1116-1117, links.js loop :28-36->:30).
+- The venv `refdes` console script imports an editable install of a *different*
+  checkout; without the explicit PYTHONPATH every probe would have judged the
+  wrong code. This bit the first server spawn and was caught via
+  /proc/<pid>/environ, not via behavior.
+- POSTs need an Origin header matching the Host exactly (serve/security.py
+  origin_ok); a bare token-header POST gets a bare 403, which initially looked
+  like a different bug.
+- The 003 finding (renamed config) makes the renamed project refuse ALL writes,
+  so 005/006/009 write-probes needed a second, default-named project (proj005).
+  The 422 FileNotFoundError seen on every proj003 write is itself the 003
+  reproduction.
+- hardware@3 renamed the `decision` type to `log`: baseline 006's example
+  "decision.blocked_by" is now log.blocked_by, and base.yaml:310 still declares
+  `blocked_by: []` for it. `refdes schema` confirms no decision type exists.
+  Verdict unchanged (finding text says "e.g.", mechanism identical).
+- 006's client half (links.js candidatesFor returning [] for an empty list)
+  could not be executed: candidatesFor is module-private and api.js dereferences
+  `document` at import time, so no honest node harness exists without copying
+  product code. That half is code-read; the server halves (empty target_types
+  delivered, empty = unrestricted on add_link) were reproduced over HTTP.
+- 008 is inherently a "control does not exist" claim; it was established by
+  code reads of create.js/api.py/edit.py plus the still-live doc promise at
+  docs/design/browser-editor.md:542-544. No behavioral probe can show absence.
+
+Finish state: task finished. All five rows decided and evidenced at the pin in
+in-prog-logs/current-main-resweep-editor-api.tsv. Servers stopped, tracked tree
+clean (git status shows only the two new in-prog-logs files as untracked; no
+tracked product file modified).

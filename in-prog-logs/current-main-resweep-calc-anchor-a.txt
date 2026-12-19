@@ -1,0 +1,60 @@
+Resweep: current-main-resweep-calc-anchor-a
+Date: 2026-10-12
+Checkout: /home/jorb/.paseo/worktrees/16msma8v/resweep-calc-anchor-a-20261012
+Pinned commit: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (verified as HEAD; tracked tree clean via git status --porcelain at start)
+
+Result counts
+- PRESENT: 4 (CALC-ANCHOR-004, -006, -010, -012)
+- FIXED / HISTORICAL_ONLY / NOT_APPLICABLE / UNCERTAIN: 0
+- Evidence levels: REPRODUCED 1 (012), DOC_READ 3 (004, 006, 010)
+- Severities (from manifest, unchanged): all LOW
+
+Method
+- Verified pwd, HEAD == pinned commit, clean tracked tree; read AGENTS.md first.
+- All runtime claims forced worktree src first: PYTHONPATH=$PWD/src, and
+  refdes.__file__ / refdes.cli.__file__ asserted to be inside this worktree
+  before any execution (.scratch/resweep-calc-anchor-a-20261012/refdes-run
+  runner; repro_012.py asserts at import; the 010 test run printed
+  refdes.__file__ under this checkout before pytest). No claim relied on the
+  venv's own editable-install target.
+- CALC-ANCHOR-004: file exists with `.added` suffix; `git log --oneline -1` on
+  it -> 62d5f79 (#12); `tail -c 1 | od -c` -> last byte `)` (no trailing
+  newline); v2 base.yaml:122 `check_severity: error` vs v3 base.yaml:250
+  status mapping confirms the gate-weakening content; changelog.d/README.md
+  categories quoted. No CLI/schema claim needed.
+- CALC-ANCHOR-006: line-numbered reads of docs/design/named-calc-blocks.md
+  (§3.6 list, §5.3, §5.4, §11 decision) + `git blame -L 251,251` -> f1697d3c.
+- CALC-ANCHOR-010: docs/math.md:76-79 read, `git log -L 76,79` -> newest touch
+  24d1dbc (#27); greps over docs/*.md for fence+hash / block+content.hash
+  statements -> none; ran tests/test_calc_block_hash.py::test_naming_moves_owner_hash_only
+  (src-first) -> 1 passed.
+- CALC-ANCHOR-012: read docs/blocks.md Failure modes (10 examples, 6 calcblock
+  cases) and greps; reproduced live via a library build (tests/helpers._build_at
+  pattern) of a project in .scratch/.../proj012: missing item ->
+  "DEC-009 does not exist. Did you mean 'DEC-002'?" (src/refdes/blocks.py:820);
+  named-but-rowless fence -> misleading "has no calc block named 'rowless'".
+- No product source edits; no commits, no stash, no recursive deletion, no
+  writes outside this checkout; probes left in .scratch/ per AGENTS.md.
+
+Difficulties
+- The venv's `refdes` entry point is an editable install pointing elsewhere, so
+  every runtime path was wrapped (runner or in-script assert) rather than
+  calling `refdes` bare; the very first pytest run for 010 lacked the src-first
+  wrapper, so it was discarded and re-run with PYTHONPATH + __file__ printed.
+- Two stale details in the prior evidence did not survive to HEAD and were
+  corrected rather than copied: (004) the fragment is NOT folded into
+  CHANGELOG.md [Unreleased] at this commit — release.py folds at release time,
+  and CHANGELOG.md:8 opens [Unreleased] with an unrelated Breaking entry; the
+  finding itself (category + missing newline) still stands on the fragment file.
+  (012) `grep "does not exist" docs/blocks.md` matches nothing at all —
+  stricter than the prior row's phrasing; the first draft of the evidence line
+  reproduced that phrasing wrongly and was fixed after re-grepping.
+- The rowless-named-block case reproduces only as the misleading
+  "has no calc block named" error (block names are derived from produced rows,
+  src/refdes/blocks.py:831-846), which is itself part of why docs omit it.
+
+Finish state
+- Finished. All four manifest rows reswept against 8b6a52e; all PRESENT.
+- Artifacts: in-prog-logs/current-main-resweep-calc-anchor-a.tsv (tab header
+  id/status/evidence_level/evidence, 4 rows in manifest order, 4 tab-fields per
+  row validated with od + awk) and this .txt.

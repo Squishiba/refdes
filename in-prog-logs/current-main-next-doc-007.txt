@@ -1,0 +1,53 @@
+Task: verify the 8 DOC-DRIFT findings (092-099) from
+.scratch/reviews/current-main-checks/next-qwen-doc-007.jsonl against main at
+8ff0cc8c74b6c4839108327e03a4c3d9d0048903.
+Finished: YES. Artifact: in-prog-logs/current-main-next-doc-007.tsv (8 rows,
+manifest order, structure validated with csv.reader).
+
+Verdicts: all 8 PRESENT. None fixed, none historical. Every cited line was
+re-located by content (line numbers had drifted in every case: cli-reference
+:24->:127, build.py :566-570->:725-731, edit.py :1052->:1211,
+.gitignore :44->:46, item.html.j2 :90/:125-126->:102/:137-138) and blame shows
+each cited text untouched since its own PR's merge commit.
+
+Method:
+- HEAD verified: worktree current-main-next-doc-007 @ 8ff0cc8 (git rev-parse).
+- All runtime probes ran from THIS worktree's src via
+  .scratch/refdes_probe.py (sys.path.insert(0, <wt>/src)) or PYTHONPATH=<wt>/src;
+  every probe prints refdes.__file__ first and the banner confirms the worktree
+  tree, never the venv's editable install of /home/jorb/work/refdes.
+- Probe projects live in .scratch/ (p094, p095, p096); shared main checkout
+  untouched; worktree tree clean after probes (git status --porcelain empty) —
+  the 098 sabotage planted a line in src/refdes/chains.py and restored it from
+  an in-memory copy, verified identical.
+- `refdes schema` was run once (worktree src, exit 0) though no finding is a
+  schema-content claim; CLI claims were run for real (build --help, check,
+  targeted pytest).
+
+Notable results:
+- 094: reproduced end-to-end — mint keys, expand composite, hand-stale the
+  display half, run `refdes check` (--no-write probe via cli.main): exit 1,
+  both the _planned_target refuse-warning AND the wrong-link-type error naming
+  the CURRENT id (REQ-003) while the file says REQ-001@key. The build.py:729-731
+  comment's "cannot arise here" is demonstrably too strong.
+- 095: reproduced — broken front-matter .md destination resolves as append-md
+  with defaults {} and reason None (preview plans bare REQ-001 vs REQ-SYS-001
+  for the same file with a closed brace), while the loader errors on the file.
+- 096: reproduced — first `<table` on the published page is the fields table
+  (index 1276), body at 1512, first `V_in` at 1766: the assertion inspects only
+  0..1276, i.e. it passes vacuously exactly as the finding says.
+- 097: `find` across repo + all worktrees finds no w3_smoke.py;
+  `git log --all --diff-filter=A` shows it was never committed on any branch;
+  .gitignore:46 ignores .scratch/.
+- 098: sabotage probe — planted `f"...{list(names)}..."` message line, the CI
+  gate's `ruff check --select E9,F src tests` exits 0 without flagging it;
+  default-rules ruff flags only pre-existing findings elsewhere in the file.
+  Nothing enforces the docstring invariant.
+- 099: the exact test ran green (1 passed); line 256 still forbids both bracket
+  chars while all 5 sibling assertions in the same sweep use the narrow "['"
+  form.
+
+Difficulties: none material. Report line numbers were stale as warned
+(source_line indexes the grouped inventory); content-based relocation was
+unambiguous in all 8. No finding needed UNCERTAIN. No commits made, no PR
+actions, shared main left read-only.

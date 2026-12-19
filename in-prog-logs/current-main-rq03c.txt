@@ -1,0 +1,44 @@
+current-main verification slice rq03c — 2026-10-08
+
+HEAD confirmed 8ff0cc8c74b6c4839108327e03a4c3d9d0048903. All 5 findings verified
+against the current checkout; results in current-main-rq03c.tsv (manifest order).
+
+Counts: 5 PRESENT, 0 FIXED, 0 HISTORICAL_ONLY, 0 NOT_APPLICABLE, 0 UNCERTAIN.
+Evidence: 3 REPRODUCED (EDITOR-DRAFT-010, EDITOR-DRAFT-011, EDITOR-REVISION-001),
+2 CODE_READ (EDITOR-REVISION-002, EDITOR-REVISION-003).
+
+Per finding:
+- EDITOR-DRAFT-010 (PR161): template guards the options section by field NAME
+  (item.html.j2:141, document.html.j2:83), validator keys on fspec.type
+  (build.py:298). Reproduced end-to-end: check/build exit 0, options strings
+  absent from every _site/*.html, empty section header at alt-x-001.html:53,
+  strings still in items.json. Scratch project .scratch/probes/rq03c.
+- EDITOR-DRAFT-011 (PR170): workbook reopened data_only=False per blank key
+  (sources.py:551 loop, :608 reopen). Reproduced via load_workbook counting:
+  8 blank keys -> 9 calls, 8 numeric keys -> 1 call (probe170.py).
+- EDITOR-REVISION-001 (PR60): sealed-target refusal (upload.py:676) runs before
+  the identical-bytes no-op (:724). Reproduced: identical bytes WITH item=422,
+  WITHOUT item=200 (probe60.py). Refuted claim is live at
+  changelog.d/editor-image-upload-seals.added.md:37-39 and docs/markdown.md:196
+  (hence PRESENT, not HISTORICAL_ONLY).
+- EDITOR-REVISION-002 (PR19): _preview reads page bytes (server.py:717) before
+  the serial read happens inside _decorate (:751); ordering confirmed by code
+  read; race condition not reproduced at runtime.
+- EDITOR-REVISION-003 (PR22): test_serve_editor_e2e.py:322 still only asserts
+  non-None, never compares text to disk; code read.
+
+Difficulties:
+- venv /home/jorb/work/venv-refdes has no openpyxl; installed it with
+  pip install --target .scratch/probes/xlsx-libs (network worked).
+- probe170.py hit openpyxl DefinedName KeyError (needs string keys, not
+  DefinedName objects); fixed before the successful run.
+- rg is not on PATH in the bash environment; used the grep tool instead.
+- One confirmation pass accidentally ran refdes check/build from the repo root
+  instead of the scratch project; both failed on the repo's own known bound
+  error before writing anything tracked (git status stayed clean; _site/ is
+  gitignored). Re-ran correctly from .scratch/probes/rq03c and results above
+  are the re-verified ones.
+- thoughts/ appears untracked in git status (system continuity ledger); not
+  created by this task, left untouched.
+- Manifest source_report paths point at /home/jorb/work/refdes/.scratch/reviews/;
+  actual reports were read from .scratch/inputs/reports/ by basename.

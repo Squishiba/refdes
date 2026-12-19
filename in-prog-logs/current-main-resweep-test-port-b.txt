@@ -1,0 +1,31 @@
+Task: Resweep of four TEST-PORT retrospective findings (TEST-PORT-007..010) against pinned current-main commit 8b6a52e63b93e02f93e56242a75eca2b8cc94271.
+Checkout: /home/jorb/.paseo/worktrees/16msma8v/resweep-test-port-b-20261012 (only this checkout touched).
+
+Precondition checks (all passed):
+- pwd = assigned worktree; git rev-parse HEAD = 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (exact pin match).
+- git status --porcelain empty at start => clean tracked tree.
+- AGENTS.md read (120 lines) and followed: verify-by-running, cite file:line, .scratch/ for probes, no stash, no recursive rm.
+
+Results (full detail in current-main-resweep-test-port-b.tsv, manifest order):
+- Counts: 4 rows total. Status: PRESENT=4, FIXED=0, HISTORICAL_ONLY=0, NOT_APPLICABLE=0, UNCERTAIN=0.
+- Evidence levels: REPRODUCED=1 (TEST-PORT-008), CODE_READ=2 (TEST-PORT-007, TEST-PORT-010), DOC_READ=1 (TEST-PORT-009).
+- Every finding is still PRESENT at the pin; none fixed. Several cited line numbers have drifted since the original sweep (tests.yml :37->:40/:52, README Tests command :395->:401, write_lock.py :66-72->:64-75, edit.py :444->:472); statuses were judged on current content at current lines and drifts are noted in the evidence cells.
+
+Method:
+- Read AGENTS.md first; verified pin+clean tree before any probe.
+- 007: grep+read tests/test_citation_path_hygiene.py (:313/:321 verbatim POSIX strerror asserts unchanged; relaxed sibling now :354-357) and src/refdes/sources.py _cannot_read (:431-441 uses exc.strerror); ran the specific test -> 1 passed on Linux, confirming the pins bind the POSIX strerror here. Windows-failure half not runnable on linux, left CODE_READ. Read .github/workflows/tests.yml: whole suite (python -m pytest -q) runs on windows-latest unfiltered, so the pins still execute there.
+- 008: confirmed pyproject.toml:58-59 (openpyxl only in xlsx extra) and tests/test_sources_xlsx.py:18 importorskip; reproduced by building a throwaway venv under .scratch/devonly installing exactly ".[dev]" and running pytest -rs there -> "1 passed, 8 skipped" with all 8 skips attributable to openpyxl. refdes.__file__ confirmed as this checkout's src before/inside the venv.
+- 009: DOC_READ of README.md:24/:398-402 vs docs/getting-started.md:13-14/:19/:25; disagreement persists, Tests block still has no cross-reference. Corroborated Windows-only-ness with a POSIX probe (Scripts/python.exe does not exist in a Linux venv; bin/python does).
+- 010: read src/refdes/write_lock.py:64-75 (flock LOCK_EX vs msvcrt LK_LOCK; lock path now in the exception text) and src/refdes/serve/edit.py:472 (+ siblings :735/:1077) leading with the item-file path; reproduced the POSIX blocks-forever half with a two-process probe (.scratch/lockprobe/hold.py): second project_write_lock on a held root neither acquired nor raised within 3s (timeout rc=124). Windows ~10s retry half is code-read only (documented LK_LOCK semantics); no Windows runtime available.
+- PYTHONPATH=$PWD/src set for every run; refdes.__file__ printed and confirmed = this checkout's src/refdes/__init__.py before runtime claims.
+- No schema or refdes-CLI behavioral claims appear in these four findings, so `refdes schema` / `refdes --help` verification was not applicable; the applicable verification (running the actual pytest commands) was done per AGENTS.md.
+- Constraints honored: no commits, no product source edits (git status stays clean of tracked changes), no PR actions, no stash, no recursive deletion; probes left in .scratch/devonly/ and .scratch/lockprobe/.
+
+Difficulties:
+- rg not installed in this shell; used grep/grep-tool equivalents instead.
+- The session default interpreter has openpyxl 3.1.5 installed, so the original "skips into green" condition did not hold out of the box (9 passed); required constructing a faithful .[dev]-only venv in .scratch to reproduce honestly. Network was available (checked first).
+- All original file:line anchors were from PR-era files; several drifted. Handled by re-locating content by pattern and re-citing at the pin.
+- Windows-side claims (007 Windows CI failure, 010 LK_LOCK ~10s timeout) cannot be executed on this linux host; those halves kept at CODE_READ and flagged as such in the evidence.
+
+Finish state: FINISHED. All four rows resolved with evidence against the pin; no row left UNCERTAIN or blocked. Output files: in-prog-logs/current-main-resweep-test-port-b.tsv (header exact, 4 rows, manifest order) and this .txt.
+</content>

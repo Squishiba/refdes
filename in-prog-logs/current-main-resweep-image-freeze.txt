@@ -1,0 +1,62 @@
+current-main resweep: image freeze/render LOW findings (2026-10-12)
+
+Pinned HEAD: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (verified with
+`git rev-parse HEAD` at task start; matches the pin; tree was clean).
+
+Counts (of 5, assignment order 003/004/008/009/010):
+- PRESENT: 5 (IMAGE-ASSET-003, -004, -008, -009, -010)
+- FIXED: 0, HISTORICAL_ONLY: 0, NOT_APPLICABLE: 0, UNCERTAIN: 0
+- Evidence: REPRODUCED x5 (003/004 by direct regex+function probe,
+  008 by a real build + direct upload._capture_refusal call, 009 by
+  writable load_tree probes for all three shapes, 010 by an
+  instrumented-count probe). No finding stayed at CODE_READ alone.
+
+Method:
+- All probes in .scratch/resweep-image-freeze/ (retained), run with
+  PYTHONPATH=src from this worktree; every probe asserts
+  refdes.__file__ is under this worktree's src/.
+- IMAGE-ASSET-003: regex probe shows \bsrc=" matches data-src=" and
+  the first attribute in the tag wins. Latency of the finding is
+  re-confirmed at this pin: build.py:2134 constructs
+  MarkdownIt("gfm-like", {"html": False, ...}) (the old build.py:2022
+  line-number cite drifted; the config itself is intact) and a grep
+  for `data-src` over src/ (py/js/html) finds no emitter, so no
+  current markup reaches _decorate_images with data-src.
+- IMAGE-ASSET-004: build._hashed_leaf dotless branch (build.py:2641)
+  emits leaf.<digest>; server.py:80 _HASH_LEAF_RE requires a trailing
+  extension, so the provenance title at server.py:119-120 loses the
+  digest. Unchanged since PR 23.
+- IMAGE-ASSET-008: built two scratch projects (bare `gone.png` vs
+  `./gone.png` dangling same-dir refs); image_results records src
+  as-written (build.py:2749-2757), and calling upload._capture_refusal
+  directly shows the bare form REFUSED while the ./ form returns None
+  — the capture-skip gap is live. _local_image_path (build.py:2718-
+  2720) resolves ./name.png beside the source, so a landing upload
+  would silently capture it. The upload.py:372-374 comment still
+  generalizes the bare-leaf-only rule.
+- IMAGE-ASSET-009: three writable-load probes. shape1 (block scalar
+  body at EOF without trailing newline) froze 0 twice; shape3 (\x0c
+  form feed above the image) froze 0 twice — textio.py _BREAKS includes
+  \f so SourceText.lines splits there while the yaml/markdown line maps
+  do not; shape2 (two flow-style body scalars on one line) froze one
+  per load and converged on the second load, matching the original
+  "transient, converges" grading. git log --follow shows image_freeze.py
+  has exactly one commit (935488a), so "unchanged since PR 171" holds
+  structurally.
+- IMAGE-ASSET-010: wrapped image_freeze._image_count to sum prefix-parse
+  length: k=10 images -> 980 chars, k=40 -> 15650 chars (k x4, work
+  x16.0), confirming the quadratic source[:match.end()] re-parse at
+  image_freeze.py:38; the wrapper also counted freeze_images == 2 over
+  two writable loads, matching loader.py:162-163 (`if write:`).
+
+Difficulties:
+- First-run probe bug: wrote os.path.join(...) .write_bytes (str has no
+  such method) in three probes; fixed to open(...,"wb"). Reran cleanly.
+- The old build.py:2022 line cite no longer points at the markdown-it
+  config at this pin; re-located it at build.py:2134 by grep instead of
+  trusting the baseline line number.
+- No product source edits, no commits, no full test suite run.
+
+Finish state: FINISHED. All five findings verified at the pin; all
+remain PRESENT. Tracked tree unchanged (git status shows only these
+untracked in-prog-logs deliverables; .scratch/ is gitignored).

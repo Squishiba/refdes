@@ -1,0 +1,19 @@
+Task: current-main checks for manifest q02 (27 findings).
+Main snapshot: 8ff0cc8c74b6c4839108327e03a4c3d9d0048903.
+
+Status: COMPLETE — 27/27 IDs accounted for in current-main-q02.tsv.
+Result counts: 26 PRESENT, 1 FIXED. The three HIGH entries (#157, #163,
+#113) are reproduced; #113 requires a forced parse-guard failure and is
+therefore a defense-path finding rather than a routine-input failure.
+
+Qwen checked and wrote the first 24 rows in its isolated worktree. Its
+runtime stopped before the final KEY-GUARD rows; Codex Sol verified those
+three on the same main commit with targeted scratch probes and appended
+them to a copy of Qwen's output. The original partial Qwen TSV is retained
+at .scratch/reviews/current-main-checks/partial-q02.tsv, and the combining
+script is .scratch/reviews/current-main-checks/finish_q02.py. No source
+files were edited, and no full suite was run.
+
+Verification difficulty: Qwen sent a runtime-error notice and an incomplete
+response while still having written additional rows. The manifest ID audit,
+not the notice text, established its 24 completed rows.

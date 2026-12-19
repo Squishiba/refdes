@@ -1,0 +1,30 @@
+Verification slice current-main-next-doc-019 — HEAD confirmed 8ff0cc8c74b6c4839108327e03a4c3d9d0048903.
+
+All 8 rows settled; none UNCERTAIN.
+Status: 5 PRESENT (DOC-SCOPE-003, -004, -006, -008, -010), 3 FIXED (-005, -007, -009).
+Evidence: 4 REPRODUCED (-003, -007, -008, -010), 3 CODE_READ (-005, -006, -009), 1 DOC_READ (-004).
+
+Method: doc text re-read at current line numbers; code read at current line numbers;
+runtime checks in a scratch probe project at .scratch/probes/ds019 (standard
+hardware@3, site.assets [figures], pages dir, item with a source() calc line
+after real `refdes fetch`, item with nested-duplicate and multi-segment image
+srcs, page with a bare image ref). `refdes ... fetch` + `check` run for real;
+one in-process probe (load_project + parse + build, then
+build.hash_for_format / calc.parse_source_call / serve.sources._compose).
+No full test suite run — not needed; no commits.
+
+Difficulties:
+- Probe project config took three iterations against the real CLI: `pages:` is a
+  site: key naming a directory (not a top-level list); a `types:` block is a
+  hard error in refdes-project.yaml (lives in refdes-schema.yaml), so the probe
+  uses `standard: {base: hardware, version: 3}` instead.
+- The venv's editable refdes resolves from /home/jorb/work/refdes when cwd has
+  no ./src; all CLI/probe runs were made from the worktree root with
+  PYTHONPATH=$PWD/src so this checkout's code is exercised.
+- The three FIXED calls all have unchanged doc prose: -007 (compose guard shipped
+  in 59d2915 as a three-step round-trip on the unit-stripped rhs, not the
+  doc's literal one-step assert) and -009 (upload ambiguity gate reworked in
+  271ece6/#53 onto the build's own search) are FIXED on substance via later
+  commits that post-date the design PRs; -005 is FIXED because the shipped hover
+  shows the project-relative path + digest, never the absolute path the finding
+  assumed. Each row's evidence text records the remaining doc looseness.

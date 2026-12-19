@@ -1,0 +1,86 @@
+Task: Plan and delegate documentation humanizing and a separate optimization run.
+Started: 2026-09-27
+Status: In progress; worker planning has not yet completed.
+
+User preferences:
+- Orchestrator coordinates and reads short worker reports, not the documentation corpus.
+- Prefer local Qwen and free Space Bunny; Luna is available as a fallback/reviewer.
+- Four Qwen workers maximum. Check existing use before each launch.
+- Humanizing and optimization are separate passes.
+
+Initial orientation:
+- git status --short was clean.
+- Read AGENTS.md and the root dispatch-handoff.md; did not read project documentation.
+- Read the Paseo skill and all configured profile notes.
+- MCP list_agents showed only the two orchestrator sessions. Incorrectly described this
+  as zero active Qwen workers; the user corrected the count to TWO active workers.
+- Expanded agent listing still did not expose those workers. The local CLI could not
+  reach its daemon and the sandbox process list did not establish host-wide capacity.
+- Created a Paseo terminal to investigate host processes, but its capture showed an
+  existing server view instead of the requested process report. It is not a valid
+  capacity check. Do not interrupt that terminal or inference server.
+- Treat the two user-reported Qwen workers as occupied even when MCP lists omit them.
+  Launch at most ONE additional Qwen planning worker now, leaving one slot reserved.
+
+Proposed delegated planning:
+- Space Bunny: discover relevant existing plans and documentation navigation, inspect
+  a small representative sample, propose file-by-file humanizing work and validation.
+- Qwen: discover optimization plans, establish what is already optimized, propose a
+  measured performance pass. Runtime performance is the working assumption pending
+  the optional clarification sent to the user.
+- Both workers: read-only repository investigation; write only their own progress log
+  and .scratch artifacts. No edits to documentation or source during this planning step.
+- No additional workers, commits, staging, stashes, or broad cleanup.
+- Follow AGENTS.md verification rules; reports must identify evidence and uncertainties.
+
+Workers dispatched:
+- Space Bunny d72c23e6-2121-4ce2-a198-93a599a06a3d: documentation humanizing plan.
+- Qwen f4cca51c-b1be-4e40-9a1d-1f19781ec36b: optimization plan.
+- Both launches use the configured profile settings and notifyOnFinish=true.
+- Rechecked the MCP active list before Qwen launch, while retaining the TWO external
+  Qwen reservations. Accounted capacity is now THREE of FOUR; global count remains
+  independently unverified. Never subtract external reservations merely because an
+  MCP listing omits them.
+
+Execution structure after planning:
+1. Documentation worker names a first-page pilot and a sequential page queue.
+   Humanizing changes should preserve technical meaning, code/examples, field names,
+   anchors and links. Keep one page under active editing at a time. Use a worker to
+   review the pilot and to check preservation before expanding the pass.
+2. Optimization worker identifies existing work and a reproducible baseline. Rank
+   opportunities by measured benefit, risk, and implementation size. Begin with one
+   command and one implementation file; compare before/after behavior and performance.
+   Keep optimizations only when measurements support them. Run relevant correctness
+   checks; do not chase the pre-existing repo-wide ruff baseline.
+3. Keep documentation and source ownership separate. No editing begins until the
+   worker reports define concrete scope and account for concurrent work.
+4. Prefer Space Bunny for documentation and Qwen for code/checks. Luna is the configured
+   fallback if Space Bunny is unavailable. Reuse workers where practical and recheck
+   capacity before each new Qwen launch; external reservations still count.
+5. Orchestrator receives reports capped at 350 words, file lists, validation results,
+   measurements, and unresolved decisions. Documentation reading and substantive
+   reviews stay delegated. Every worker maintains its own progress log.
+
+Next: Consume finish notifications rather than polling agents; read concise worker
+reports and assemble the evidence-backed first-page/first-command plan.
+
+Documentation planning report received:
+- Space Bunny wrote .scratch/docs-humanizing-plan.txt and its own progress log.
+- Proposed pilot: a small section of docs/troubleshooting.md, with a separate
+  read-only style benchmark. Queue tutorials/guides before reference pages.
+- Worker reports generated content and possible factual inconsistencies; those are
+  worker findings, not independently verified orchestrator assertions.
+- Root read the worker plan and log, not the documentation pages.
+- Requested a bounded correction to the plan: distinguish whole generated pages
+  from generated blocks, scope concurrent-work checks to owned paths, avoid treating
+  CLI help as implementation proof, and avoid hard-coding disputed feature status.
+- Follow-up is plan-only, reuses the same free worker, and requires no docs reread.
+- Optimization report is still pending; no agent-status polling was used.
+
+Documentation planning refinement finished:
+- Space Bunny reports that all requested scope, ownership, evidence, and disputed-
+  wording corrections were applied to its plan and log only, without rereading docs.
+- Documentation planning is complete; the pilot and queue remain proposals for the
+  execution pass. No documentation or implementation changes have been made here.
+- Separate optimization planning remains in progress. Reuse the existing Qwen worker
+  when its report arrives; do not infer external workers have finished.

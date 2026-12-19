@@ -1,0 +1,82 @@
+# current-main resweep — four retrospective MEDIUM/LOW CLI refusal findings
+
+Pin: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (verified with
+`git rev-parse HEAD` in this worktree before any access; pwd confirmed).
+Rows: DIAG-TRACE-001 (MEDIUM, PR 67), DIAG-TRACE-006 (LOW, PR 109),
+DIAG-TRACE-008 (LOW, PR 141), KEY-GUARD-003 (LOW, PR 130).
+
+## Counts
+
+- PRESENT: 4 / 4
+- FIXED: 0, HISTORICAL_ONLY: 0, NOT_APPLICABLE: 0, UNCERTAIN: 0
+- Evidence levels: REPRODUCED x4 (DIAG-TRACE-008's "~20 more sites"
+  sub-clause is CODE_READ only — see below).
+
+## Method
+
+- Environment: the venv's `refdes`
+  (`/home/jorb/work/venv-refdes/bin/refdes`) resolves to
+  `/home/jorb/work/refdes/src` by default, so every CLI/probe run went
+  through `.scratch/sweep20261012/refdes`, a wrapper that puts this
+  worktree's `src` first on `PYTHONPATH`; `refdes.__file__` was printed and
+  confirmed as
+  `/home/jorb/.paseo/worktrees/16msma8v/resweep-cli-refusals-20261012/src/refdes/__init__.py`
+  in every probe (and the crash tracebacks show only worktree paths).
+- All probes are under `.scratch/sweep20261012/` and retained:
+  `probe_diag001.py` + `diag001.out`, `proj001` (editor probe project),
+  `proj-gitignore-binary`, `proj-gitignore-unreadable`, `proj-gitignore-dir`,
+  `proj-pages`, `proj-keyguard`, `proj-keyguard2`, the wrapper,
+  `write_tsv.py`.
+- Schema claims (KEY-GUARD fixture): ran `refdes schema` from an init'ed
+  project first; hardware@3 item types are
+  bound/component/group/log/requirement/test, and `requirement` content is
+  `body:` (a `text:` key is itself a rename ERROR) — the fixtures use that.
+- No product source modified, nothing committed, no full suite run.
+
+Per-row: see `current-main-resweep-cli-refusals.tsv`. In short —
+
+1. DIAG-TRACE-001 PRESENT/REPRODUCED: page/row/token of 5000 digits on
+   `/sources/propose` still kill the handler thread
+   (`sources.py:856` int() exceeds CPython's 4300-digit cap; the
+   isascii/isdigit guard bounds nothing), client gets RemoteDisconnected;
+   the `/sources/page` route has the same crash one call earlier via
+   `citations.py:311`. Controls (`page=abc`) still 422/400.
+2. DIAG-TRACE-006 PRESENT/REPRODUCED: non-UTF-8 and mode-000 `.gitignore`
+   now traceback out of the *pre*-read (`cli.py:1866`) with exit 1 and no
+   files written (half-creation gone for those two shapes), but the
+   `.gitignore`-as-directory shape still raises IsADirectoryError from
+   `scaffold.py:216` after `refdes-project.yaml` and `.vscode` are written —
+   traceback + half-created project retained at this pin.
+3. DIAG-TRACE-008 PRESENT/REPRODUCED: `pages.py:59` unchanged; a
+   mode-000 `pages/intro.md` makes `refdes check` and `refdes build` print
+   the absolute project path inside the warning at exit 0. The "~20 more
+   `except OSError`-composing sites" clause: at this pin
+   `grep -rn "except OSError as exc" src/refdes/` counts 34 sites (14 with
+   `{exc}` within 3 lines), consistent in magnitude with the claim, but the
+   individual sites were not verified — that part stays CODE_READ.
+4. KEY-GUARD-003 PRESENT/REPRODUCED: `refdes id` on an id-less item with a
+   duplicate `body:` (lines 3 and 4) writes `- id: REQ-001` at line 3 and
+   then prints (twice) the duplicate-key error naming lines 3 and 4, which
+   the write itself has moved to 4 and 5; `ids` never consults
+   `project.duplicate_key_files` (only `revise.py:912` reads it).
+
+## Difficulties
+
+- The first KEY-GUARD fixture used `text:` (renamed to `body:` in
+  hardware@3) on an item that already had an id, so the file was a load
+  error and `cmd_id` refused to write ("ids could not be checked in 2
+  file(s) that failed to load") — no shift happened. The finding needs the
+  item to be *pending* (missing id), which is what proj-keyguard2 shows.
+- The venv `refdes` silently points at the other checkout, so an
+  un-wrapped run would have measured the wrong tree; every probe prints /
+  traces back only to worktree paths to keep that provable.
+- No other blockers. Baseline leads held at this pin; the only drift
+  recorded is the 006 half-creation narrowing (pre-read moved it, directory
+  shape kept it), which the baseline had already noted.
+
+## Finish state
+
+Finished. All four rows decided at the pin with actual CLI/HTTP probes;
+deliverables `in-prog-logs/current-main-resweep-cli-refusals.tsv` and this
+`.txt` written; scratch probes retained under `.scratch/sweep20261012/`;
+tracked tree clean (no source changes, nothing committed).

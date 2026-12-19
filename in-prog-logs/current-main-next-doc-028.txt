@@ -1,0 +1,12 @@
+current-main verification slice next-doc-028 — 8 findings, all resolved at HEAD 8ff0cc8c74b6c4839108327e03a4c3d9d0048903 (confirmed via git rev-parse HEAD).
+
+Counts: PRESENT 1, FIXED 0, HISTORICAL_ONLY 7, NOT_APPLICABLE 0, UNCERTAIN 0.
+Evidence: REPRODUCED 6, DOC_READ 2, CODE_READ 0, HELP_ONLY 0, NONE 0.
+
+The one PRESENT row is REPORT-DRIFT-035: the overstated VS Code-filtering mechanism still stands in the unreleased changelog fragment (changelog.d/vscode-id-completion-range.fixed.md:7-9) and in the live docstring of tests/test_vscode_extension.py:289-293 (plus the :392 failure message) — live material, not history. The other seven are drift claims that survive only in PR bodies (outside the repo) and/or committed in-prog logs, which are unchanged since their merges; several underlying facts were re-verified with read-only commands (git show at the merge commits, git diff function counts, pytest --collect-only = 14 cases, git log range counts 17 vs 21, ruff 0.16.9 scoped run = 7 findings incl. both B905 at citations.py:709/:716 of the merge-commit file).
+
+Difficulties:
+- The PR 141 report cites the ruff claim at in-prog-logs/citation-absolute-path-leaks.txt:318-321, but the claim is at :280-281 in the committed file (296 lines at the merge and now); the content match is unambiguous, so the line-number discrepancy in the report itself was noted but did not change the verdict.
+- Historical suite counts measured at old merge commits (the 3135-vs-3146 part of DRIFT-032, the 3291 of DRIFT-037) cannot be re-run on this checkout without a full-suite run at the merge commit, which the task excludes; those halves were settled via the mechanism (git ancestry, collection counts) plus the reports' recorded runs, and the evidence text says so.
+- Ruff today is 0.16.9 and may differ from the merge-era tool, but the scoped run on the extracted merge-commit file reproduced the review's count and both cited B905 lines exactly.
+- All verification was read-only: the only writes were .scratch/probes/citations-at-141.py (extraction target for ruff) and the two in-prog-logs artifacts. No schema or CLI behavior claims were made, so no scratch project or schema probe was needed; pytest was used only for --collect-only of one file.

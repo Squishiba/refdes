@@ -1,0 +1,111 @@
+Task: stop the audit-only resweep, clean up idle review agents and workspaces,
+and begin focused fixes for confirmed findings.
+
+Progress (2026-10-12):
+- Canceled seven in-flight resweep agents. Archived 47 completed resweep
+  workspaces and 50 older idle PR review workspaces through Paseo.
+- Preserved reports and probes in .scratch/resweep-archive-20261012/ and
+  .scratch/pr-review-archive-20261012/; manifests record copied files.
+- Archived 17 additional idle retro-review agents attached to the main checkout.
+- Retained one resweep worktree because a mode-000 probe file could not be read
+  for a verified backup; retained two review workspaces whose agents were
+  running or in error state.
+- Started three separate Qwen fix branches from 8b6a52e: calc block anchors
+  (RENDER-ANCHOR-001/002/003), oversized PDF query integers (DIAG-TRACE-001),
+  and init/.gitignore refusal ordering (DIAG-TRACE-006).
+
+Difficulties: a scratch file in the remedy-runtime retry workspace has mode
+000 and is unreadable from the main checkout; cross-device hard-link backup
+also failed. The original worktree and archived agent were left intact.
+
+Status: cleanup finished; fix implementation and review in progress. No
+product source change has been integrated into main yet.
+
+Review update (2026-10-13): PDF query fix committed as 1358f0e. The diff
+bounds digit runs before int() in citations.page_number and PDF proposal
+selection, and adds live HTTP 400/422 regressions. Worker reports 239 targeted
+tests passed. Init fix committed as 84e8769 plus review follow-up 241b4a3;
+the follow-up closes a readable-but-read-only .gitignore half-creation found
+during review. I repeated that exact mode-0444 CLI probe against the updated
+branch: exit 2, named refusal, only the original .gitignore on disk. Worker
+reports 3608 full-suite tests passed, 2 skipped. Both branches remain separate
+and clean; calc anchor fix is still in progress. Main product source untouched.
+
+Further review: calc branch committed 886d157, but its page-level regex
+matched `data-id="calc-losses"` as an `id` attribute and renamed the real
+table anchor; reproduced with the branch helper. Sent a focused follow-up to
+the worker before integration. Local GitHub CLI auth check reports its active
+token invalid, so PR creation cannot be completed through gh until auth is
+restored. Local branches and tests remain available; no push attempted.
+
+Next implementation slices (2026-10-13): started separate Qwen worktrees for
+CITE-LOCK-005 (corrupt citation lockfile hidden by build's empty memo) and
+WRITE-ATOMIC-003 (preset writes can truncate config on ENOSPC). These were
+already reproduced in the resweep. Both branches target origin/main 8b6a52e;
+no new audit wave was started. Calc anchor review remains pending its follow-up.
+
+Calc anchor follow-up finished as 3f915a1 after 886d157. The reviewer-reproduced
+`data-id="calc-losses"` case now preserves the table's bare anchor; a second
+generated table still gets a unique suffix. I reran those exact assertions
+against the committed branch. Worker reports 220 targeted tests passed; branch
+tracked tree is clean. Started a new focused branch for EDITOR-API-007, the
+reproduced create-item lost update under an external write. Its implementation
+and review are pending.
+
+CITE-LOCK-005 worker committed 403ab84 (3606 passed, 2 skipped full suite),
+but review found a second-read interleaving: a later successful `read_lockfile`
+can clear `_lockfile_problem` while a previously memoized `{}` remains. This
+would again make the picker falsely say unpinned on an initial snapshot whose
+lockfile changes mid-build. Sent the worker a focused follow-up to store the
+memo and problem together; the branch is not yet marked ready.
+
+Citation follow-up committed cf0fd00: the memo-writing build sites now store
+records and problem from one read. A new live-serve test changes the lockfile
+between the `run_calcs` and `verify` reads, was red on 403ab84 (false 200
+unpinned), and is green after. Worker reports 271 passed/1 skipped plus 143
+other targeted passes. Branch tracked tree clean; review of this race is done.
+Archived its finished agent, preserving the branch/worktree. Began a separate
+Qwen fix branch for IMAGE-ASSET-006: `site.assets: ["../"]` lets the serve
+poller hash files outside the project root. This was reproduced in the prior
+resweep; no new audit wave.
+
+WRITE-ATOMIC-003 worker finished on separate branch at commit 1a9ca20.
+Three preset writes now use atomic_write_text. The committed fault-injection
+regressions cover failures during write/fsync and mode preservation; the
+worker verified 216 targeted tests and a full suite of 3609 passed, 2 skipped.
+I reviewed the source diff and progress log; the separate PERM-OWNER findings
+remain out of scope. The editor create lost-update branch is still in progress.
+
+Atomic-write review found a symlink regression. A real probe in
+.scratch/review_atomic_symlink/ used a symlinked refdes-project.yaml: on main,
+add_preset preserved the link and updated its target; on the fix branch,
+add_preset replaced the link with a regular file and left the target unchanged.
+The worker's branch is held from integration until this is resolved or
+explicitly documented as an accepted behavior change.
+
+IMAGE-ASSET-001 started in its own Qwen worktree after the atomic worker
+finished. Review of the site.assets branch found a second confinement path:
+load-time checks reject an escaping declared directory, but a symlinked file
+inside a valid directory is still yielded by the build and poller walks and
+opens an outside target. I sent that focused review to its worker before
+integration; runtime confinement needs coverage too.
+
+IMAGE-ASSET-001 completed on separate clean branch at c303bdb; the sort now
+orders mixed [path, None]/[path, digest] without a TypeError and preserves
+ordinary all-digest ordering. The worker reproduced the pre-fix CLI crash,
+then the post-fix missing-image diagnostic; 70 targeted tests and a full
+suite of 3603 passed, 2 skipped. Its agent was archived and branch kept.
+Started a new Qwen reviewer/implementer in the atomic branch workspace to
+repair the symlink regression above, with a focused test requirement.
+
+EDITOR-API-007 completed on separate clean branch at 5bd62cf. The create
+path now rechecks the destination revision immediately before replacing an
+existing file, retries after one external move, and refuses after repeated
+moves without reserving an id. Five deterministic service/HTTP regressions
+were red pre-fix and green post-fix; worker reports full suite 3607 passed,
+2 skipped. Review accepts the documented residual syscall gap between final
+check and os.replace; the branch materially closes the prior seconds-long
+overlay-gate window but does not claim a universal guarantee against writers
+which ignore the project lock. Its agent was archived. Started one Qwen
+worktree for CITE-LOCK-003 (plain fetch skips an existing pin with no count,
+check stays silent, build publishes unchecked #page=99).

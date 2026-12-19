@@ -1,0 +1,95 @@
+Resweep: current-main TEST-GAP set C — method, counts, difficulties, finish state
+=================================================================================
+
+Task: re-sweep five retrospective findings (TEST-GAP-011, -012, -013, -015, -016)
+from the embedded manifest against pinned commit
+8b6a52e63b93e02f93e56242a75eca2b8cc94271. Worked only inside
+/home/jorb/.paseo/worktrees/16msma8v/resweep-test-gap-c-20261012. No product
+source edited, nothing committed, no stash, no recursive deletes, no writes
+outside this checkout (probes live in .scratch/probes/, left in place).
+
+Environment verification
+------------------------
+- pwd == the required worktree path; git rev-parse HEAD == 8b6a52e...4271 (exact
+  match to the pinned commit); `git status --porcelain` empty (clean tracked
+  tree); branch resweep-test-gap-c-20261012.
+- AGENTS.md read in full. Key rules honoured: verify CLI by running it /
+  `--help`, verify schema claims by `refdes schema`, cite the file/command
+  checked, scratch in .scratch/ (gitignored), never stash, stage explicitly.
+- Runtime-source guard: the venv at /home/jorb/work/venv-refdes imports refdes
+  from a DIFFERENT checkout by default (/home/jorb/work/refdes/src). Every
+  runtime claim below therefore forced PYTHONPATH to this worktree's src first;
+  confirmed `refdes.__file__` resolves to
+  .../resweep-test-gap-c-20261012/src/refdes/__init__.py (version 0.5.0) before
+  any probe/pytest. Mutation copies under .scratch/probes/*mut were placed first
+  on PYTHONPATH (then this src) and their `.__file__` asserted to prove the
+  mutant was the one executing.
+
+Counts
+------
+Manifest order / status / evidence_level:
+  1. TEST-GAP-011  PRESENT  REPRODUCED
+  2. TEST-GAP-012  PRESENT  CODE_READ
+  3. TEST-GAP-013  PRESENT  REPRODUCED
+  4. TEST-GAP-015  PRESENT  REPRODUCED
+  5. TEST-GAP-016  PRESENT  REPRODUCED
+Totals: 5 PRESENT, 0 FIXED, 0 HISTORICAL_ONLY, 0 NOT_APPLICABLE, 0 UNCERTAIN.
+Evidence levels: 4 REPRODUCED, 1 CODE_READ.
+
+Method per row
+--------------
+- TEST-GAP-011 (history read-side discriminator): read src/refdes/history.py
+  (edge tuple now at 501-505, collision raise 506-509). Ran append_event twice
+  on one target with distinct fingerprints -> 2 distinct event ids, load_events
+  returns 2; the pre-discriminator third element collapses to the same edge. Built
+  a mutation copy with `or data.get("fingerprint")` removed from the read edge and
+  confirmed load_events raises HistoryError. Grepped the whole suite: exactly one
+  `append_event(..., "redaction", ...)` (tests/test_history.py:493); the two
+  CLI "redact twice" tests end in a no-op with one redaction event on disk, so no
+  test appends two redactions of one target and reads the store back. Mutation keeps
+  the 45 history tests green -> gap is real.
+- TEST-GAP-012 (amends declared, never posted): CODE_READ. Confirmed the fixture
+  lines (:55, :76) are the only amends references in test_serve_editor_e2e.py and
+  that every add_link step uses verb "satisfies". Added nuance: amends/amended_by
+  ARE exercised in other files, so the inverse is not globally untested.
+- TEST-GAP-013 (pre badge-suppression guard): confirmed guard at server.py:254-257;
+  probed MarkdownIt(gfm-like, html:False) to show fences always gain a trailing
+  newline and raw <pre> is escaped -> the inner never equals the bare value at :242,
+  so the guard branch at :255 is never reached; grep shows no test names pre_regions;
+  a mutation copy that always emits the badge keeps 19 preview tests green.
+- TEST-GAP-015 (ls vs serve q haystack divergence): confirmed cli.py:751 haystack
+  includes item.id but serve filters.py:145 haystack does not; placeholder still
+  "title or tags" (filters.js:104); parity rule only in filters.py:11-14 docstring;
+  `refdes ls --help` confirms id/tags/former_ids in ls. Built .scratch/probes/t15
+  and reproduced: `refdes ls REQ-001` -> rc 0 / 1 row, serve q=REQ-001 -> []. No test
+  pins either side.
+- TEST-GAP-016 (0.0.0+unknown module fallback): confirmed __init__.py:19-22; control
+  `python3 -S` import prints 0.0.0+unknown; a mutation copy with the except branch
+  removed makes `python3 -S import refdes` raise PackageNotFoundError while the venv
+  suite (dist installed) still passes 6/6; noted the CLI's separate try/except
+  (cli.py:2526-2528) is what its fallback test actually exercises, not the module branch.
+
+Difficulties
+------------
+- Line drift: TEST-GAP-011's cited history.py:481-485 had moved to 501-505, and
+  TEST-GAP-015/016 cited lines also shifted. Resolved by re-reading the current
+  files and citing current line numbers rather than the manifest's.
+- Test suite grew since the manifest: a NEW test
+  (test_history_commands.py:386 test_a_redaction_fingerprint_that_reads_as_a_number_still_loads)
+  was added. On reading it, it targets the fingerprint-as-a-number /
+  fingerprint-in-successor_key mis-validation flake with a SINGLE redaction event
+  (its "second redact" is a no-op), so it does not close the two-redactions-of-one-
+  target gap; TEST-GAP-011 stays PRESENT (confirmed by the surviving mutation).
+- TEST-GAP-012 required nuance so as not to overclaim: the inverse link is exercised
+  in test_serve_create.py / test_integration.py, but not through the cited e2e fixture.
+- The project's config split means a bare `types:` in refdes-project.yaml is now a hard
+  error (AGENTS.md), so the throwaway probe projects place types:/link_types: in
+  refdes-schema.yaml; the first t15 probe hit that and was corrected.
+- No sibling/external source was needed; all evidence came from this checkout.
+
+Finish state
+------------
+FINISHED. All five rows resolved with evidence; each status is honest and
+each evidence_level matches how it was established. Artifacts written and
+validated (exact tab header `id\tstatus\tevidence_level\tevidence`, exactly five
+rows in manifest order, one evidence field per row).

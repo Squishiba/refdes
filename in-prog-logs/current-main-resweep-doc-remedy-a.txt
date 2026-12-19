@@ -1,0 +1,77 @@
+# current-main-resweep-doc-remedy-a
+
+Resweep of the four DOC-REMEDY findings (004, 005, 008, 010) against pinned
+commit 8b6a52e63b93e02f93e56242a75eca2b8cc94271, in worktree
+/home/jorb/.paseo/worktrees/16msma8v/resweep-doc-remedy-a-20261012.
+
+## Result counts
+
+- FIXED: 2 (DOC-REMEDY-004, DOC-REMEDY-005)
+- PRESENT: 2 (DOC-REMEDY-008, DOC-REMEDY-010)
+- HISTORICAL_ONLY / NOT_APPLICABLE / UNCERTAIN: 0
+- evidence_level: REPRODUCED for all four
+
+## Method
+
+Verified pwd, HEAD == 8b6a52e, clean tracked tree before touching anything;
+read AGENTS.md. All runtime work used
+PYTHONPATH=<worktree>/src with /home/jorb/work/venv-refdes/bin/{python,refdes};
+the default venv import points at /home/jorb/work/refdes/src, so every probe
+asserted refdes.__file__ starts with the worktree path before trusting any
+result. `refdes schema` was run from the repo-root project (the repo is its
+own refdes project) into .scratch/resweep-a/schema.json; it carries the item
+schema only, not project settings -- the settings-validation claims were
+verified by running the real config load instead, and that nuance is noted in
+the TSV. Probes live in .scratch/resweep-a/ (probe-004-005.py plus generated
+proj-current, proj-keepcopy, proj-010, proj-008, schema.json) and are left
+there per AGENTS.md. No product files edited, no commits, no stash.
+
+- 004/005: extracted the §7.1/§7.2 fences from docs/design/candidate-parts.md
+  at HEAD and from the 7b37229 blob, yaml.safe_load'd both (HEAD parses, the
+  old blob fails with the originally reported block-mapping error), then built
+  §7.2 verbatim as a real list file (bounds wrapped under items:, dummy
+  datasheets, `refdes fetch` to lock source() values): 0 build errors.
+  Restoring keep_copy: true on the local citation paths reproduced the finding
+  error verbatim, confirming the code rule is alive but the doc example no
+  longer trips it. Fix commits 0686099 (#181) and 7dc4a42 (#188) both predate
+  the pinned commit.
+- 008: grep confirmed the "project-suppressible" wording still at
+  docs/parts.md:118, changelog.d/candidate-list-layout.added.md:5, and
+  additionally docs/design/candidate-parts.md:581. Ran refdes check with
+  suppress: [dead-defaults-status] -> configuration error, exit 2; ran
+  refdes --help and refdes check --help (no quiet/suppress flag; the --help
+  "suppresses"/"suppressed" hits are the --no-write write-back list and the
+  audit baseline-field records, neither of which suppresses warnings); watched
+  the warning fire live from parse.py _warn_dead_defaults_status.
+- 010: ran the scenario live in .scratch/resweep-a/proj-010: keys minted,
+  `refdes revision base`, deleted REQ-002, added an unkeyed REQ-003 with
+  0.971 title similarity -> `refdes former-ids propose` printed
+  "no candidate former-id mappings found" exit 0. A/B control: stripping
+  `key:` from the baseline records made the same pair propose at confidence
+  98%, isolating the keyed skip. The doc section has moved (:1605-1691) but
+  the finding-relevant sentences are unchanged since the #39 merge (section
+  diff vs 0b48fa1 shows only example old-title fill-ins); former_ids.py still
+  returns early for keyed baselines (:125-145) with the difflib pass
+  keyless-only (:161-169).
+
+## Difficulties
+
+- First proj-010 attempt reproduced a genuine rename instead of the
+  finding's scenario: the file mv carried REQ-002's minted key: into REQ-003,
+  so propose correctly returned an exact (surrogate key) candidate. Deleting
+  the key: line from the new item made it a true new item and the skip
+  reproduced.
+- Line-number drift everywhere (build.py 378->466, parse.py 1288->1417,
+  cli-reference.md former-ids section 1348->1620): cited current file:line
+  for everything and verified the text at those lines rather than trusting
+  the manifest's cites.
+- The venv's default refdes import resolves to the original
+  /home/jorb/work/refdes checkout; without the PYTHONPATH+__file__ discipline
+  every runtime claim would have measured the wrong tree.
+
+## Status
+
+Finished. All four findings swept at the pinned commit with commands run and
+probes left in .scratch/resweep-a/. TSV at
+in-prog-logs/current-main-resweep-doc-remedy-a.tsv (header id/status/
+evidence_level/evidence, four rows, manifest order, validated with awk).

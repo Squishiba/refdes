@@ -1,0 +1,79 @@
+current-main-doc01 — verification of 24 historical DOC-DRIFT findings against main
+
+Task: verify manifest
+/home/jorb/work/refdes/.scratch/reviews/current-main-checks/remaining-doc-01.jsonl
+(ids DOC-DRIFT-020 .. DOC-DRIFT-043, from PR reports pr-8/9/10/11/12/13/14/15/16/17/18/20/21/22/24/168)
+against HEAD 8ff0cc8c74b6c4839108327e03a4c3d9d0048903 (verified; clean tree at start).
+
+Counts
+- 24/24 IDs written, in manifest order, to in-prog-logs/current-main-doc01.tsv
+  (4 tab-separated columns: id, status, evidence_level, evidence; validated:
+  order match, 4 columns per row, all enum values legal, no omissions).
+- Status: PRESENT 19, HISTORICAL_ONLY 4 (020, 036, 037, 042), FIXED 1 (030).
+- Evidence: REPRODUCED 8, CODE_READ 12, DOC_READ 4.
+
+What "PRESENT" means here: the defect the finding describes is still observable at
+8ff0cc8 (line numbers in the original reports have in several cases drifted further —
+e.g. run_checks moved 1234 -> build.py:1496 — the TSV evidence cites current lines).
+
+Coverage of verification methods (per AGENTS.md):
+- Baseline: full suite run in this worktree at 8ff0cc8 (PYTHONPATH=src, venv-refdes):
+  3336 passed, 10 skipped, 0 failed (.scratch/pytest-main-baseline.txt). The old
+  pint micro-sign failure (PR 15's HIGH) is green on main — fixed by merge commit
+  6bb1363 "fix(calc): pin the displayed micro sign instead of taking pint's (#47)"
+  (git log --oneline -i --grep='micro sign'); relevant context, not an assigned ID.
+- Reproduced live (8 IDs): 022 ({{...}} in item body: check clean, build renders it
+  literally), 027 (non-enum status mapping -> "Declared choices: ."), 029 (init
+  advertises candidates layout to `standard: none` projects; `refdes new component
+  --list` then fails, exit 2), 031 (comma-bearing link target -> proof-mismatch
+  Refusal via plan_patch), 032 (composite `against=` refused by {{compare}} while
+  identical composite in checks: resolves — probe project with real minted key),
+  034 (spec's migration grep counts the wrong fences on a hand-built sample),
+  036 (bad-named fence inside a YAML-list `body:` scalar DOES error at current main
+  — that's why 036 is HISTORICAL_ONLY), 043 (duplicate calc block name in a YAML-list
+  body prints "first at line 2, again at line 2").
+- CLI claims checked by running the actual command/help: refdes init --standard none,
+  refdes new component --list, refdes check/build in probe projects, refdes history
+  capture --help (per AGENTS.md).
+- Schema claims: probe projects declare types via refdes-schema.yaml (current two-file
+  config layout). Publishing status checked by building docs-site/ (build succeeded,
+  gitignored output at _docs/): docs/design/*.md ARE published (design-candidate-parts.html,
+  design-named-calc-blocks.html, ...; pages.load_pages walks ../docs recursively —
+  pages.py:39-42 — and site.nav only orders reading, docs-site/refdes-project.yaml:64-65).
+  So design-doc misquotes (021-024, 034, 035, 038, 040) are live user-facing material and
+  were scored PRESENT accordingly. The four HISTORICAL_ONLY rows: 037 (claim confined to
+  the closed PR body; tree never carried it), 042 (contradiction lived between two closed
+  PR bodies; surviving in-tree line is a self-consistent snapshot), 020 (docs quote a
+  still-live message prefix; only an internal code comment is loose), 036 (predicted
+  consequence empirically disproved at main; only a historical scoping list omits the
+  matcher name).
+- Code/doc reads with current file:line for all remaining IDs; git log -L / git log --
+  used for provenance (025 edit-ui.js, 026 security test, 033/041/042 in-prog logs,
+  039 changelog fragment still pending in changelog.d/).
+
+Difficulties
+- Line numbers in the 2026-era reports have drifted heavily (parse.py 601-627 is now a
+  different function entirely; run_checks moved ~260 lines); every citation was
+  re-derived against 8ff0cc8 rather than trusted.
+- Two reports (pr-14.md, pr-12/17/20/24 pattern) have interleaved/truncated prose in
+  the middle of the file (an earlier compaction artifact of the report itself); the
+  manifest finding text was the authoritative statement and all matched the readable
+  report sections.
+- One denied command (rm -rf of a probe dir) early on; worked around with fresh probe
+  directories, nothing needed re-doing. One write_file initially targeted the
+  read-only original-reports directory — correctly refused by the edit gate, no
+  original report was touched (tree verified: only the new TSV + summary are added,
+  .scratch probes are gitignored).
+- 036 is the subtle call: the finding (spec omits FENCE_OPEN_RE from its surface list)
+  is literally true of the spec text, and was scored HISTORICAL_ONLY per the
+  PR-body/spec-only rule — its *consequence* ("YAML-list item bodies stay silently
+  ignored") was empirically disproved at current main (grammar error fires), so no
+  user-facing material misbehaves.
+- 020 similar: the docs page quotes an abbreviation of a warning the tool still emits
+  with the same prefix (build.py:3085-3092); only the internal docs_url.py comment
+  ("word for word") remains loose, which is not user-facing.
+
+Exact coverage: every manifest ID verified once, in order, one at a time, against
+8ff0cc8. No source edits, no commits, no PR actions, no subagents. Probes left in
+.scratch/ (probe022, probe027, probe029, probe031.py, probe032b, probe034, probe036,
+probe043, pytest-main-baseline.txt).

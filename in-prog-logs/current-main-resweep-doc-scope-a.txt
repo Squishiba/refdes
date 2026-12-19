@@ -1,0 +1,41 @@
+Resweep: current-main-resweep-doc-scope-a
+Pinned commit: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (verified HEAD; tracked tree clean at start)
+Date: 2026-10-12
+
+Counts (4 rows, manifest order):
+- PRESENT: 4 (DOC-SCOPE-003, DOC-SCOPE-004, DOC-SCOPE-014, DOC-SCOPE-017)
+- FIXED: 0 | HISTORICAL_ONLY: 0 | NOT_APPLICABLE: 0 | UNCERTAIN: 0
+- evidence levels: REPRODUCED x2 (003, 017), CODE_READ x1 (014), DOC_READ x1 (004)
+
+Method:
+- Verified pwd, `git rev-parse HEAD`, empty `git status --porcelain`, read AGENTS.md.
+- Forced own checkout's src first via PYTHONPATH=<checkout>/src; confirmed
+  refdes.__file__ and refdes.build.__file__ resolve inside this worktree before
+  any runtime claim (venv entry-point /home/jorb/work/venv-refdes/bin/refdes loads
+  it, version 0.5.0 matching pyproject).
+- CLI/schema claims verified by actually running `refdes -c <probe>/refdes-project.yaml
+  check|schema`; probes live in .scratch/probes/resweep-doc-scope-a/{ds003,ds017} and
+  were left in place per AGENTS.md.
+- All claims cited against current file:line at the pinned commit (no product-source
+  edits, no commits, no stash, no writes outside the checkout).
+
+Difficulties / drift found while verifying:
+- Line numbers in the manifest's evidence had all shifted since the originals
+  (thread-workbench.md grew a new 7a section; candidate-parts/backlog unchanged).
+  Matched by wording, not by line number, then re-cited current lines.
+- The living-notes quote backing DOC-SCOPE-004 ("refdes serve remains an optional
+  client proposal, not a prerequisite") has been rephrased and moved from :546 to
+  :575-577 ("stays an optional surface ... not a prerequisite"); matched on meaning.
+- hardware@3 base types no longer include `decision` (live `refdes schema` $defs:
+  bound/component/group/log/requirement/test), so the ds003 probe used `component`
+  instead; reproduction output otherwise matches the original evidence exactly
+  (leaf-name-of-path never searched; bare dup ambiguous).
+- design-debate is fully retired in hardware@3 (no v3 presets dir), so the DS-017
+  live schema probe pinned hardware@2 where the preset still exists; v3's only
+  grouping is the base `group`/`part_of` type, which is a different thing.
+- NON_SCALAR_FIELD_TYPES gained `tasks` since the original code-read; does not
+  change the finding (still no `refdes`), noted as nuance in the TSV.
+
+Finish state: FINISHED. All 4 manifest rows resolved with evidence; TSV and this
+companion written; artifacts validated (header exact, 4 data rows in manifest
+order, 4 tab-separated fields per line). No blockers.
