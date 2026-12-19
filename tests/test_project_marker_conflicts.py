@@ -9,12 +9,13 @@ there). The builder ignores the nested file by design, so the one thing
 that helps is saying so:
 
 - a marker ABOVE the chosen root: this command is building a nested
-  project; the outer one is being ignored;
-- a marker inside items/: the builder ignores it (the root marker is the
-  project); a stray init in a subdirectory writes exactly this.
-
-Both are warnings, never blocks: deliberate nesting (a monorepo of
-projects) is legitimate.
+  project; the outer one is being ignored; a warning, because a monorepo
+  of projects nests markers deliberately;
+- a marker inside items/: a build input that is not an item file, in a
+  place no legitimate project puts one. The walk's .yaml filter feeds it
+  to the item loader, where it blocked the build as a parse error before
+  0.9.1; it stays blocked, with a message that names the cause (a stray
+  `refdes init` in a subdirectory writes exactly this).
 """
 
 from __future__ import annotations
@@ -39,6 +40,10 @@ def _warn_text(project) -> str:
     return "\n".join(d.message for d in project.warnings)
 
 
+def _error_text(project) -> str:
+    return "\n".join(d.message for d in project.errors)
+
+
 def test_marker_above_the_chosen_root_warns(tmp_path):
     write_project_config(tmp_path, MINI)
     sub = tmp_path / "sub"
@@ -51,7 +56,7 @@ def test_marker_above_the_chosen_root_warns(tmp_path):
     assert "refdes init" in text
 
 
-def test_marker_inside_the_item_tree_warns(tmp_path):
+def test_marker_inside_the_item_tree_blocks_the_build(tmp_path):
     write_project_config(tmp_path, MINI)
     items = tmp_path / "items"
     items.mkdir()
@@ -61,8 +66,8 @@ def test_marker_inside_the_item_tree_warns(tmp_path):
     (items / "note.yaml").write_text("items: []\n", encoding="utf-8")
     project = load_project(config_path=str(tmp_path / "refdes-project.yaml"))
     parse.load_items(project)
-    text = _warn_text(project)
-    assert "inside the item tree is ignored" in text
+    text = _error_text(project)
+    assert "inside the item tree is not an item file" in text
     assert "delete it" in text
 
 
