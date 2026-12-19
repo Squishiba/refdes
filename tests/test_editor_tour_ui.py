@@ -318,7 +318,7 @@ results.itemPaneNavsOk =
   tour.destroy();
 }
 
-// -- a practice step: the blocker yields clicks; meeting the goal advances
+// -- a practice step: the overlay yields clicks; meeting the goal advances
 {
   locationStub.hash = '#/items';
   const steps = [
@@ -330,13 +330,13 @@ results.itemPaneNavsOk =
   ];
   const tour = startTour({ doc: documentStub, win: windowStub, loc: locationStub, storage: storageStub(), steps });
   await tick(40);
-  const blocker = findByClass(documentStub.body, 'tour-blocker');
-  results.practiceClassOn = (blocker.className || '').split(/\s+/).includes('practice');
+  const overlay = findByClass(documentStub.body, 'tour-overlay');
+  results.practiceClassOn = (overlay.className || '').split(/\s+/).includes('practice');
   locationStub.hash = '#/items/REQ-001';
   await tick(40);
   results.practiceAdvanced = counterText() === '2 / 2';
-  const blocker2 = findByClass(documentStub.body, 'tour-blocker');
-  results.practiceClassOff = !(blocker2.className || '').split(/\s+/).includes('practice');
+  const overlay2 = findByClass(documentStub.body, 'tour-overlay');
+  results.practiceClassOff = !(overlay2.className || '').split(/\s+/).includes('practice');
   tour.destroy();
 }
 
@@ -344,7 +344,11 @@ results.itemPaneNavsOk =
 {
   locationStub.hash = '#/items';
   const link = mk('a', 'item-link');
-  link.href = '#/items/REQ-007';
+  // The real anchor: the href ATTRIBUTE carries the relative '#/items/ID'
+  // the router matches, while the .href IDL getter resolves it to an
+  // absolute URL. The engine must read the attribute.
+  link.setAttribute('href', '#/items/REQ-007');
+  link.href = 'http://host/#/items/REQ-007';
   const row = mk('li', 'item-row');
   row.appendChild(link);
   listPane.appendChild(row);
@@ -537,11 +541,18 @@ def test_every_class_the_tour_builds_has_a_rule():
     for cls in (".tour-spotlight", ".tour-popover", ".tour-btn .ico"):
         assert cls in css[at:], f"{cls} is animated but not disabled under reduced motion"
 
-    # a practice step makes the blocker click-through, and the open invite
-    # bar pushes the Navis pill/panel clear of its buttons
+    # a practice step makes the OVERLAY click-through (the overlay is the
+    # full-viewport hit target; a pass-through blocker inside it is inert),
+    # the popover keeps its clicks, and the open invite bar pushes the
+    # Navis pill/panel clear of its buttons
     tour_css = open(os.path.join(STATIC, "tour.css"), encoding="utf-8").read()
-    at = tour_css.index(".tour-blocker.practice")
-    assert "pointer-events: none" in tour_css[at:at + 120]
+    at = tour_css.index(".tour-overlay.practice {")
+    assert "pointer-events: none" in tour_css[at:at + 80]
+    at = tour_css.index(".tour-overlay.practice .tour-popover")
+    assert "pointer-events: auto" in tour_css[at:at + 160]
+    assert ".tour-blocker.practice" not in tour_css, (
+        "the blocker rule is inert while the overlay itself eats clicks"
+    )
     for sel in (
         "body.tour-invite-open .navis-toggle",
         "body.tour-invite-open .navis-panel",
