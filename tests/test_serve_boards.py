@@ -79,14 +79,14 @@ def project_root(tmp_path):
     write_project_config(tmp_path, SCHEMA)
     a = tmp_path / "items" / "board-a"
     a.mkdir(parents=True)
-    (a / "r.yaml").write_text(A_ITEMS, encoding="utf-8")
+    (a / "r.yaml").write_text(A_ITEMS, encoding="utf-8", newline="")
     b = tmp_path / "items" / "brd-b"
     b.mkdir(parents=True)
-    (b / "r.yaml").write_text(B_ITEMS, encoding="utf-8")
+    (b / "r.yaml").write_text(B_ITEMS, encoding="utf-8", newline="")
     refdes = tmp_path / ".refdes"
     refdes.mkdir()
-    (refdes / "log-seal-board-a.yaml").write_text(SEAL_A, encoding="utf-8")
-    (refdes / "log-seal-board-b.yaml").write_text(SEAL_B, encoding="utf-8")
+    (refdes / "log-seal-board-a.yaml").write_text(SEAL_A, encoding="utf-8", newline="")
+    (refdes / "log-seal-board-b.yaml").write_text(SEAL_B, encoding="utf-8", newline="")
     return tmp_path
 
 
@@ -106,7 +106,13 @@ def read_bytes(path) -> bytes:
 
 
 def config_text(root) -> str:
-    return (root / "refdes-project.yaml").read_text(encoding="utf-8")
+    # Read with ``newline=""`` so the string carries the file's real bytes:
+    # ``read_text()`` (text mode) folds CRLF to LF, so a config that already
+    # uses CRLF would compare LF here against a raw ``read_bytes()`` decode
+    # (CRLF) in the byte-identity assertions below -- a Windows-only skew.
+    # ``open(..., newline="")`` (not ``read_text(newline=)``, a 3.13 keyword).
+    with open(root / "refdes-project.yaml", "r", encoding="utf-8", newline="") as fh:
+        return fh.read()
 
 
 def boards_span(text: str) -> tuple[str, str]:
@@ -365,6 +371,112 @@ def test_rename_keeps_config_bytes_outside_the_boards_span(served):
     # author's quoting style (a rename rewrites the key line, not the entries)
     assert '    label: "Board A"' in boards_span(after)[1]
     assert "# power rails board" in boards_span(after)[1]
+
+
+# ------------------------------------------- line-ending fidelity (Windows CI)
+#
+# The board route's own promise is that everything outside the boards: span
+# keeps its EXACT bytes. On Windows a text-mode write/read turns LF into CRLF
+# (and folds CRLF back to LF), so the fixtures write LF bytes verbatim and
+# `config_text` reads raw. These tests pin the promise on a config that
+# already uses CRLF, on Linux (file I/O with newline=""/bytes is identical on
+# every platform), so the Windows-only skew is caught here.
+
+def _write_project(root, eol: str) -> None:
+    """Lay out the fixture project with the config's (and items'/seals')
+    terminators set to `eol`, so a byte-identity assertion can prove a board
+    operation preserved the file's own line-ending style."""
+    write_project_config(root, SCHEMA)
+    cfg = root / "refdes-project.yaml"
+    cfg.write_bytes(cfg.read_bytes().replace(b"\n", eol.encode("utf-8")))
+    a = root / "items" / "board-a"
+    a.mkdir(parents=True)
+    (a / "r.yaml").write_bytes(A_ITEMS.replace("\n", eol).encode("utf-8"))
+    b = root / "items" / "brd-b"
+    b.mkdir(parents=True)
+    (b / "r.yaml").write_bytes(B_ITEMS.replace("\n", eol).encode("utf-8"))
+    refdes = root / ".refdes"
+    refdes.mkdir()
+    (refdes / "log-seal-board-a.yaml").write_bytes(SEAL_A.replace("\n", eol).encode("utf-8"))
+    (refdes / "log-seal-board-b.yaml").write_bytes(SEAL_B.replace("\n", eol).encode("utf-8"))
+
+
+def test_the_item_fixture_writes_the_constant_bytes(tmp_path):
+    # The board fixtures write their LF item/seal constants and then assert
+    # `read_bytes(...) == <CONST>.encode()` (LF). A Windows text-mode write
+    # turns LF into CRLF on disk, so that assertion fails there -- the exact
+    # Windows-only failure of test_remove_force_keeps_the_history. Writing
+    # with newline="\\r\\n" reproduces Windows text mode on Linux; the
+    # fixtures write newline="" so the bytes on disk are the LF constant on
+    # every platform.
+    p = tmp_path / "r.yaml"
+    with open(p, "w", encoding="utf-8", newline="\r\n") as fh:  # Windows text mode
+        fh.write(B_ITEMS)
+    assert p.read_bytes() == B_ITEMS.replace("\n", "\r\n").encode("utf-8")
+    assert p.read_bytes() != B_ITEMS.encode("utf-8")  # the LF assertion breaks
+    with open(p, "w", encoding="utf-8", newline="") as fh:  # the fixture fix
+        fh.write(B_ITEMS)
+    assert p.read_bytes() == B_ITEMS.encode("utf-8")
+
+
+def test_config_text_returns_the_config_bytes_verbatim(tmp_path):
+    # The byte-identity asserts compare config_text() with a raw
+    # read_bytes().decode(); that is only fair if config_text hands back the
+    # file's real terminators. A text-mode read_text() folds CRLF to LF, so a
+    # CRLF config comes back LF and the comparison lies -- passing on Linux
+    # while hiding the Windows skew.
+    crlf = SCHEMA.replace("\n", "\r\n")
+    (tmp_path / "refdes-project.yaml").write_bytes(crlf.encode("utf-8"))
+    assert config_text(tmp_path) == crlf
+    (tmp_path / "refdes-project.yaml").write_bytes(SCHEMA.encode("utf-8"))
+    assert config_text(tmp_path) == SCHEMA  # an LF config stays LF
+
+
+def test_a_crlf_config_keeps_its_line_endings_outside_the_boards_span(tmp_path):
+    # A user's config that already uses CRLF: a rename must not touch a byte
+    # of it outside the boards: span -- terminators included.
+    _write_project(tmp_path, "\r\n")
+    app = EditorApp(str(tmp_path / "refdes-project.yaml"), poll_interval=60)
+    app.start()
+    try:
+        client = Client(app)
+        cfg = tmp_path / "refdes-project.yaml"
+        before = cfg.read_bytes()
+        status, _payload = client.api_post(
+            "/api/boards", {"op": "rename", "name": "board-a", "new_name": "board-pwr"}
+        )
+        assert status == 200, _payload
+        after = cfg.read_bytes()
+        assert b"\r\n" in after, "the rename folded the config to LF"
+        assert boards_span(after.decode("utf-8"))[0] == boards_span(before.decode("utf-8"))[0]
+        # config_text must agree with the raw read (the config_text fix)
+        assert boards_span(config_text(tmp_path))[0] == boards_span(before.decode("utf-8"))[0]
+    finally:
+        app.stop()
+
+
+def test_a_crlf_item_file_keeps_its_bytes_after_a_force_remove(tmp_path):
+    # force-remove drops board-b from the registry and leaves its folder,
+    # items and seal: brd-b/r.yaml (which names no board:) keeps its exact
+    # CRLF bytes, and the config outside the boards: span is byte-identical.
+    _write_project(tmp_path, "\r\n")
+    app = EditorApp(str(tmp_path / "refdes-project.yaml"), poll_interval=60)
+    app.start()
+    try:
+        client = Client(app)
+        b_file = tmp_path / "items" / "brd-b" / "r.yaml"
+        b_before = b_file.read_bytes()
+        status, _payload = client.api_post(
+            "/api/boards", {"op": "remove", "name": "board-b", "force": True}
+        )
+        assert status == 200, _payload
+        assert b_file.read_bytes() == b_before == B_ITEMS.replace("\n", "\r\n").encode("utf-8")
+        cfg = tmp_path / "refdes-project.yaml"
+        assert boards_span(config_text(tmp_path))[0] == boards_span(
+            cfg.read_bytes().decode("utf-8")
+        )[0]
+    finally:
+        app.stop()
 
 
 # ------------------------------------------------------------------- reorder

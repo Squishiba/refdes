@@ -94,14 +94,17 @@ def write_project_config(root, combined_yaml: str):
     root = str(root)
     settings_text, schema_text = split_project_config(combined_yaml)
     settings_path = os.path.join(root, PROJECT_FILE)
-    with open(settings_path, "w", encoding="utf-8") as fh:
+    # ``newline=""`` so the config bytes reach disk exactly as the fixture
+    # constant spells them: a text-mode write turns LF into CRLF on Windows,
+    # which breaks every test that reads the config back as raw bytes.
+    with open(settings_path, "w", encoding="utf-8", newline="") as fh:
         fh.write(settings_text)
     schema_path = os.path.join(root, SCHEMA_FILE)
     if schema_text is None:
         if os.path.isfile(schema_path):
             os.remove(schema_path)
     else:
-        with open(schema_path, "w", encoding="utf-8") as fh:
+        with open(schema_path, "w", encoding="utf-8", newline="") as fh:
             fh.write(schema_text)
     return Path(settings_path)
 

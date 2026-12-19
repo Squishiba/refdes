@@ -41,11 +41,13 @@ Seven scenarios, one node process:
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -344,6 +346,10 @@ def test_the_review_panel_copies_validates_and_imports_without_losing_the_users_
         [NODE, "--input-type=module", "-e", script],
         capture_output=True,
         text=True,
+        # node writes UTF-8; the panel's status text carries an em dash
+        # ("Prompt loaded — ..."). A Windows runner decodes stdout with the
+        # locale codec (cp1252) and mangles it, so decode as UTF-8.
+        encoding="utf-8",
         timeout=NODE_TIMEOUT_S,
         check=False,
     )
@@ -448,3 +454,30 @@ def test_every_class_the_panel_builds_has_a_layout_rule():
     # inline selects).
     assert "width: 100%" in css, "the text boxes must be full-width"
     assert "grid-template-columns: max-content" in css, "scope rows must align label to control"
+
+
+def test_the_node_subprocess_decodes_its_stdout_as_utf8():
+    """Guard for the Windows cp1252 decode: the panel prints an em dash in
+    its status text ("Prompt loaded — ..."), and node writes UTF-8. A
+    `subprocess.run(text=True)` with no `encoding=` decodes with the Windows
+    runner's locale codec (cp1252) and mangles it, so the em-dash assertion
+    fails there. Every `text=True` node run in this module must pin
+    `encoding="utf-8"`; this scan fails before the fix lands and passes after.
+    """
+    source = Path(__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    offenders = []
+    for node in ast.walk(tree):
+        if not (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "run"
+            and isinstance(node.func.value, ast.Name)
+            and node.func.value.id == "subprocess"
+        ):
+            continue
+        has_text = any(kw.arg == "text" for kw in node.keywords)
+        has_encoding = any(kw.arg == "encoding" for kw in node.keywords)
+        if has_text and not has_encoding:
+            offenders.append(node.lineno)
+    assert not offenders, f"subprocess.run(text=True) without encoding= at lines {offenders}"
