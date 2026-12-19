@@ -97,6 +97,42 @@ def test_a_key_pinned_link_to_a_missing_target_says_the_target_is_absent(tmp_pat
         # link target raw (build.py keeps display_against when the target item is
         # missing), so the copy must not promise the site is simply old.
         assert "not in this project" in text, "names the target-missing cause"
+        # build.py's Layer-3 diagnostic (_unknown_key_message) blames the key,
+        # never the display half: a composite's label may be stale. This page
+        # must not disagree with it by naming the item.
+        assert "the part after the <code>@</code>" in text, "blames the key, not the label"
+        assert "the part before the <code>@</code>" not in text
+    finally:
+        app.stop()
+
+
+def test_a_key_pinned_link_whose_bare_page_exists_does_not_blame_the_item(tmp_path):
+    app = start(make_root(tmp_path))
+    try:
+        client = Client(app)
+        status, _headers, body = client.request(
+            "GET", "/preview/req-001@aaa123456789.html", cookie=True
+        )
+        assert status == 404
+        text = body.decode("utf-8")
+        assert "/preview/req-001.html" in text, "the Open link"
+        # The item's page is right there: the page cannot claim the item is
+        # missing. The key is what the site lost (build.py Layer-3: the label
+        # may name a live item whose key was lost, or a different item).
+        assert "not in this project" not in text, "the item is in this project"
+    finally:
+        app.stop()
+
+
+def test_the_404_copy_has_no_double_hyphens(tmp_path):
+    app = start(make_root(tmp_path))
+    try:
+        client = Client(app)
+        _status, _headers, body = client.request(
+            "GET", "/preview/req-001@aaa123456789.html", cookie=True
+        )
+        text = body.decode("utf-8")
+        assert "--" not in text, "the page's prose uses &mdash;"
     finally:
         app.stop()
 

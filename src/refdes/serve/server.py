@@ -1058,21 +1058,34 @@ class _Handler(BaseHTTPRequestHandler):
         if "@" in name and name.endswith(".html"):
             stem, ext = os.path.splitext(name)
             bare = stem.split("@", 1)[0] + ext
-            rows.append(
-                "<p>The link names a surrogate key: an <code>@&#8230;</code> suffix in a "
-                "page name is the pinned form of a link target "
-                "(<code>DISPLAY-ID@key.html</code>). Pages themselves are named for the "
-                "item&#39;s display id -- by its key when the item has no id -- never "
-                "with an <code>@key</code> suffix. A site built with refdes 0.9.0 or "
-                "later writes the bare page, so rebuild with <code>refdes build</code>; "
-                "if the rebuilt page links here again, the item the link names (the part "
-                "before the <code>@</code>) is not in this project, so its page cannot "
-                "be written.</p>"
-            )
             probe = self.app.preview.open_file(parts[:-1] + [bare])
             if probe is not None:
                 probe.close()
                 target = bare
+            # The target-missing cause is only true when the bare page is
+            # absent: with the page present, the item is in the project and
+            # the loss is the key -- which is also what build.py's Layer-3
+            # diagnostic (_unknown_key_message) says, blaming the key and
+            # never the label, whose display half may be stale.
+            if target is None:
+                cause = (
+                    ". If the rebuilt page links here again, the key the link names "
+                    "(the part after the <code>@</code>) is not in this project: no "
+                    "item declares it, so the target&#39;s page cannot be written. "
+                    "The target item may have been deleted, or its key lost or "
+                    "changed."
+                )
+            else:
+                cause = "."
+            rows.append(
+                "<p>The link names a surrogate key: an <code>@&#8230;</code> suffix in a "
+                "page name is the pinned form of a link target "
+                "(<code>DISPLAY-ID@key.html</code>). Pages themselves are named for the "
+                "item&#39;s display id &mdash; by its key when the item has no id "
+                "&mdash; never with an <code>@key</code> suffix. A site built with "
+                "refdes 0.9.0 or later writes the bare page, so rebuild with "
+                f"<code>refdes build</code>{cause}</p>"
+            )
         if target is not None:
             href = "/preview/" + "/".join(parts[:-1] + [target])
             rows.append(f'<p><a href="{html_mod.escape(href)}">Open {html_mod.escape(target)}</a></p>')
