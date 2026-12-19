@@ -1,3 +1,8 @@
+"""Probe for the Windows byte-stability claims in windows-test-failures.md.
+
+Run from the repo root:  python in-prog-logs/windows-test-failures-probe.py
+(the sys.path insert below resolves src/ relative to the current directory).
+"""
 import os, sys, tempfile
 sys.path.insert(0, "src")
 from refdes import scaffold, textio
@@ -35,9 +40,6 @@ def run(eol, op):
     elif op == "rename":
         scaffold.rename_board(p, "board-a", new_name="board-pwr")
     after = open(p, "rb").read()
-    # outside-span identity: compare prefix before 'boards:'
-    b_lines = before.split(b"\n")
-    a_lines = after.split(b"\n")
     # Count CR bytes to see if line-ending style is preserved.
     cr_before = before.count(b"\r")
     cr_after = after.count(b"\r")
