@@ -18,16 +18,23 @@
   background: transparent;
 }
 
-/* Practice steps ("do it yourself"): the blocker stops eating clicks so the
-   real UI answers them; the tour advances when the step's goal is met. */
-.tour-blocker.practice {
+/* Practice steps ("do it yourself"): the overlay ITSELF stops eating clicks
+   (it is a fixed full-viewport box, so a click-through blocker inside it
+   changes nothing — the overlay answers the hit). The popover and help card
+   sit inside the overlay, so they take clicks back explicitly; the tour
+   advances when the step's goal is met. */
+.tour-overlay.practice {
   pointer-events: none;
+}
+.tour-overlay.practice .tour-popover,
+.tour-overlay.practice .tour-help-card {
+  pointer-events: auto;
 }
 
 /* While the first-run invite bar is open it covers the top of the page and
    the fixed Navis pill (top: 52px, style.css) lands on its buttons; push the
-   pill and panel below the bar (the bar is one ~32px line under the 42px top
-   bar, so 52+34 and 86+34). */
+   pill and panel below the bar (the bar is ~40px tall under the 42px top
+   bar, so 52+34 and 86+34 land under it). */
 body.tour-invite-open .navis-toggle {
   top: 86px;
 }

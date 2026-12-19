@@ -289,7 +289,11 @@ export function startTour(options = {}) {
     const hash = (loc && loc.hash) || '';
     if (ITEM_ROUTE.test(hash)) return hash;
     const row = queryTarget('.item-link');
-    return row && row.href ? row.href : hash;
+    // getAttribute, not .href: the anchor IDL getter resolves the relative
+    // '#/items/ID' to an absolute URL, and assigning that to location.hash
+    // writes the whole URL into the fragment, which the router cannot match.
+    const href = row && row.getAttribute ? row.getAttribute('href') : null;
+    return href || hash;
   }
 
   function applyNav(step) {
@@ -299,11 +303,17 @@ export function startTour(options = {}) {
         raf(resolve);
         return;
       }
+      let timer = null;
       const hashDone = () => {
+        if (timer !== null && w.clearTimeout) w.clearTimeout(timer);
         w.removeEventListener('hashchange', hashDone);
         raf(resolve);
       };
       w.addEventListener('hashchange', hashDone);
+      // A nav that writes an unchanged fragment fires no hashchange (an
+      // anchor href identical to the current route): the tour shows the
+      // step in place rather than waiting on an event that can never come.
+      if (w.setTimeout) timer = w.setTimeout(hashDone, 1200);
       loc.hash = nav;
     });
   }
@@ -336,9 +346,9 @@ export function startTour(options = {}) {
     finishBtn.hidden = true;
     place();
     writeState(store, { seen: true, step: i });
-    // Practice steps: "do it yourself". The blocker stops eating clicks so
+    // Practice steps: "do it yourself". The overlay stops eating clicks so
     // the real UI answers; a hashchange whose goal passes advances the tour.
-    toggleClass(blocker, 'practice', !!step.practice);
+    toggleClass(overlay, 'practice', !!step.practice);
     if (step.practice && typeof step.done === 'function' && w) {
       const tick = () => {
         let ok = false;
