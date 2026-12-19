@@ -22,8 +22,10 @@ Windows. It does not. Every board write goes through `textio`:
 translation on every OS, not just POSIX). A probe
 (`in-prog-logs/windows-test-failures-probe.py`, checked in alongside this
 log) fed a CRLF `refdes-project.yaml` through
-add/remove/reorder/rename: the bytes outside the `boards:` span came back
-byte-identical and the CRLF style was preserved in every op. So the product
+add/remove/reorder/rename: the prefix before the `boards:` span came back
+byte-identical and the CR counts showed the CRLF style preserved in every
+op (the probe compares that prefix and the CR counts; it does not
+byte-compare the suffix after the boards block). So the product
 code is correct and the fix belongs in the tests.
 
 ## Root causes (all test-side)

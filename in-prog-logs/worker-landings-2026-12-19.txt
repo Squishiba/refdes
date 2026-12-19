@@ -1,7 +1,8 @@
 # Worker landings: 404 key-blame + windows test fixes — 2026-12-19
 
 Coordinated landing of two sonnet-orchestrator workers' outputs, per the
-handoff agreement (workers never commit/push; 74e488ee lands their diffs).
+handoff agreement (workers never commit/push; the landing agent — Paseo
+agent id 74e488ee, not a commit sha — lands their diffs).
 
 ## #550 (39412355) — 404 blames the key, not a live item
 
@@ -40,12 +41,20 @@ worktree, 21 KB):
    plus a static guard test for future text=True calls in that file.
 
 Verification: focused 34, full suite 6704 passed 2 skipped locally, ruff
-clean — and **windows-latest passed (5m24s) on the PR: the first green
-windows CI run in the repo** (red on every PR since the suite ran there).
+E9,F (src, tests — CI's scope) clean — and **windows-latest passed
+(5m24s) on the PR: the first green windows run on main since 2026-12-14**.
+Windows CI had green runs earlier (47805344296 on main 12-07,
+49224952664 on main 12-14; in-prog-logs/windows-ci-flakes.txt:141 records
+an older green PR run, #167); the three tests regressed main after 12-14
+and red every PR until this fix.
 
 ## State after
 
-main = 9e40fdf7. Pending changelog fragments for 0.9.1:
-tour-practice-clicks.fixed, nested-project-markers.added,
-descriptive-preview-404.added (rewritten to final behavior).
+main = 9e40fdf7. Pending changelog fragments for 0.9.1 (all four in
+changelog.d/, per its README a release ships whatever this directory
+holds): tour-practice-clicks.fixed, nested-project-markers.added,
+descriptive-preview-404.added (rewritten to final behavior), and
+split.added.md — reversible file splitting, landed by #538 the same day
+as the v0.9.0 tag (14:57Z, after the 09:41 tag) so it is not in
+CHANGELOG.md.
 Sonnet's two worktrees left in place (its workers' property).
