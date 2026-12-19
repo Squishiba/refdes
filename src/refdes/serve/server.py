@@ -1069,7 +1069,7 @@ class _Handler(BaseHTTPRequestHandler):
             # never the label, whose display half may be stale.
             if target is None:
                 cause = (
-                    ". If the rebuilt page links here again, the key the link names "
+                    ". If a freshly built site still links here, the key the link names "
                     "(the part after the <code>@</code>) is not in this project: no "
                     "item declares it, so the target&#39;s page cannot be written. "
                     "The target item may have been deleted, or its key lost or "

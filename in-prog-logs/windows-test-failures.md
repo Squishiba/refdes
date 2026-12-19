@@ -20,7 +20,8 @@ Windows. It does not. Every board write goes through `textio`:
 (`textio.read_text` + `_atomic_replace(path, bytes)`). `textio` uses
 `newline=""` / binary I/O, which is platform-independent (it disables
 translation on every OS, not just POSIX). A probe
-(`.scratch/crlfprobe/probe.py`) fed a CRLF `refdes-project.yaml` through
+(`in-prog-logs/windows-test-failures-probe.py`, checked in alongside this
+log) fed a CRLF `refdes-project.yaml` through
 add/remove/reorder/rename: the bytes outside the `boards:` span came back
 byte-identical and the CRLF style was preserved in every op. So the product
 code is correct and the fix belongs in the tests.

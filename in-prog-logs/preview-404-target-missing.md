@@ -1,8 +1,11 @@
 # preview-404 target-missing copy fix (follow-up to PR #547)
 
-Task: PR #547 review (agent `be1f2484`), findings 1-3. Branch
-`fix/preview-404-target-missing`, started from main at 2e0c2679
-(fast-forward confirmed, tree clean).
+Task: PR #547 review (agent `be1f2484`), findings 1-3. Worktree branch
+`fix-preview-404-target-missing`, started from main at 2e0c2679
+(fast-forward confirmed, tree clean). Landed as PR #550 (branch
+`fix-preview-404-key-blame`, off 4944229b): the uncommitted diff was
+committed and pushed by the landing agent, worker attribution in the
+commit message.
 
 ## Finding 1 (Medium) — the real bug
 
@@ -78,8 +81,12 @@ Server stopped by the PID started for it.
 
 ## Status
 
-Done. Changelog fragment: changelog.d/preview-404-target-missing.fixed.md.
-Not verified here: CI (windows-latest is red on main for the three
-unrelated tests being fixed on a separate worker —
-test_serve_boards x2, test_editor_review_ui; none of my files touch
-them).
+Done. Changelog fragment: folded into the pending
+changelog.d/descriptive-preview-404.added.md (the 404 feature is
+unreleased, so the copy correction rides in the same fragment; no
+separate .fixed.md).
+Not verified at authoring time: CI (windows-latest was red on main for
+the three unrelated tests — test_serve_boards x2, test_editor_review_ui
+— fixed in parallel by PR #551). Landed with ubuntu/py3.13/pr-size
+green; #551's windows-latest pass (first green windows run) covers the
+suite on this tree.
