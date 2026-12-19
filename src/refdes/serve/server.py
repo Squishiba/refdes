@@ -1055,16 +1055,20 @@ class _Handler(BaseHTTPRequestHandler):
         requested = "/preview/" + "/".join(parts)
         rows = [f"<p><strong>No page</strong> <code>{html_mod.escape(requested)}</code></p>"]
         target: str | None = None
-        if "@" in name:
-            rows.append(
-                "<p>The link names a surrogate key (<code>@&#8230;</code>). Pages are "
-                "named for the item&#39;s display id, never for a key: a site built "
-                "with refdes 0.9.0 or later never writes links like this, so this "
-                "site is older than that fix &mdash; rebuild it with "
-                "<code>refdes build</code>.</p>"
-            )
+        if "@" in name and name.endswith(".html"):
             stem, ext = os.path.splitext(name)
             bare = stem.split("@", 1)[0] + ext
+            rows.append(
+                "<p>The link names a surrogate key: an <code>@&#8230;</code> suffix in a "
+                "page name is the pinned form of a link target "
+                "(<code>DISPLAY-ID@key.html</code>). Pages themselves are named for the "
+                "item&#39;s display id -- by its key when the item has no id -- never "
+                "with an <code>@key</code> suffix. A site built with refdes 0.9.0 or "
+                "later writes the bare page, so rebuild with <code>refdes build</code>; "
+                "if the rebuilt page links here again, the item the link names (the part "
+                "before the <code>@</code>) is not in this project, so its page cannot "
+                "be written.</p>"
+            )
             probe = self.app.preview.open_file(parts[:-1] + [bare])
             if probe is not None:
                 probe.close()
