@@ -1,0 +1,63 @@
+# retro-review-rem-015 — advisory review of PRs 139, 140, 141
+
+Task: retrospective review slice `rem-015` (manifest `.scratch/reviews/rem/r-015`,
+PRs 139, 140, 141), following `.scratch/reviews/PROMPT-TEMPLATE.txt`.
+
+Status: **finished**. 3/3 PRs reviewed, all suites run, reports written.
+
+## What was produced
+
+- `.scratch/reviews/pr-139.{json,diff,md}`, `pytest-139.txt`
+- `.scratch/reviews/pr-140.{json,diff,md}`, `pytest-140.txt`
+- `.scratch/reviews/pr-141.{json,diff,md}`, `pytest-141.txt`
+- `.scratch/reviews/progress-rem-015.txt`, `.scratch/reviews/DONE-rem-015.txt`
+- Probe scripts kept alongside: `probe139.py`, `probe140.py`, `probe140b.py`,
+  `probe141.py`, `probe141b.py`
+
+Verdicts: 139 FINDINGS (0/2/3), 140 FINDINGS (1/0/2), 141 FINDINGS (0/2/2).
+No PR was CLEAN.
+
+## Difficulties worth recording
+
+1. **Every claim had to be executed, not read.** All three PRs are message-text
+   changes whose whole value is a string, so reading the diff proves nothing. The
+   probes were what turned "the docs look right" into "the docs are wrong in this
+   specific way":
+   - PR 139's changelog puts `index` on the wrong side of the per-file/summary split;
+     only running `index` against a `chmod -R a-w` tree showed it prints the per-file
+     form twice and the summary zero times.
+   - PR 140's documented remedy is a no-op, and prints the very word the PR removed.
+     Found by running `fetch --path` with an in-process `fetch_bytes` patch and
+     counting network calls (0), then `--update` (1). No amount of reading would
+     have shown the contradiction with `docs/cli-reference.md:484`.
+   - PR 141's `check`↔`fetch` unification holds for a missing file and breaks for a
+     *directory* — an exception class, not a file-existence test, is what differs.
+
+2. **The self-reported test counts were wrong on two of three PRs, in opposite
+   directions.** #140 claims 2986 and actually has 2987 (two new tests added to
+   # #139's 2985). #141 claims 2995 and actually has 3131 — because PR #138 landed
+   between #140 and #141, so the merge commit's mainline carries its tests too. Both
+   are recorded in the reports rather than treated as findings; a reviewer who
+   assumed the count was authoritative would have reported a phantom regression on
+   #141.
+
+3. **Distinguishing "this PR's bug" from "the PR's acknowledged follow-up".** PR 141
+   names a repo-wide sweep as the obvious next step and declines to run it. An AST
+   sweep over `except OSError` handlers that compose the exception text found ~20
+   further sites; `src/refdes/pages.py:59` is reproducible with a mode-000 page file
+   and is the same class the PR fixed. Reported as LOW and explicitly framed as
+   pre-existing and out of the PR's declared scope, because inflating it would be
+   worse than noting it.
+
+4. **Concurrency.** `wt-138`, `wt-142`, `wt-145` were being created by other sessions
+   in the same checkout throughout. None of my three worktrees pre-existed, each was
+   checked clean before removal, and all three are gone. No `git stash`, no writes
+   outside `.scratch/`, no PR or branch touched.
+
+## Highest-value outcome
+
+PR 140's HIGH: the PR added a correct fix and, two lines later in the same diff,
+documented a remedy that cannot work and that reprints the bug. A user following the
+new documentation sees `no copy` from `audit`, then `kept` from the `fetch` it told
+them to run, then `no copy` again. That combination is worth more than any style
+observation in this slice.

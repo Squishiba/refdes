@@ -1,0 +1,55 @@
+Resweep: EDITOR-DRAFT group (draft A) — 2026-10-12
+Pinned commit: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (verified via
+`git rev-parse HEAD`; tracked tree clean at start via `git status
+--porcelain`). Worked only in
+/home/jorb/.paseo/worktrees/16msma8v/resweep-editor-draft-a-20261012.
+
+Counts: 4 swept, 0 blocked. PRESENT 4 / FIXED 0 / HISTORICAL_ONLY 0 /
+NOT_APPLICABLE 0 / UNCERTAIN 0. evidence_level REPRODUCED 4 / CODE_READ 0 /
+DOC_READ 0. All four CLI/API probes ran against this checkout's src with the
+launcher asserting refdes.__file__ == <worktree>/src/refdes/__init__.py
+(PYTHONPATH=src seeding confirmed first with
+`PYTHONPATH=$PWD/src python3 -c "import refdes; print(refdes.__file__)"`).
+
+Method: per ID — read the cited code at its current lines (all four cited
+line ranges had drifted; re-located by grep), `git blame` the exact regions
+(001: no merge-era claim in manifest, code shape matches; 005: 1203-1233
+blame a361b982 = PR #13 merge; 006: 865-868 + 873-879 blame bda7ab56 = PR
+#71 merge; 007: 222-237 blame 418b2613 = PR #88 merge, MAPPING_SCHEMA block
+41-44 blame 73967a1e), then reproduce with a fresh probe under this
+checkout's .scratch/resweep-a/ (left in place, nothing deleted):
+- ls1/ + refdes.py launcher for EDITOR-DRAFT-001 (empty-listing reuse note;
+  reproduced via `ls --board board-a REQ-050` and `ls --file items/a.yaml
+  REQ-050`, exit 0, contradiction with docs/cli-reference.md:488 checked by
+  reading the current doc line).
+- chk5/ project for EDITOR-DRAFT-005 (`--no-write check`, ERROR + WARNING
+  together, exit 1; documented warning + exit 0 in the control).
+- probe006.py for EDITOR-DRAFT-006 (both messages, then clean 0.95 extract
+  with the default cap).
+- inline probe for EDITOR-DRAFT-007 (substring matches once today; comment
+  drift makes replace a no-op; load_project then raises nothing), plus
+  `python3 -m pytest tests/test_check_severity_status.py -k
+  outside_levels_has_no_list_repr -q` -> 1 passed.
+
+Difficulties:
+- EDITOR-DRAFT-001: first probe fixture failed to reproduce because the
+  item title contained the query string ("REQ-050"), so the listing was
+  non-empty via the title haystack; rewrote the title without it and the
+  empty-listing branch fired as reported.
+- EDITOR-DRAFT-005: `--no-write` is a global flag; `refdes check --no-write`
+  exits 2 ("unrecognized arguments") — had to run `refdes --no-write check`.
+  The manifest evidence spelled it the failing way, but the CLI itself is
+  unambiguous via --help; the reproduced output is unchanged.
+- EDITOR-DRAFT-007: nuance preserved in the row — "silent no-op" is true of
+  the .replace() call, but the test does not pass silently; it fails
+  confusingly with DID NOT RAISE (matches the original probe's refinement,
+  and the same fragile pattern exists at another site, :243).
+- Line drift on all four findings' citations (expected for a resweep);
+  status calls are against current lines, not the cited ones.
+
+Finish state: task finished. in-prog-logs/current-main-resweep-editor-draft-a.tsv
+written with header id<TAB>status<TAB>evidence_level<TAB>evidence and exactly
+four rows in manifest order (001, 005, 006, 007); validated with awk that
+every line has exactly 4 tab-separated fields and ids appear in manifest
+order. No product source edits, no commits, no stash, no writes outside this
+checkout.

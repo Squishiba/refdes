@@ -1,0 +1,47 @@
+Task: current-main verification slice next-doc-002 (8 findings, DOC-DRIFT-052..059)
+Agent: Hermes (Nous Research), Qwen3.8-Flash-Next
+Date: 2026-10-07
+HEAD verified: 8ff0cc8c74b6c4839108327e03a4c3d9d0048903 (git rev-parse HEAD; tree clean at start;
+shared main /home/jorb/work/refdes also at the same commit and left untouched).
+
+Manifest read: /home/jorb/work/refdes/.scratch/reviews/current-main-checks/next-qwen-doc-002.jsonl
+Source reports read: pr-33.md (finding 3 -> 052), pr-34.md (finding 2 -> 053), pr-36.md
+(finding LOW ids.md -> 054), pr-38.md (findings 1/2/3 -> 055/056/057), pr-39.md (finding 2 ->
+058), pr-40.md (finding 2 -> 059).
+
+Verdicts (one row each in current-main-next-doc-002.tsv):
+- DOC-DRIFT-052 PRESENT (DOC_READ) — editor-image-upload.md still carries stale
+  browser-editor.md citations; drift is now worse than "+10 lines" (file rewritten by later
+  commits incl. 00ca9d3; quoted phrases gone entirely).
+- DOC-DRIFT-053 PRESENT (REPRODUCED) — state.py:49-51 docstring claim intact; probe proves the
+  watcher misses a source-file-relative image the build resolves (project_inputs False vs
+  build._local_image_path True).
+- DOC-DRIFT-054 FIXED (REPRODUCED) — bb01646 (#37) fixed id-hint write-back in place and removed
+  the cli-reference.md "Known issue" note; probe: quoted hint "042" -> CAN-042 single id line,
+  second id run no-op, check exit 0. ids.md flow now true as documented.
+- DOC-DRIFT-055 PRESENT (REPRODUCED) — cli-reference.md:903-905 enumeration still omits history
+  capture/redact/migrate-seals; probe: all three write/rewrite .refdes/schema.json (cli.py
+  :1789/:1825/:1876 -> _load -> loader.py:94 write_schema).
+- DOC-DRIFT-056 PRESENT (REPRODUCED) — cli-reference.md:891 still unconditional; cli.py:1319-1322
+  conditional; `refdes new nope` -> "unknown type 'nope'." no suggestion, exit 1.
+- DOC-DRIFT-057 PRESENT (REPRODUCED) — cli-reference.md:884 "one empty entry"; `refdes new
+  component --list` emits "- id:" + ~19 commented skeleton lines (scaffold.py:470-504).
+- DOC-DRIFT-058 FIXED (REPRODUCED) — 26df722 (#43) added _entry_for_relabel (former_ids.py:90-102,
+  keys.baseline_identity); propose now prints the old title; the "title does not come back" doc
+  text is gone from cli-reference.md.
+- DOC-DRIFT-059 FIXED (REPRODUCED) — cli-reference.md:1154-1156 now includes link-verb renames in
+  the do-alone set, and the unvalidated-unknown-verb source bug is fixed (26df722,
+  changelog.d/revise-link-target-verb.fixed.md, revise.py:303-319). Probe: refines->narrows
+  refused exit 1 with the doc transcript verbatim; chained mapping renames land with the
+  unknown-field warning path, exit 0 — matching the enumeration.
+
+Method notes:
+- All CLI probes ran the worktree's own src via PYTHONPATH=src python -m refdes.cli
+  (verified: refdes.__file__ = worktree path), never the installed venv copy or shared main.
+- Scratch projects under .scratch/probe/ (gitignored). No shell redirection used for artifacts,
+  no recursive deletes, no commits, no full test suite — targeted probes settled every
+  executable claim (schema claims used real `refdes schema` runs, exit codes, and file effects;
+  CLI behavior claims used the actual CLI, not --help alone).
+- One probe stumble: first 054 probe wrote a list file without defaults.type (invalid project),
+  check failed on the fixture, retried in probe3_retry.py with a valid list file — clean result.
+- Task finished: yes.

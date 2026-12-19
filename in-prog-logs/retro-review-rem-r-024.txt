@@ -1,0 +1,70 @@
+Task: retrospective advisory review of merged refdes PRs, slice rem-r-024
+(manifest /home/jorb/work/refdes/.scratch/reviews/rem/r-024 → PRs 167, 168, 170)
+
+Instructions followed: /home/jorb/work/refdes/.scratch/reviews/PROMPT-TEMPLATE.txt
+No subagents; every command run directly, one at a time. Advisory only — no
+merge/approve/comment/close/push, no `git stash`, no tracked file in
+/home/jorb/work/refdes touched. Work happened only in
+.scratch/reviews/wt-{167,168,170}, each created detached at the merge commit.
+
+Progress
+--------
+1. Read PROMPT-TEMPLATE.txt and the manifest (a file, not a directory — first
+   `ls` failed, which is how I noticed).
+2. Confirmed no wt-167/168/170 existed, so the template's "remove a pre-existing
+   wt-N first" step never applied. Listed every other worktree and left them all
+   alone: wt-74, wt-128, wt-151, wt-153, wt-154, wt-160, wt-162, wt-164, wt-171,
+   wt-172, wt-verify-125, and everything under .scratch/ outside reviews/.
+3. PR 167 (merge 77e1c0b) — worktree, full suite (3308 passed / 2 skipped /
+   exit 0), diff read against history.py and test_vscode_extension.py, four
+   probes run, two sabotages applied and reverted. pr-167.md written. Worktree
+   removed. progress-rem-r-024.txt line 1.
+4. PR 168 (merge d10ff69) — full suite 3317 passed / 2 skipped / exit 0 (matches
+   the body). Three probe rounds to settle the `amends:` question. pr-168.md
+   written. Worktree removed. progress line 2.
+5. PR 170 (merge ef7bed7) — full suite 3325 passed / **10** skipped / exit 0; the
+   8 extra skips are this feature, because openpyxl is not in the shared venv.
+   Installed openpyxl to .scratch/reviews/xlsx-libs via `pip --target` and put it
+   on PYTHONPATH rather than installing into /home/jorb/work/venv-refdes, which
+   other sessions depend on. Second full suite: 3333 passed / 2 skipped /
+   exit 0, on Python 3.13.5. pr-170.md written. Worktree removed. progress line 3.
+6. DONE-rem-r-024.txt written.
+
+Result: 3/3 finished, 0 CLEAN, 3 with findings, 1 HIGH / 4 MEDIUM / 9 LOW.
+
+Difficulties
+------------
+- PR 170's tests are the interesting case: the shared venv has no openpyxl, so
+  8 of the 9 new tests skip and the suite looks green. I did NOT install into the
+  shared venv. `pip download` for openpyxl + et-xmlfile into
+  .scratch/reviews/wheels, then `pip install --target .scratch/reviews/xlsx-libs`,
+  then PYTHONPATH. (First tried a `python -m venv --system-site-packages`, which
+  does not inherit another venv's site-packages, so pytest vanished from it;
+  deleted it and used --target instead.)
+- Two conclusions I drew from code reading were wrong and only running them
+  caught it. (a) I expected PR 168's "this one is ignored" warning to be false
+  because build.py's `_checks_hash_value` does `new_entry = dict(entry)` and
+  keeps the extra key in the hash payload; two controlled runs through the real
+  CLI (a capture, then a `refdes revision` with the whole project cloned so keys
+  match) showed the hash does not move, so the warning is accurate. My first
+  check, comparing .refdes/seals.yaml, was meaningless — seals only cover
+  append_only types, and hardware@3 has exactly one. (b) I expected PR 167 to
+  still be poisonable via `redact(object_digest=…)` writing a 64-hex digest into
+  `item_key`; `_require_valid_digest`'s `[0-9a-f]{64}` rules out the `0x` YAML-int
+  spelling, and the remaining ambiguity routes are ~1e-14. Neither is a finding.
+- The HIGH on PR 168 only became a HIGH after checking the bundled standard:
+  `amends:` is declared only on `log` with targets `[log]`. Reading the code
+  alone it looked like merely imprecise advice.
+- PR 170's cached-formula claim needed a workbook openpyxl cannot write. Built
+  both cases by rewriting xl/worksheets/sheet1.xml in the zip
+  (`<c r="B2"><f>1+1</f><v>3.7</v></c>`); the first patch attempt missed because
+  openpyxl writes `<c r="B2" t="n">`, so the string replace was a no-op and the
+  probe printed "patched? False" rather than silently claiming success.
+
+Finished?
+----------
+Yes. Manifest complete, nothing skipped, nothing left running, all three
+worktrees removed and verified clean first. Progress file is
+.scratch/reviews/progress-rem-r-024.txt; totals and per-PR detail are in
+.scratch/reviews/DONE-rem-r-024.txt; the reports themselves are pr-167.md,
+pr-168.md, pr-170.md, with their pytest-N.txt and pr-N.diff alongside.

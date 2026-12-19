@@ -1,0 +1,59 @@
+Current-main resweep — write/permissions findings (2026-10-12)
+Pinned HEAD: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (verified via
+git rev-parse HEAD before any file access; pwd confirmed as
+/home/jorb/.paseo/worktrees/16msma8v/resweep-write-permissions-20261012).
+
+Verdicts (4 rows in in-prog-logs/current-main-resweep-write-permissions.tsv,
+same order as assignment):
+
+  WRITE-ATOMIC-003  PRESENT / REPRODUCED
+  PERM-OWNER-001    PRESENT / REPRODUCED
+  PERM-OWNER-002    PRESENT / REPRODUCED
+  PERM-OWNER-003    PRESENT / CODE_READ
+
+Counts: 4 PRESENT (3 reproduced, 1 code-read), 0 FIXED, 0 HISTORICAL_ONLY,
+0 NOT_APPLICABLE, 0 UNCERTAIN.
+
+Methodology
+- CLI probes run with PYTHONPATH=<this worktree>/src in front of the shared
+  venv (/home/jorb/work/venv-refdes/bin/python), refdes.__file__ verified to
+  resolve inside this worktree before each probe batch — the venv's editable
+  .pth only appends shared-main, so PYTHONPATH wins.
+- PERM-OWNER-001: fresh project (no standard:, custom `log` type so the
+  engine-default `sealing: build` applies — v3's own log is `sealing:
+  history` and would never seal, verified in standards/hardware/v3/base.yaml
+  :289-290), umask 002, `refdes build` -> .refdes/log-seal.yaml at 0600 vs
+  lock/schema.json at 0664 (projB under .scratch/resweep-write-permissions-20261012/).
+- PERM-OWNER-002: hardware@3 project, umask 022, `refdes id` ->
+  .refdes/ids.yaml (atomic_write_text) 0600 vs schema.json 0644 (projA).
+- WRITE-ATOMIC-003: real ENOSPC, no root: `unshare --user --map-root-user
+  --mount` + 512k tmpfs; config padded to an exact 4096-block boundary with
+  an END-OF-CONFIG-MARKER tail, fs filled to 0 free blocks, then
+  `refdes standard add-preset design-debate` (hardware@2 pinned — v3 bundles
+  no presets, available_presets('hardware',3) == []) -> ENOSPC mid-write,
+  exit 2, refusal claims "was not added ... exactly as it was" while the
+  file is truncated (marker destroyed) and already carries the preset.
+  remove-preset at 1-block slack -> refusal says "Nothing changed." while
+  a truncated .scratch litter file is left (the :652 finally is unreachable
+  because Refused raises from the except). Log: repro_enospc.log.
+- PERM-OWNER-003: code read + grep (no chown in src/refdes); single-user box
+  cannot show the ownership flip, matching the original report's own caveat.
+
+Difficulties
+- First ENOSPC probe attempt had wrong block arithmetic (pad step vs target
+  residue) and asserted out; fixed with a modular solve so the padded config
+  lands exactly on a 4096 multiple — that is what makes the growing write
+  outspace the freed blocks by exactly one.
+- remove-preset's own config write shrinks the file, so truncating it via
+  ENOSPC is near-unreachable (truncate frees >= needed); the live ENOSPC
+  failure points for that command are the scratch write (reproduced: litter +
+  false "Nothing changed") and EIO-class failures for the config write. Noted
+  in the TSV evidence.
+- Probing needed PYTHONPATH pinning (shared venv editable-install points at
+  shared main) and the custom-type project for sealing (v3 log defaults to
+  history-backed sealing).
+
+Finish state: task finished. No product source modified, nothing committed,
+no PR actions. Probes retained in .scratch/resweep-write-permissions-20261012/
+(the tmpfs artifacts live only inside the exited mount namespace; the driver
+and log are retained).

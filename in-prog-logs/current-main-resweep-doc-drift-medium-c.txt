@@ -1,0 +1,61 @@
+Resweep: doc-drift (medium, batch C) — 4 findings
+Commit swept: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (verified via
+git rev-parse HEAD; tracked tree clean at start; pwd =
+/home/jorb/.paseo/worktrees/16msma8v/resweep-doc-drift-medium-c-20261012).
+
+Counts
+- Rows: 4 (manifest order: DOC-DRIFT-017, -019, -021, -022)
+- Status: PRESENT 4 / FIXED 0 / HISTORICAL_ONLY 0 / NOT_APPLICABLE 0 / UNCERTAIN 0
+- Evidence levels: CODE_READ 3, REPRODUCED 1
+- Partial movement noted inside a PRESENT row: DOC-DRIFT-021's second
+  citation (candidate-parts.md:527) was removed by 8547973 (#208); the
+  :82 parse.py citation and the :121 build.py:1232 citation remain, and
+  the run_checks target line moved again (1496 -> 1608), so net drift is
+  still open and partly widened.
+
+Method
+- Read AGENTS.md first and followed it: claims verified against the tool,
+  not memory.
+- Pinned the interpreter to this checkout: default `import refdes`
+  resolves to /home/jorb/work/refdes (a different checkout), so every
+  runtime command exported PYTHONPATH=<checkout>/src and confirmed
+  refdes.__file__/refdes.cli/keys/build all resolve inside the worktree
+  before any claim. All four findings are doc-drift verified by reading
+  this checkout's docs/ and src/ at 8b6a52e; DOC-DRIFT-022 additionally
+  by probe.
+- DOC-DRIFT-017: read keys.md §1 "Generation" block (347-353) against
+  keys.py mint() (117-128) + yaml_plain_scalar_is_string (109-114);
+  greps for "while True"/"mint()" in the doc.
+- DOC-DRIFT-019: located the "edited while uncaptured" warn call in
+  build.py (3290-3300) and the full "## The design log" catalogue in
+  troubleshooting.md (463-510); grepped the doc for the warning text.
+- DOC-DRIFT-021: checked each cited line: parse.py:601-627 is now
+  _resolve_section_marker; real merge at parse.py:1465-1466; def
+  run_checks now build.py:1608; git log -S showed the :527 citation was
+  already deleted by 8547973.
+- DOC-DRIFT-022: built a hardware@3 probe with `refdes init` +
+  `refdes new requirement` in .scratch/resweep-c/doc022 (left in place,
+  gitignored), put a real {{compare}} and a nonsense {{nonsense_block}}
+  in the item body, ran `refdes check` (0 errors, exit 0), `refdes build`
+  (exit 0), and grepped _site/req-001.html for the literal, escaped
+  block text.
+
+Difficulties
+- The `refdes` entry point lives in /home/jorb/work/venv-refdes and its
+  default import path is a different checkout (/home/jorb/work/refdes);
+  caught this before any runtime claim by printing refdes.__file__ both
+  ways, then prefixing PYTHONPATH on every invocation.
+- All line numbers quoted by the original findings had drifted again
+  (e.g. troubleshooting.md catalogue 438-480 -> 463-510, LOG-001 warn
+  site 3129-3137 -> 3290-3300, design-log.md 245 -> 279,
+  schema-reference.md 325 -> 333); each row cites the current lines.
+- AGENTS.md notes ruff is not baseline-clean and the tree may be shared;
+  neither affected this read-only + scratch sweep (no product edits, no
+  stash, no commits).
+
+Finish state
+- Finished. All four rows decided with current-commit evidence and written
+  to current-main-resweep-doc-drift-medium-c.tsv (header id / status /
+  evidence_level / evidence, tab-separated, four rows in manifest order).
+  No product source edits, no commits, no PR actions. Probe project left
+  in .scratch/resweep-c/doc022 as required.

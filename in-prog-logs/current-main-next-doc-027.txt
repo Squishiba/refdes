@@ -1,0 +1,45 @@
+Task: current-main verification slice next-doc-027 — 8 REPORT-DRIFT findings against
+main commit 8ff0cc8c74b6c4839108327e03a4c3d9d0048903 (confirmed via git rev-parse HEAD).
+Output: in-prog-logs/current-main-next-doc-027.tsv (8 rows, manifest order).
+
+Counts: PRESENT 2 (022, 024) · FIXED 1 (023) · HISTORICAL_ONLY 5 (025, 026, 027, 028, 029)
+· NOT_APPLICABLE 0 · UNCERTAIN 0.
+
+Notes per finding:
+- 022 (PR 97): live defect in tests/test_stub_tests.py — "byte-identical" docstring (:350)
+  still overstates an items/*.md-only rglob snapshot (:353/:361/:371/:379).
+- 023 (PR 111): the +1 citation offset no longer exists at HEAD — the surviving doc
+  citations (docs/design/item-search-hover.md:360, table :654 → base.yaml :290/:294)
+  match the current v3 base.yaml exactly; the date/summary citation left the doc and
+  base.yaml:297-298 now holds the sealing: history comment (date/summary moved to
+  :301/:302). Resolved incidentally by later base.yaml edits, not by fixing the doc;
+  an unlabelled "297-298" token persists in the section-10 table.
+- 024 (PR 111): doc claim at item-search-hover.md:95-97 survives verbatim while
+  src/refdes/serve/edit.py:707 still uses difflib.unified_diff (diff preview).
+- 025/026 (PR 112/113): the PR bodies are external; the wrong suite counts (2781, 2793)
+  persist only in committed in-prog logs (exit-code-consistency-f6.md:164,
+  init-vscode-settings-bug3.md:208, load-writes-everywhere-bug1.md:427) → historical.
+- 027 (PR 115): changelog fragment (changelog.d/external-lost-key-composite-provenance
+  .fixed.md:18-19) still overstates test_keys_restore.py, which still hand-writes the
+  upstream artifact as JSON (:575-594) → claim false, but lives in changelog material.
+- 028 (PR 126): verified shipped messages (keys.py:230-245, build.py:653-659) match the
+  trimmed text, not the body's "After" blocks; committed in-prog log records the old text
+  only as superseded history.
+- 029 (PR 135): the 18-row/19-filename table persists in the committed in-prog log
+  (pdf-picker-exercise.md:31-50); count claim survives only as "~18 fixtures" in the
+  .txt (:23) and in the external PR body.
+
+Difficulties:
+- The merge-commit-side suite counts (2821/2851) are not re-measurable on this checkout
+  without an old-commit worktree plus a full suite run, which the task rules excluded;
+  the HISTORICAL_ONLY calls for 025/026 rest on where the body's wrong counts survive in
+  tracked material, which does not depend on the exact merge number.
+- PR-111's design doc reflowed since the review (the old §4.4 citations moved/were
+  removed) and base.yaml itself shifted, so 023 could not be judged by re-checking the
+  reported line numbers alone; re-derived each citation against the current file.
+- The 029 "18 of them" wording is absent from the current .md; the count survives only
+  hedged ("~18") in the companion .txt — noted rather than guessed.
+- No schema claims were needed (no `refdes schema` run), and no new CLI-behavior claims
+  were asserted beyond reading the shipped message strings in source; the runtime-facing
+  items (027/028) were settled by CODE_READ of the current test and message code.
+- Source tree untouched; only .scratch/ and the two in-prog-logs files were written.

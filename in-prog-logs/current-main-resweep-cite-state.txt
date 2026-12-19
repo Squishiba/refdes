@@ -1,0 +1,56 @@
+# current-main resweep — citation state slice (CITE-LOCK-002/005/008/014)
+
+Date: 2026-10-12. Worktree: /home/jorb/.paseo/worktrees/16msma8v/resweep-cite-state-20261012
+
+## HEAD
+
+`git rev-parse HEAD` = 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (confirmed, matches the pinned commit).
+`git status --short` clean at start and at finish (only untracked additions: this pair of in-prog-logs files; probes live in gitignored .scratch/).
+Environment check: `PYTHONPATH=$PWD/src python -c "import refdes; print(refdes.__file__)"` -> src/refdes/__init__.py in this worktree; all CLI runs used `PYTHONPATH=$PWD/src python -m refdes.cli -c <config> ...`.
+
+## Counts
+
+4 findings verified. Statuses: 4 PRESENT, 0 FIXED, 0 HISTORICAL_ONLY, 0 NOT_APPLICABLE, 0 UNCERTAIN.
+Evidence levels: 4 REPRODUCED (all four were reproduced against the current code, three via the real CLI, one via the exact library path the serve API handler calls).
+
+## Per-finding notes
+
+- CITE-LOCK-002: reproduced exactly — `invalid` and `missing` audit rows print `hash-only`
+  (probe .scratch/probe_002/, real `refdes audit` output), while docs/cli-reference.md:1072-1075
+  still asserts the two columns "never contradict each other" and :1059-1060 enumerates five
+  states omitting `invalid` (documented as real in docs/output.md:426). `cache_missing` -> `no copy`
+  confirmed fixed (cli.py:1745-1746, tests/test_citations.py:1042-1064). Kept_copy default False
+  (model.py:443) is what makes invalid/missing rows print `hash-only` without ever reading the record
+  (citations.py:1735, :1801 return before any record read).
+- CITE-LOCK-005: reproduced — .scratch/probe_cite_lock_005.py: corrupt lockfile
+  (page_count: nope) -> after loader.load_readonly (the snapshot path serve uses, state.py:196),
+  `proj._source_lock == {}` and `serve.sources._lockfile()` returns `{}` with NO SourceRefusal
+  on both shared and freshly-reloaded orderings; `files_payload` (api.py:332's payload) renders the
+  unpinned remedy — the claim the _lockfile docstring (sources.py:92-94) explicitly forbids.
+  No test mentions SourceRefusal (`grep -rln SourceRefusal tests/` -> no matches). Not exercised
+  over live HTTP; the probe drives exactly the two functions the `_item_sources` handler calls.
+- CITE-LOCK-008: reproduced — real `refdes audit` on .scratch/probe_008 (docs/local.pdf pinned by
+  a matching record) prints `ok hash-only cited by CMP-001`; `_resolve_local` never sets
+  `kept_copy` (cli.py:1747 reads the flag, citations.py:1755 sets it only on the remote path).
+- CITE-LOCK-014: reproduced — real `refdes build` + `refdes index` on .scratch/probe_014
+  (lockfile kept_copy: true, no blob): _site/references.html shows `<td>copied</td>` on the
+  cache_missing row (references.html.j2:42) and index JSON carries kept_copy: true beside
+  state: cache_missing (render.py:561). PR 140's log acknowledged this surface as out of scope;
+  it is unchanged at HEAD.
+
+## Difficulties
+
+- Line numbers in the old findings had all drifted (cli.py :1205->:1743, citations.py :1533/:1599->:1735/:1801,
+  build.py :1275/:1432->:1544, docs/cli-reference.md :819/:826/:832->:1059/:1066/:1072,
+  tests :974->:1031); re-anchored each by grep, and behavior was identical everywhere.
+- Hand-written lockfile records must carry all three keys and a string-quoted `fetched`
+  timestamp or the loader errors; first two attempts at probe_008 were rejected (missing
+  `kept_copy`, YAML date-typed timestamp) before succeeding.
+- One probe bug: `proj.items["CMP-001"]` KeyError (dict is not id-keyed); fixed by matching `i.id`.
+- First bash call was pointed at a wrong checkout and was denied by the permission gate; reran
+  against the assigned worktree per the rejection feedback.
+
+## Finish status
+
+Finished. All four findings verified at the pinned HEAD; no product source touched, no commits,
+no pushes, no PR actions. Output: in-prog-logs/current-main-resweep-cite-state.tsv (4 rows, assigned order).

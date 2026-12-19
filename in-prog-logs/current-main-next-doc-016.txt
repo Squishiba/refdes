@@ -1,0 +1,57 @@
+Task: verify the 8 findings in
+/home/jorb/work/refdes/.scratch/reviews/current-main-checks/next-qwen-doc-016.jsonl
+against main @ 8ff0cc8c74b6c4839108327e03a4c3d9d0048903.
+Status: FINISHED. Verdicts in current-main-next-doc-016.tsv (8 rows, manifest
+order, validated with csv.reader).
+
+Verdicts: 7 PRESENT, 1 FIXED (DOC-REMEDY-001), all at REPRODUCED evidence
+level. Every runtime claim was run against this worktree's src via
+.scratch/probe016/runner.py (sys.path bootstrap that asserts
+refdes.__file__ resolves under the worktree — the shared
+/home/jorb/work/venv-refdes imports main's src, so the bare `refdes` entry
+point was never trusted). Probes live in .scratch/probe016/; the e314a06
+old-tree control was made with `git archive` into .scratch/archive-e314a06.
+Shared main checkout untouched; no commits made.
+
+Method notes / difficulties:
+- Blob identity (git rev-parse <merge>:<path> HEAD:<path>) carried most of
+  the static anchoring: backlog.md (209), candidate-parts.md (204/205),
+  cli-reference.md + citations skip branch (210 region), image_freeze.py
+  (210), history.py + base.yaml (168). Several "changed since merge" files
+  (build.py, cli.py, schema.py) changed only in regions irrelevant to the
+  cited lines, shown with git diff hunk lists + blame on the exact lines —
+  e.g. build.py moved since #168 only in image-path code; the amends remedy
+  lines blame d10ff695 (the reviewed merge itself).
+- DOC-REMEDY-001 is the one flip. The write-on-exit-1 still happens (probe
+  on HEAD: 3 key lines + 1 composite written, exit=1) but is no longer
+  silent: #113 (8da6abe, merged one day after the reviewed #97 merge) added
+  _announce_load_writes to this exact command — blame cli.py:1712. The
+  old-tree probe (archive of e314a06) reproduces the reviewed silent
+  behavior (stdout empty, files written), so the FIXED verdict rests on a
+  same-probe delta across the two trees. The residual complaint — the help
+  text/docstring still promise "write none unless --confirm" while a plain
+  run writes, and the help never mentions --no-write — is recorded in the
+  evidence cell but the finding's named defect (silence) is fixed.
+- Probe fixtures: reused the repo's own tests/conftest.py
+  write_project_config (the two-file config split) and
+  tests/test_citations.py's CITATION_SCHEMA/_fake_fetcher so probes drive
+  the real pipelines. p_remedy_140.py patched citations.fetch_bytes to both
+  fake the network and count calls (documented remedy: 0 calls, prints
+  "kept"; --update: 1 call, restores the blob).
+- p_remedy_8.py first run showed the YAML-invalidity half reproducing but
+  crashed on my own fixture (indented YAML item file); rewrote the
+  severity probe (006) as a markdown item mirroring
+  tests/test_check_severity_status.py::_mapping_project, and split the
+  keep_copy probe so the doc's citation is built into the canonical
+  list-file shape (the doc's fence itself can't be loaded — that IS
+  finding 204; 205 needed the citation without the broken body syntax so
+  the citation error is the thing under test).
+- 168's B-case initially printed two errors (log type also needs `date:`);
+  re-ran with a valid date so the amends-target error stands alone.
+- `refdes schema` JSON was run per AGENTS.md before the schema assertions;
+  note it emits the editor-facing JSON schema ($schema/$defs/oneOf), not
+  the project type/link-type table — the amends target restriction is
+  therefore cited from base.yaml:307 + the reproduced link-resolution error,
+  not from that JSON.
+- AGENTS.md's ruff caveat respected: no repo-wide lint gates were used as
+  evidence for anything.

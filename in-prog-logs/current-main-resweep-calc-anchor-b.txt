@@ -1,0 +1,45 @@
+Resweep: current-main-resweep-calc-anchor-b
+Pinned commit: 8b6a52e63b93e02f93e56242a75eca2b8cc94271 (HEAD verified via
+git rev-parse HEAD; pwd = /home/jorb/.paseo/worktrees/16msma8v/
+resweep-calc-anchor-b-20261012; git status --porcelain empty at start ->
+clean tracked tree). AGENTS.md read.
+
+Counts (4 findings, manifest order): PRESENT 3 (014, 017, 018), FIXED 1 (016);
+evidence levels: REPRODUCED 4 (014, 016, 017, 018), CODE_READ 0, DOC_READ 0.
+
+Method: per finding, re-derived evidence at HEAD only in this checkout. 014:
+tail -c1|od on both fragments, git log --follow provenance, CHANGELOG.md
+grep fold-status, read release.py _fragment_bullets. 016: grep of both anchor
+spellings across docs/, read src/refdes/pages.py _slugify, read
+tests/test_docs_anchors.py, ran it with PYTHONPATH=<checkout>/src (refdes.
+__file__ confirmed to checkout src) -> 2 passed. 017: python Counter multiset
+diff of inline code spans of docs/lifecycle.md between 36eea7c^ and 36eea7c
+(probe kept at .scratch/resweep-calc-anchor-b-20261012/spans.py), plus
+git show hunks; fragment provenance via git log. 018: greps of the 5 pending
+fragments, read release.py:219-233 assemble_fragments, then REPRODUCED the
+fold in-memory via importlib on the checkout release.py (CHANGELOG text
+untouched on disk) and checked target existence/anchors in docs/. No CLI
+behavior or schema claims were involved, so refdes CLI/schema commands were
+not the evidence path here (anchor test + fold call ran the checkout's
+real code either way).
+
+Difficulties: (1) 016's premise was inverted since the original sweep -
+PR #201 (d276925) standardized on the site's underscore-dropping slugs
+(src/refdes/pages.py:22-23), so the formerly "dead" hyphen anchor is now
+the correct one and the underscore refs are gone; classified FIXED with the
+GitHub-vs-site slug divergence recorded as nuance. (2) 018's release.py path
+moved: the sweep-era src/refdes/release.py:219 cite no longer exists -
+assemble_fragments lives in repo-root release.py:219 (line number kept to
+coincidence); re-verified by running the function. (3) 017's exact per-span
+text diff is regex-sensitive (fence stripping + line-wrapped code spans);
+settled on a fence-stripped line-based Counter diff matching the original
+method, and quoted the actual git-show hunks so the changed span is directly
+inspectable. (4) 014: found fold-time newline repair in release.py:188-197,
+recorded as nuance rather than silently upgrading the finding to FIXED.
+
+Finish state: task FINISHED. All four rows decided with per-row commands run
+at the pinned HEAD; both artifacts written and validated (exact tab header
+'id\tstatus\tevidence_level\tevidence', exactly 4 rows, manifest order
+014/016/017/018, no embedded tabs/newlines in fields). No product source
+edits, no commits, no stash, no writes outside the checkout; probe files
+left in .scratch/resweep-calc-anchor-b-20261012/.

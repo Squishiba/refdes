@@ -1,0 +1,43 @@
+Task: current-main verification slice next-doc-001 — 8 DOC-DRIFT findings
+(DOC-DRIFT-044..051) from
+/home/jorb/work/refdes/.scratch/reviews/current-main-checks/next-qwen-doc-001.jsonl,
+each re-verified on this worktree at main commit 8ff0cc8c74b6c4839108327e03a4c3d9d0048903
+(verified with `git rev-parse HEAD`; tree clean at start; not its old PR merge commit).
+Result table: in-prog-logs/current-main-next-doc-001.tsv (header + 8 rows, manifest order).
+
+Outcome: 6 PRESENT (044, 045, 046, 048, 050, 051), 1 FIXED (049), 1
+HISTORICAL_ONLY (047), no NOT_APPLICABLE/UNCERTAIN. Runtime evidence (REPRODUCED)
+for 044 (real `refdes build` CLI run + library probe), 046, 050; the rest by
+direct code/doc reads with current file:line anchors.
+
+Difficulty 1: the manifest's `source_line` numbers (433-440) do NOT index the
+named `source_report` files (pr-26.md etc. are all under 100 lines). They index
+the grouped retrospective file
+/home/jorb/work/refdes/in-prog-logs/retro-review-grouped-findings-2026-10-06.md
+(one line per finding, "- #PR — finding"); prepare.py in current-main-checks/
+generates them. I read lines 428-442 there to map IDs to findings, then read the
+full original reports.
+
+Difficulty 2: the installed `refdes` (/home/jorb/work/venv-refdes/bin/refdes)
+imports refdes from the shared main checkout /home/jorb/work/refdes/src, not
+from this worktree. Every probe was therefore run with
+PYTHONPATH=<worktree>/src (including the "real CLI" run:
+PYTHONPATH=<worktree>/src refdes build in .scratch/doc001/proj044, exit=1 with
+both the cycle error and the false "computes nothing" error). Shared main and
+the source checkout were only ever read.
+
+Difficulty 3: first probe fixtures were wrong twice — a YAML list file written
+in front-matter style (needs the `defaults:`/`items:` mapping form) and an
+enum field spec using `values:` instead of `choices:`; fixed by copying the
+working fixture shape from tests/test_component_rejected.py. The real-CLI
+project also needed the two-file config split (types: belongs in
+refdes-schema.yaml, per AGENTS.md).
+
+Difficulty 4: one recursive grep accidentally walked .scratch/reviews/p119proj/_site
+(~960 generated HTML files); re-ran with -prune. No recursive delete used;
+probes live in .scratch/doc001/ (left in place per AGENTS.md).
+
+Note: `refdes schema` was run once from the repo root (valid JSON, exit 0); no
+row in this slice asserts a schema fact, so no schema claims rest on it. The
+full test suite was not run — targeted probes settled every runtime claim.
+No commits, no PR actions. Tree contains only the two new in-prog-logs files.

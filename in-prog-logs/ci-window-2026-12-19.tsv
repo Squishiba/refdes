@@ -1,4 +1,4 @@
-created	run	event	branch	conclusion	failing_step
+created	run	event	branch	job_conclusion	failing_step
 2026-12-15T13:36:59Z	49552843112	pull_request	release/0.7.2	failure	pytest
 2026-12-15T13:37:03Z	49552853810	push	main	failure	pytest
 2026-12-15T20:06:23Z	49635360589	pull_request	release/0.7.3	cancelled	

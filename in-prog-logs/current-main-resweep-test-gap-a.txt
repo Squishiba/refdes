@@ -1,0 +1,48 @@
+Resweep: current-main-resweep-test-gap-a
+Date: 2026-10-12. Pinned commit: 8b6a52e63b93e02f93e56242a75eca2b8cc94271
+(this checkout's HEAD, verified with `git rev-parse HEAD`; tracked tree clean
+before and after; pwd = /home/jorb/.paseo/worktrees/16msma8v/resweep-test-gap-a-20261012;
+AGENTS.md read).
+
+Counts
+- Reswept: 5 of 5 manifest IDs (TEST-GAP-001 .. TEST-GAP-005), manifest order preserved.
+- Statuses: PRESENT 5, FIXED 0, HISTORICAL_ONLY 0, NOT_APPLICABLE 0, UNCERTAIN 0.
+- Evidence levels: REPRODUCED 1 (TEST-GAP-004), CODE_READ 4 (001, 002, 003, 005), DOC_READ 0.
+- Matches the manifest's own status/evidence_level for all 5 IDs; no row blocked.
+- Nuance drift found in 4 rows (see the .tsv cells): stale manifest line cites (002, 003, 004),
+  a false "node-based test" lead in 002's evidence (test_diagram.py's "node" is an SVG regex),
+  and a changed unpinned set in 005 (revise dropped out of the table; thread/rename entered).
+
+Method
+- Environment: the machine's default venv (/home/jorb/work/venv-refdes) imports refdes from the
+  OTHER checkout /home/jorb/work/refdes, so every CLI/python invocation exported
+  PYTHONPATH=/home/jorb/.paseo/worktrees/16msma8v/resweep-test-gap-a-20261012/src first, and
+  refdes.__file__ was printed and confirmed to point inside this checkout before runtime claims
+  (output: .../resweep-test-gap-a-20261012/src/refdes/__init__.py).
+- CLI claims (TEST-GAP-004): ran `refdes init` in .scratch/resweep-gap-a/proj (standard hardware@3)
+  and the actual ls filter invocations plus `refdes check --board/--workspace` and `ls --help`,
+  recording rc and stdout. No schema claims were asserted, so `refdes schema` was not needed;
+  hardware@3 is what `refdes init` printed here (consistent with AGENTS.md).
+- Code/doc claims (001, 002, 003, 005): verified by reading the exact current files at HEAD and
+  running the cited greps; TEST-GAP-002 additionally executed the cited tests
+  (`pytest tests/test_serve_static.py -k "rebuild or rebound" -q` -> 2 passed) to show the
+  substring checks are green at HEAD. No JS behavior could be executed (no browser/jsdom in this
+  environment), so 001 stays CODE_READ as in the manifest.
+- Probes: all under this checkout's .scratch/resweep-gap-a/ and left in place, per AGENTS.md.
+- No product source edits, no commits, no stashes, no writes outside the checkout.
+
+Difficulties
+- Default venv resolved refdes to a sibling checkout (/home/jorb/work/refdes) — would have made
+  runtime claims about the wrong code; caught by always printing refdes.__file__ (AGENTS.md risk
+  realized and handled).
+- The machine default is not this checkout's install; nothing else blocked. `grep -c` returning
+  rc=1 on zero matches briefly swallowed a chained command's later output; re-ran with explicit
+  separators.
+- Manifest evidence line numbers drifted a few lines from HEAD in three rows; every claim was
+  re-located by content, not by number, before verdict.
+
+Finish state
+- FINISHED. All 5 IDs decided with cited file:line / command evidence against the pinned commit;
+  in-prog-logs/current-main-resweep-test-gap-a.tsv written (header id/status/evidence_level/evidence,
+  tab-delimited, 5 rows in manifest order) and validated together with this file for header,
+  row count, and ID order. No row left UNCERTAIN.

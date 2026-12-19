@@ -1,0 +1,91 @@
+retro-review-rem-020
+====================
+
+Task: retrospective advisory review of merged refdes PRs 155, 156, 157
+(manifest `.scratch/reviews/rem/r-020`), per
+`.scratch/reviews/PROMPT-TEMPLATE.txt`. Finished 2026-10-05.
+
+Outcome
+-------
+All three PRs reviewed, none skipped. 3/3 VERDICT FINDINGS.
+Totals: 1 HIGH, 3 MEDIUM, 9 LOW.
+
+  155 test(build): markdown-it parser cache test      0 high, 1 med, 3 low
+  156 docs(in-prog): write-path inventory             0 high, 1 med, 3 low
+  157 feat(seal): history-backed sealing              1 high, 1 med, 3 low
+
+Reports: `.scratch/reviews/pr-155.md`, `pr-156.md`, `pr-157.md`.
+Progress: `.scratch/reviews/progress-rem-020.txt`.
+Summary:  `.scratch/reviews/DONE-rem-020.txt`.
+
+The one HIGH worth remembering
+------------------------------
+`src/refdes/seal.py:624` in PR 157:
+
+    prefix = display_id.split("-", 1)[0]
+
+Ids are `f"{prefix}-{number}"` (ids.py:214), so a hyphenated type prefix
+(`REQ-TMP`, `CON-THM`, `BND-THM`, `REQ-L`, `DEC-DEFAULT` — all used in this
+repo's own tests) parses to the wrong prefix, `_orphan_is_history_backed` falls
+back to "all append-only types", and a history-backed orphan is treated as
+build-sealed. Net effect, reproduced through the real CLI: `check` errors where
+the docs promise a warning, and `build --reseal` drops the legacy seal record and
+writes a durable `action: remove` event — the one thing the PR's own design-log,
+changelog fragment and seal.py docstring all promise never happens. Needs
+matching on a prefix *boundary* against declared prefixes, not `split`.
+
+The new test file's fixture space is `prefix: LOG|ENT|NTE` — no hyphen — which is
+why 24 tests pass over it. That pairing (a real bug plus a coverage gap that
+hides it) is the general lesson from this slice: in both cases where I found
+something, the test suite was not blind by accident but by fixture choice.
+
+What went smoothly
+------------------
+- Every suite was green and every count matched the PR body exactly
+  (3255 / 3255 / 3279, all 2 skipped, all exit 0). The known serve flake never
+  needed the isolation rerun.
+- PR 156's PR body spot-check list was honest: all five cited lines were exact,
+  as were the atomic-vs-unlocked distinctions its whole Tier B rests on.
+- PR 155's "sabotage check, run for real" claim held up when I re-ran it: reverting
+  `build.py:1972` gave `2 failed, 3 passed` with `assert 12 == 1` on tests 1-2,
+  precisely the split the body predicted.
+
+Difficulties / notes
+--------------------
+1. wt-155 already existed. Handled as instructed: confirmed clean
+   (`git status --porcelain` empty) and detached before touching it, confirmed
+   nothing under it had been touched since 2026-10-04, then removed and
+   recreated at ccbdb6c per the template. Worth flagging that six earlier DONE
+   files (rem-002/003/004/009/010/014) recorded wt-153/wt-154/wt-155 as another
+   session's and deliberately left them alone. Those notes were over-cautious for
+   wt-155, but the check-first default was right and I would keep it.
+2. PR 156 is 100% file:line citations, so I wrote a probe (`probe156.py`) to print
+   every cited line with context and diffed the inventory's stated discovery grep
+   against the module list to test the completeness claim on its own terms. That
+   is what found the `former_ids.py` omission; eyeballing 232 lines would not
+   have.
+3. PR 157 needed real reproduction, not reading. Two false starts:
+   - Corrupting `item_key` to a 1-char value does NOT raise — `require_storage_key`
+     only rejects YAML-ambiguous *spellings*, and length/alphabet checks are
+     reached only for those (keys.py:165-175). Needed `item_key: yes` unquoted,
+     which PyYAML loads as `True`.
+   - My own probe then read `"REQ-TMP-001@k1zzzzzzzzz" in after` and reported the
+     record "still present" — it had moved into the `reseals:` block's `key:`
+     field. Dumping the file is what showed the record had in fact been dropped.
+   Both are the AGENTS.md failure mode in miniature; running the thing and reading
+   the artefact on disk is what settled it.
+4. I nearly reported the `and dropped:` gate in `_report_deleted` as a regression
+   (it changes `if reseal_here and write:` to `… and dropped:`). It is not:
+   `_report_deleted` `continue`s when there are no orphans, and when `reseal_here`
+   is true every orphan takes the drop branch, so the new condition can only skip
+   a rewrite that had nothing to write. `save_seals` does no hash-format
+   normalisation either. Recorded as verified-good rather than as a finding.
+
+Not done / out of scope
+-----------------------
+- No findings on PR 156's *analysis* (tier ranking, race realism) — that is not
+  checkable from the code and the document does not claim it is. Only the
+  citations and the completeness claim were tested.
+- Did not attempt to fix anything. Advisory review only: no merge, approve,
+  comment, close or push; no `git stash`; no tracked file in the main checkout
+  touched. The PR 157 HIGH is worth filing as its own fix PR.

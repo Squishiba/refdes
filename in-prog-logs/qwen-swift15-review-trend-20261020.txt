@@ -1,0 +1,12 @@
+Task: check whether Qwen's observed error rate rose after the Swift 1.5 daily-server switch.
+Status: analysis complete; no product or server changes.
+
+Evidence: /home/jorb/work/llm_experimence/experiments/swift15_port/RESULTS_2026-10-17.md says the daily endpoint had moved to Swift 1.5 by 17 October. /home/jorb/.config/opencode/opencode.jsonc still routes qwenlocal/Qwen3.8-Flash-Next to port 8080. The exact cutover hour was not established.
+
+Method: read /home/jorb/.paseo/plugin-settings/paseo-pr-review-plugin/heads-digest.json; map PR numbers to squash commits on origin/main whose body contains the Qwen3.8-Flash-Next coauthor trailer; count whether the first recorded PR head received any CHANGES REQUESTED chunk. Use 15-16 October as pre period and 17-20 October as post period.
+
+Result: 26 of 81 merged Qwen PRs had a first-head change request pre period (32%); 6 of 22 post period (27%). For titles outside docs/chore, 13 of 40 pre (33%) and 3 of 14 post (21%). These are review outcomes, not independently verified defect counts. The method excludes still-open PRs and dates reviews rather than code generation; mixed 17 October is assigned post. The later sample is small and the mix of task size/reviewer coverage changed.
+
+Visible hard cases existed before Swift: #244 had 8 change-requested reviewed heads of 10, #268 had 7 of 7. Current #347 has 7 of 7 reviewed heads with a change request, but is a larger cross-cutting hash-format/migration task; its repeated review rounds are not independent samples.
+
+Conclusion: the available review ledger does not establish an increase or a Swift-caused quality change. A paired same-task comparison on old and Swift servers would be needed for causal evidence; none was run here, and the live server was not switched.
