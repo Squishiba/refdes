@@ -88,5 +88,5 @@ separate .fixed.md).
 Not verified at authoring time: CI (windows-latest was red on main for
 the three unrelated tests — test_serve_boards x2, test_editor_review_ui
 — fixed in parallel by PR #551). Landed with ubuntu/py3.13/pr-size
-green; #551's windows-latest pass (first green windows run on main
-since 2026-12-14) covers the suite on this tree.
+green; #551's windows-latest pass (the first green windows run since
+2026-12-14) covers the suite on this tree.
