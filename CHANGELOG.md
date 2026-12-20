@@ -95,6 +95,57 @@ the Origin check.
   one-time "Take the tour?" bar; progress persists per browser and is
   cleared by Finish. Worked-example steps can mount live demos.
 
+- **The rendered site's 404 page explains itself.** A missing page now
+  names the path it was asked for, and the one page shape that produces
+  links nobody can follow — a link pinning the target's surrogate key
+  (`ID@key.html`: written by pre-0.9.0 sites, and by current builds when
+  the link's key no longer resolves to an item) — is named as such. The
+  page links the target's page when it exists; only when it does not
+  does it say the key is not in the project, matching the builder's own
+  diagnostic (the loss is the key, never the label, whose display half
+  may be stale). A stale site gets the `refdes build` pointer; an asset
+  name with a plain `@` (`logo@2x.png`) gets the plain page, not the
+  lecture. Traversal attempts and missing launch tokens keep the generic
+  refusal: the description helps a reader following a real link, not a
+  probe.
+
+- **Nested project markers are named, not silently obeyed.** A
+  `refdes-project.yaml` ABOVE the project you are building (a `refdes init`
+  run inside a project writes a blank stub, and every command from that
+  directory then builds the stub — the real project goes invisible) now
+  surfaces as a warning naming both files; deliberate nesting (a monorepo
+  of projects) keeps working — the warning is information, never a block.
+  A `refdes-project.yaml` inside `items/` is never legitimate and still
+  blocks the build, with an error naming the cause (a stray init in a
+  subdirectory) where it used to fail as a cryptic parse error.
+
+- **File splitting, phase 1 (parser + config).** A `.md` chunk can open with
+  a `split:` manifest front-matter block and a `.yaml` list file with a
+  `# refdes-split: {...}` tool-comment manifest; both name the logical
+  file, part number and a `split_of` digest, are recognized as the tool's
+  own record (never built as an item), and stamp every entry with the
+  logical file. A recognized manifest counts as block 0, so a chunk's
+  `defaults:` follows it. The project's new `split:` settings block
+  (`by_default.<type>` / `files.<path>`: `max_entries`, `max_lines`,
+  `date_span`, `number_range`, `markers`) validates at load. `refdes check`
+  warns (never gates) when a configured file/chunk is over its trigger,
+  and errors on a split group with a missing part, a missing digest, or
+  chunks that disagree on `split_of` (an `of:` mismatch is warn-only).
+  See docs/design/file-splitting.md §1-§2.
+- **File splitting, phase 2 (the `split`/`merge` commands).**
+  `refdes split <file> [--by entries=N|lines=N|id-range=N|date-span=TOK]
+  [--at-markers] [--dry-run]` cuts a large item file into chunk files
+  carrying the §1 manifests, and `refdes merge <file>`
+  (`= split --undo`) merges them back byte for byte; `--replan` re-cuts
+  an existing split carrying the original `split_of` forward. Every
+  result is verified in memory before any file is written (chunk
+  arithmetic reproduces the original bytes, the chunks reparse to the
+  same items with the same diagnostics), a tampered digest makes the
+  merge refuse and touch nothing, and chunk files are written before
+  chunk 1 so a mid-run crash never truncates the pre-split file.
+  `--by numbers=`/`--by dates=` (the design doc's spellings) are
+  accepted aliases. See docs/design/file-splitting.md §3, §5.
+
 ### Changed
 
 - **Id'd continuations' pages move to their id slug — redirected for one
@@ -141,6 +192,17 @@ taller than the visible box the whole row stack rendered off-screen
   server that failed to boot earlier in the background) and offers
   **Retry** / **Show server log** in the same message, so a sticky failed
   boot cannot silently swallow every later click.
+
+- The editor tour's "open an item" step says *click any item* — and the
+  tour overlay was eating the click. Practice steps now let clicks through
+  to the real UI, and the tour advances on its own the moment the goal is
+  met (the item opens). The steps that spotlight the item pane (fields,
+  format bar, calc column, save bar, side panel) open the first list row —
+  and keep an item you opened yourself — instead of navigating to the
+  list, which hid the very pane they pointed at, so they showed in the
+  real app for the first time. The first-run "Take the tour" invite bar no
+  longer sits under the Navis pill: while the bar is open, the pill and
+  its panel shift below it.
 
 ## [0.7.2] - 2026-12-15
 
