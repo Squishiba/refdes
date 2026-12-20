@@ -1,0 +1,11 @@
+Release 0.9.1 — 2026-12-20
+1. release.py cli 0.9.1 from clean worktree off main (bc28b46e).
+   Prep commit merged duplicate [Unreleased] subheads (Added x3, Changed x2,
+   Fixed x4) left by earlier folds — release.py's fold gate requires one per
+   category.
+2. Suite green in release.py; PR #562 all four checks green; squash-merged
+   as de637d32; tag v0.9.1 pushed; twine upload done:
+   https://pypi.org/project/refdes/0.9.1/
+3. Fragments folded: split.added, descriptive-preview-404.added,
+   nested-project-markers.added, tour-practice-clicks.fixed.
+4. Release worktree removed. Sonnet + its three stray worktrees still open.
