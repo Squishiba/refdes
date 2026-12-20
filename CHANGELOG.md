@@ -6,7 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-
 ### Added
 
 - **Solving for an unknown in a ```calc block.** A line can now ask for the
@@ -51,7 +50,6 @@ edits keep comments and formatting outside the `boards:` block, go through
 the editor's write journal, and honour `--no-write`, the launch token, and
 the Origin check.
 
-### Added
 
 - **Board management in the editor.** A new Boards panel (`#/boards`,
 -
@@ -88,7 +86,6 @@ the Origin check.
   mints a keyed tip's missing id in the same transaction as the
   continuation. See `docs/ids.md` and `docs/design/log-entry-ids.md`.
 
-### Added
 - The editor has an interactive tutorial. The new Tour button in the top
   bar walks the live editor with a spotlight ring, a dimmed backdrop and a
   step popover (Back / Next / Finish, Enter and Escape; nav steps jump
@@ -110,7 +107,6 @@ the Origin check.
   descriptions, external docs) to the id slug during this window.
   The dev server is unaffected: `/items/<key>` always resolves keys.
 
-### Changed
 - Image uploads from the browser editor are filed into an `assets/`
   subfolder of the item's own directory (created on first upload) instead
   of landing beside every item's markdown file, so the folder you browse
@@ -126,7 +122,6 @@ refactor mirrored only the fenced lines for placement, so in any body
 taller than the visible box the whole row stack rendered off-screen
 (the summary counted the results; the rows were invisible).
 
-### Fixed
 - The design-log timeline's "amends"/"addresses" links to key-pinned
   targets (`ID@key`, the form a writable load writes into link text)
   addressed `id@key.html`, which is a 404; the address, link text, and
@@ -134,7 +129,6 @@ taller than the visible box the whole row stack rendered off-screen
   surface (issue #532). A malformed key-pinned `checks: against:` row
   likewise showed the raw composite; it now shows the display half.
 
-### Fixed
 - The LLM Review panel (New Item page) opens aligned and readable. It was
   built with CSS classes that had no stylesheet behind them, so it rendered
   in browser-default styling: fixed-width textareas, inline selects, and an
@@ -142,7 +136,6 @@ taller than the visible box the whole row stack rendered off-screen
   prompt/YAML/destination boxes fill the panel width, and status and problem
   lines use the editor's standard colors.
 
-### Fixed
 - The VS Code "Open in editor" CodeLens no longer does nothing when the
   editor server cannot start. The click now says why (no project root, a
   server that failed to boot earlier in the background) and offers
