@@ -6,7 +6,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
-
 ### Added
 
 - **Solving for an unknown in a ```calc block.** A line can now ask for the
@@ -51,7 +50,6 @@ edits keep comments and formatting outside the `boards:` block, go through
 the editor's write journal, and honour `--no-write`, the launch token, and
 the Origin check.
 
-### Added
 
 - **Board management in the editor.** A new Boards panel (`#/boards`,
 -
@@ -88,7 +86,6 @@ the Origin check.
   mints a keyed tip's missing id in the same transaction as the
   continuation. See `docs/ids.md` and `docs/design/log-entry-ids.md`.
 
-### Added
 - The editor has an interactive tutorial. The new Tour button in the top
   bar walks the live editor with a spotlight ring, a dimmed backdrop and a
   step popover (Back / Next / Finish, Enter and Escape; nav steps jump
@@ -97,6 +94,57 @@ the Origin check.
   a pixel card explaining it. First-time visitors on the items list get a
   one-time "Take the tour?" bar; progress persists per browser and is
   cleared by Finish. Worked-example steps can mount live demos.
+
+- **The rendered site's 404 page explains itself.** A missing page now
+  names the path it was asked for, and the one page shape that produces
+  links nobody can follow — a link pinning the target's surrogate key
+  (`ID@key.html`: written by pre-0.9.0 sites, and by current builds when
+  the link's key no longer resolves to an item) — is named as such. The
+  page links the target's page when it exists; only when it does not
+  does it say the key is not in the project, matching the builder's own
+  diagnostic (the loss is the key, never the label, whose display half
+  may be stale). A stale site gets the `refdes build` pointer; an asset
+  name with a plain `@` (`logo@2x.png`) gets the plain page, not the
+  lecture. Traversal attempts and missing launch tokens keep the generic
+  refusal: the description helps a reader following a real link, not a
+  probe.
+
+- **Nested project markers are named, not silently obeyed.** A
+  `refdes-project.yaml` ABOVE the project you are building (a `refdes init`
+  run inside a project writes a blank stub, and every command from that
+  directory then builds the stub — the real project goes invisible) now
+  surfaces as a warning naming both files; deliberate nesting (a monorepo
+  of projects) keeps working — the warning is information, never a block.
+  A `refdes-project.yaml` inside `items/` is never legitimate and still
+  blocks the build, with an error naming the cause (a stray init in a
+  subdirectory) where it used to fail as a cryptic parse error.
+
+- **File splitting, phase 1 (parser + config).** A `.md` chunk can open with
+  a `split:` manifest front-matter block and a `.yaml` list file with a
+  `# refdes-split: {...}` tool-comment manifest; both name the logical
+  file, part number and a `split_of` digest, are recognized as the tool's
+  own record (never built as an item), and stamp every entry with the
+  logical file. A recognized manifest counts as block 0, so a chunk's
+  `defaults:` follows it. The project's new `split:` settings block
+  (`by_default.<type>` / `files.<path>`: `max_entries`, `max_lines`,
+  `date_span`, `number_range`, `markers`) validates at load. `refdes check`
+  warns (never gates) when a configured file/chunk is over its trigger,
+  and errors on a split group with a missing part, a missing digest, or
+  chunks that disagree on `split_of` (an `of:` mismatch is warn-only).
+  See docs/design/file-splitting.md §1-§2.
+- **File splitting, phase 2 (the `split`/`merge` commands).**
+  `refdes split <file> [--by entries=N|lines=N|id-range=N|date-span=TOK]
+  [--at-markers] [--dry-run]` cuts a large item file into chunk files
+  carrying the §1 manifests, and `refdes merge <file>`
+  (`= split --undo`) merges them back byte for byte; `--replan` re-cuts
+  an existing split carrying the original `split_of` forward. Every
+  result is verified in memory before any file is written (chunk
+  arithmetic reproduces the original bytes, the chunks reparse to the
+  same items with the same diagnostics), a tampered digest makes the
+  merge refuse and touch nothing, and chunk files are written before
+  chunk 1 so a mid-run crash never truncates the pre-split file.
+  `--by numbers=`/`--by dates=` (the design doc's spellings) are
+  accepted aliases. See docs/design/file-splitting.md §3, §5.
 
 ### Changed
 
@@ -110,7 +158,6 @@ the Origin check.
   descriptions, external docs) to the id slug during this window.
   The dev server is unaffected: `/items/<key>` always resolves keys.
 
-### Changed
 - Image uploads from the browser editor are filed into an `assets/`
   subfolder of the item's own directory (created on first upload) instead
   of landing beside every item's markdown file, so the folder you browse
@@ -126,7 +173,6 @@ refactor mirrored only the fenced lines for placement, so in any body
 taller than the visible box the whole row stack rendered off-screen
 (the summary counted the results; the rows were invisible).
 
-### Fixed
 - The design-log timeline's "amends"/"addresses" links to key-pinned
   targets (`ID@key`, the form a writable load writes into link text)
   addressed `id@key.html`, which is a 404; the address, link text, and
@@ -134,7 +180,6 @@ taller than the visible box the whole row stack rendered off-screen
   surface (issue #532). A malformed key-pinned `checks: against:` row
   likewise showed the raw composite; it now shows the display half.
 
-### Fixed
 - The LLM Review panel (New Item page) opens aligned and readable. It was
   built with CSS classes that had no stylesheet behind them, so it rendered
   in browser-default styling: fixed-width textareas, inline selects, and an
@@ -142,12 +187,22 @@ taller than the visible box the whole row stack rendered off-screen
   prompt/YAML/destination boxes fill the panel width, and status and problem
   lines use the editor's standard colors.
 
-### Fixed
 - The VS Code "Open in editor" CodeLens no longer does nothing when the
   editor server cannot start. The click now says why (no project root, a
   server that failed to boot earlier in the background) and offers
   **Retry** / **Show server log** in the same message, so a sticky failed
   boot cannot silently swallow every later click.
+
+- The editor tour's "open an item" step says *click any item* — and the
+  tour overlay was eating the click. Practice steps now let clicks through
+  to the real UI, and the tour advances on its own the moment the goal is
+  met (the item opens). The steps that spotlight the item pane (fields,
+  format bar, calc column, save bar, side panel) open the first list row —
+  and keep an item you opened yourself — instead of navigating to the
+  list, which hid the very pane they pointed at, so they showed in the
+  real app for the first time. The first-run "Take the tour" invite bar no
+  longer sits under the Navis pill: while the bar is open, the pill and
+  its panel shift below it.
 
 ## [0.7.2] - 2026-12-15
 
